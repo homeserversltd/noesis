@@ -12,6 +12,7 @@ pub const CARD: &str = "/api/v1/local-ai/card";
 pub const DOCS_INDEX: &str = "/api/v1/docs/llms.txt";
 pub const DOCS_PAGE: &str = "/api/v1/docs/*page";
 pub const SCHEMA: &str = "/api/v1/schema/:id";
+pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
 pub const PORTALS_SCHEMA: &str = "caduceus.portals.v1";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
@@ -42,9 +43,10 @@ impl Reply {
 }
 
 pub fn signal(value: &Value, fallback: &str) -> String {
-    ["firstMissingSignal", "first_missing_signal", "signal", "error"]
-        .iter().filter_map(|key| value.get(key).and_then(Value::as_str))
-        .find(|s| !s.is_empty() && *s != "none")
+    value.as_str().filter(|s| !s.is_empty() && *s != "none")
+        .or_else(|| ["firstMissingSignal", "first_missing_signal", "signal", "error"]
+            .iter().filter_map(|key| value.get(key).and_then(Value::as_str))
+            .find(|s| !s.is_empty() && *s != "none"))
         .unwrap_or(fallback).chars().take(160).collect()
 }
 

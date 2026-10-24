@@ -1,6 +1,6 @@
 use crate::living::{Document, Row, Section, Tile};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
-use pulldown_cmark::{html::push_html, CowStr, Event, Options, Parser, Tag};
+use pulldown_cmark::{html::push_html, CowStr, Event, Options, Parser, Tag, TagEnd};
 
 type Manual<'a> = Option<(&'a str, Result<&'a str, &'a str>)>;
 
@@ -122,7 +122,7 @@ fn manual_url(current: &str, destination: &str) -> String {
     if path.is_empty() { return format!("#{fragment}"); }
     let absolute = reqwest::Url::parse(path).ok();
     let path = absolute.as_ref().map(|u| u.path()).unwrap_or(path);
-    let document = [".md", ".txt", ".png", ".jpg", ".svg"].iter().any(|ext| path.ends_with(ext));
+    let document = path.ends_with(".md") || path.trim_start_matches('/') == "llms.txt";
     if !document { return safe_url(destination).to_owned(); }
     let mut parts = if path.starts_with('/') || absolute.is_some() { Vec::new() }
         else { current.rsplit_once('/').map(|(parent, _)| parent.split('/').collect()).unwrap_or_default() };
@@ -138,8 +138,7 @@ fn markdown(text: &str, current: &str) -> String {
         Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
         Event::Start(Tag::Link { link_type, dest_url, title, id }) => Event::Start(Tag::Link {
             link_type, dest_url: CowStr::from(manual_url(current, &dest_url)), title, id }),
-        Event::Start(Tag::Image { link_type, dest_url, title, id }) => Event::Start(Tag::Image {
-            link_type, dest_url: CowStr::from(manual_url(current, &dest_url)), title, id }),
+        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => Event::Text(CowStr::from("")),
         event => event,
     });
     let mut output = String::new();

@@ -26,10 +26,10 @@ Configuration is supplied through the environment, not an appliance file:
 | Portal tiles | `GET /api/v1/portals` |
 | Add / remove a tile | `PUT /api/v1/portals/:slug`, `DELETE /api/v1/portals/:slug` |
 | Manual contents | `GET /api/v1/docs/llms.txt` |
-| Manual page / image | `GET /api/v1/docs/*page` |
+| Manual Markdown page | `GET /api/v1/docs/*page` for `.md` pages only |
 | Current memory card | `GET /api/v1/local-ai/card` |
 | Current door inventory | `GET /api/v1/doors` |
-| Public schema seats | `GET /api/v1/schema/:id` for `caduceus.hermes.alive.v1` and `caduceus.portals.v1` |
+| Public schema seats | `GET /api/v1/schema/:id` for `caduceus.doors.readback.v1`, `caduceus.hermes.alive.v1`, and `caduceus.portals.v1` |
 
 The sorted declaration is `src/bands/ui/face-surface.json`. Its `routes` are Caduceus namespaces; `wire_paths` additionally records every source-named wire template, including the gate's inventory door.
 
@@ -37,7 +37,7 @@ The current HomeSI source still serves the card under its pre-siman name. It has
 
 Hermes-alive is never fetched at startup or by a plain page/state request. The first open SSE stream enables its observation; the last dropped stream disables it and cancels outstanding collector work. Streams expire after 30 seconds, send independent two-second heartbeats, and reconnect only while the document is visible. A ten-second browser watchdog closes a stale stream. Portal reads are coalesced at 15 seconds and the staff-backed card/inventory at 30 seconds while viewed; one non-Hermes opening observation seeds the initial document. A successful portal change requests an immediate registry read even without a viewer.
 
-The Manual stays at `/manual/`. Markdown and images arrive only through Caduceus, never through a documentation-service socket. Relative documentation links remain inside the Manual. Raw HTML is escaped, unsafe links are suppressed, and SVG responses are sandboxed.
+The Manual stays at `/manual/`. Its contents index and `.md` pages arrive only through Caduceus, never through a documentation-service socket. Other file extensions are refused before a Caduceus request. Relative Markdown links remain inside the Manual. Raw HTML is escaped, unsafe links are suppressed, and Markdown images render as their alternative text without an image request.
 
 Portal changes are explicit same-origin JSON actions. An optional household PIN is forwarded only with that action, then cleared. Caduceus alone decides authorization. Raw mutation bytes and additive fields are forwarded unchanged; the returned receipt belongs to that caller and is never retained in the living document. Noesis never probes a portal's URL or health metadata.
 

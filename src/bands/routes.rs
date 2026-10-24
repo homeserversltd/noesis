@@ -110,7 +110,8 @@ async fn manual_page(State(machine): State<Arc<Machine>>, Path(path): Path<Strin
     manual(machine, path).await
 }
 fn valid_page(path: &str) -> bool {
-    !path.is_empty() && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
+    (path == "llms.txt" || path.ends_with(".md"))
+        && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b))
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 async fn manual(machine: Arc<Machine>, path: String) -> Response {
@@ -118,13 +119,9 @@ async fn manual(machine: Arc<Machine>, path: String) -> Response {
     let door = if path == "llms.txt" { caduceus::DOCS_INDEX.into() } else { caduceus::DOCS_PAGE.replace("*page", &path) };
     match machine.client.request(Method::GET, &door, None, &HeaderMap::new()).await {
         Ok(reply) if reply.status.is_success() => {
-            if path.ends_with(".md") || path == "llms.txt" {
-                match std::str::from_utf8(&reply.bytes) {
-                    Ok(text) => page(ui::document(&machine.snapshot(), Some((&path, Ok(text)))), StatusCode::OK),
-                    Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid")))), StatusCode::BAD_GATEWAY),
-                }
-            } else {
-                (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'".into()), (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into())], reply.bytes).into_response()
+            match std::str::from_utf8(&reply.bytes) {
+                Ok(text) => page(ui::document(&machine.snapshot(), Some((&path, Ok(text)))), StatusCode::OK),
+                Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid")))), StatusCode::BAD_GATEWAY),
             }
         }
         Ok(reply) => {

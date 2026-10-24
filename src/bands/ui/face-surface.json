@@ -21,6 +21,7 @@
       "/api/v1/schema/:id"
     ],
     "schema_ids": [
+      "caduceus.doors.readback.v1",
       "caduceus.hermes.alive.v1",
       "caduceus.portals.v1"
     ]

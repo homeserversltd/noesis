@@ -143,10 +143,13 @@ async fn card(client: &Client) -> Section<Row> {
     }.await;
     result.unwrap_or_else(Section::unavailable)
 }
-async fn siman_absence(client: &Client) -> (Section<Row>, Section<Row>) {
+async fn siman_absence(client: &Client, seat: &Result<Seat, String>) -> (Section<Row>, Section<Row>) {
     match client.get(caduceus::DOORS).await {
         // Current main has no siman leaf. Never invent its future URL or return a fake list.
         Ok(value) => {
+            if let Err(signal) = accept(seat, &value) {
+                return (Section::unavailable(signal.clone()), Section::unavailable(signal));
+            }
             let Some(routes) = value.get("routes").and_then(Value::as_array) else {
                 return (Section::unavailable("caduceus-doors-routes-unavailable"),
                         Section::unavailable("caduceus-doors-routes-unavailable"));
@@ -163,6 +166,7 @@ async fn siman_absence(client: &Client) -> (Section<Row>, Section<Row>) {
 }
 
 pub async fn collect(machine: Arc<Machine>) {
+    let mut doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await;
     let mut alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await;
     let mut portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await;
     let mut last_alive: Option<Instant> = None;
@@ -176,6 +180,7 @@ pub async fn collect(machine: Arc<Machine>) {
         let card_due = last_card.is_none() || (active && last_card.is_some_and(|t| t.elapsed() >= Duration::from_secs(30)));
         let alive_due = active && last_alive.is_none_or(|t| t.elapsed() >= machine.poll);
         if last_seats.elapsed() >= Duration::from_secs(30) && active {
+            if doors_seat.is_err() { doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await; }
             if alive_seat.is_err() { alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await; }
             if portals_seat.is_err() { portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await; }
             last_seats = Instant::now();
@@ -191,7 +196,7 @@ pub async fn collect(machine: Arc<Machine>) {
             if common_due { next.portals = portals(&machine.client, &portals_seat).await; }
             if card_due {
                 next.si.card = card(&machine.client).await;
-                (next.si.consumers, next.si.providers) = siman_absence(&machine.client).await;
+                (next.si.consumers, next.si.providers) = siman_absence(&machine.client, &doors_seat).await;
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
             next
