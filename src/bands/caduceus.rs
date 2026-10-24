@@ -1,0 +1,123 @@
+use reqwest::{header::HeaderMap, Method, StatusCode, Url};
+use serde_json::Value;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
+
+pub const ALIVE: &str = "/api/v1/hermes/alive";
+pub const PORTALS: &str = "/api/v1/portals";
+pub const PORTAL_ITEM: &str = "/api/v1/portals/:slug";
+pub const DOORS: &str = "/api/v1/doors";
+// The rename to siman is a separate lane. This is today's source-owned door.
+pub const CARD: &str = "/api/v1/local-ai/card";
+pub const DOCS_INDEX: &str = "/api/v1/docs/llms.txt";
+pub const DOCS_PAGE: &str = "/api/v1/docs/*page";
+pub const SCHEMA: &str = "/api/v1/schema/:id";
+pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
+pub const PORTALS_SCHEMA: &str = "caduceus.portals.v1";
+const MAX_REPLY: usize = 4 * 1024 * 1024;
+
+#[derive(Clone)]
+pub struct Client {
+    http: reqwest::Client,
+    base: Url,
+    slots: Arc<Semaphore>,
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub bytes: Vec<u8>,
+    pub content_type: String,
+}
+
+impl Reply {
+    pub fn json(&self) -> Result<Value, String> {
+        let value: Value = serde_json::from_slice(&self.bytes)
+            .map_err(|_| "caduceus-json-unavailable".to_owned())?;
+        if !self.status.is_success() || value.get("ok").and_then(Value::as_bool) == Some(false)
+            || value.get("converged").and_then(Value::as_bool) == Some(false) {
+            return Err(signal(&value, "caduceus-http-not-ok"));
+        }
+        Ok(value)
+    }
+}
+
+pub fn signal(value: &Value, fallback: &str) -> String {
+    ["firstMissingSignal", "first_missing_signal", "signal", "error"]
+        .iter().filter_map(|key| value.get(key).and_then(Value::as_str))
+        .find(|s| !s.is_empty() && *s != "none")
+        .unwrap_or(fallback).chars().take(160).collect()
+}
+
+pub struct Seat {
+    id: &'static str,
+    required: Vec<String>,
+}
+
+impl Seat {
+    pub fn accepts(&self, value: &Value) -> Result<(), String> {
+        if value.get("schema").and_then(Value::as_str) != Some(self.id) {
+            return Err(format!("caduceus-schema-foreign:{}", self.id));
+        }
+        if self.required.iter().any(|key| value.get(key).is_none()) {
+            return Err(format!("caduceus-schema-kernel-missing:{}", self.id));
+        }
+        Ok(())
+    }
+}
+
+impl Client {
+    pub fn new(base: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let base = Url::parse(base)?;
+        if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none()
+            || !base.username().is_empty() || base.password().is_some()
+            || base.path() != "/" || base.query().is_some() || base.fragment().is_some() {
+            return Err("NOESIS_CADUCEUS_URL must be a Caduceus HTTP origin".into());
+        }
+        let http = reqwest::Client::builder().no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build()?;
+        Ok(Self { http, base, slots: Arc::new(Semaphore::new(16)) })
+    }
+
+    pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
+        -> Result<Reply, String> {
+        let _slot = self.slots.try_acquire().map_err(|_| "caduceus-busy".to_owned())?;
+        // Only source-named Caduceus paths are supplied by the callers. Never a tile URL.
+        let url = self.base.join(path).map_err(|_| "caduceus-path-invalid".to_owned())?;
+        if url.origin() != self.base.origin() { return Err("caduceus-origin-mismatch".into()); }
+        let mut request = self.http.request(method, url);
+        for name in ["x-caduceus-attendance", "x-caduceus-document"] {
+            if let Some(value) = headers.get(name) { request = request.header(name, value); }
+        }
+        if let Some(body) = body { request = request.header("content-type", "application/json").body(body); }
+        let mut response = request.send().await.map_err(|_| "caduceus-unreachable".to_owned())?;
+        let status = response.status();
+        let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream").to_owned();
+        if response.content_length().is_some_and(|n| n > MAX_REPLY as u64) {
+            return Err("caduceus-reply-too-large".into());
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|_| "caduceus-read-failed".to_owned())? {
+            if bytes.len().saturating_add(chunk.len()) > MAX_REPLY { return Err("caduceus-reply-too-large".into()); }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(Reply { status, bytes, content_type })
+    }
+
+    pub async fn get(&self, path: &str) -> Result<Value, String> {
+        self.request(Method::GET, path, None, &HeaderMap::new()).await?.json()
+    }
+
+    pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
+        let value = self.get(&SCHEMA.replace(":id", id)).await?;
+        if value.get("schema").and_then(Value::as_str) != Some(id) {
+            return Err(format!("caduceus-schema-seat-foreign:{id}"));
+        }
+        let required = value.get("required").and_then(Value::as_array)
+            .filter(|fields| !fields.is_empty()).ok_or_else(|| format!("caduceus-schema-seat-kernel-missing:{id}"))?
+            .iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
+            .ok_or_else(|| format!("caduceus-schema-seat-kernel-invalid:{id}"))?;
+        Ok(Seat { id, required })
+    }
+}

@@ -1,0 +1,28 @@
+{
+  "schema": "noesis.face-surface.v1",
+  "face": "noesis",
+  "caduceus": {
+    "routes": [
+      "docs",
+      "doors",
+      "hermes",
+      "local-ai/card",
+      "portals",
+      "schema"
+    ],
+    "wire_paths": [
+      "/api/v1/docs/*page",
+      "/api/v1/docs/llms.txt",
+      "/api/v1/doors",
+      "/api/v1/hermes/alive",
+      "/api/v1/local-ai/card",
+      "/api/v1/portals",
+      "/api/v1/portals/:slug",
+      "/api/v1/schema/:id"
+    ],
+    "schema_ids": [
+      "caduceus.hermes.alive.v1",
+      "caduceus.portals.v1"
+    ]
+  }
+}
