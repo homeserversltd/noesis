@@ -116,7 +116,7 @@ steps:
         from_secret: FORGEJO_TOKEN
       GITHUB_TOKEN:
         from_secret: github_token
-      WUKONG_STAFF_SHA: 757050dcbf4b2ffc93e1a71c0df343198b156082
+      WUKONG_STAFF_SHA: dca6677676e6697dac33020f3c07f7fae8ba9c1a
     commands:
       - |
         set -eu
