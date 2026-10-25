@@ -130,8 +130,14 @@ async fn forge_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, bo
         return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-forge-token-missing");
     };
     let result = async {
-        machine.forge_token_seat().await?.accepts_payload(&request)?;
-        machine.client.request(Method::POST, caduceus::FORGE_TOKEN, Some(body.to_vec()), &headers).await
+        if request.get("schema").is_some_and(|schema| schema.as_str() != Some(caduceus::FORGE_TOKEN_SCHEMA)) {
+            return Err(format!("caduceus-schema-foreign:{}", caduceus::FORGE_TOKEN_SCHEMA));
+        }
+        let payload = json!({"schema": caduceus::FORGE_TOKEN_SCHEMA, "token": token});
+        machine.forge_token_seat().await?.accepts(&payload)?;
+        let bytes = serde_json::to_vec(&payload).map_err(|_| "noesis-forge-token-json-invalid".to_owned())?;
+        drop(payload);
+        machine.client.request(Method::POST, caduceus::FORGE_TOKEN, Some(bytes), &headers).await
     }.await;
     machine.refresh_forge();
     let (status, ok, signal) = match result {
