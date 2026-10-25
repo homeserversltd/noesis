@@ -111,6 +111,12 @@ fn forge_receipt(status: StatusCode, ok: bool, signal: &str) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response()
 }
 
+fn forge_signal(signal: &str, token: &str) -> String {
+    // A replacement marker can itself contain a submitted token. If a door
+    // echoes the credential, suppress that diagnostic, not just its substring.
+    if signal.contains(token) { String::new() } else { signal.to_owned() }
+}
+
 async fn forge_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) {
         return forge_receipt(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required");
@@ -136,13 +142,12 @@ async fn forge_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, bo
                 let signal = ["firstMissingSignal", "first_missing_signal", "signal", "error"].iter()
                     .filter_map(|key| value.get(key).and_then(serde_json::Value::as_str))
                     .find(|s| !s.is_empty() && *s != "none").unwrap_or("caduceus-forge-token-refused");
-                // Preserve the signal text, except a misbehaving door's echoed
-                // secret. Never relay its opaque bytes or extra fields.
-                (reply.status, ok, signal.replace(token, "[redacted]"))
+                // Preserve ordinary signal text, never opaque bytes or extras.
+                (reply.status, ok, forge_signal(signal, token))
             }
             Err(_) => (StatusCode::BAD_GATEWAY, false, "caduceus-forge-token-reply-invalid".into()),
         },
-        Err(signal) => (StatusCode::SERVICE_UNAVAILABLE, false, signal.replace(token, "[redacted]")),
+        Err(signal) => (StatusCode::SERVICE_UNAVAILABLE, false, forge_signal(&signal, token)),
     };
     // One deed, no body or upstream diagnostic in the output stream.
     eprintln!("noesis who=owner verb=POST target=thyrsus/forge-token outcome={} accepted={} duration_ms={} signal={}",

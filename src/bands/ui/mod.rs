@@ -55,7 +55,7 @@ pub fn document(state: &Document, manual: Manual<'_>) -> Markup {
                                 }
                             }
                             details class="authorization" {
-                                summary { "PIN for changes, if required" }
+                                summary { "PIN for portal changes, if required" }
                                 label { "Household PIN" input name="pin" type="password" autocomplete="off" maxlength="512"; }
                                 p class="muted" { "Sent only to Caduceus with your next change, then cleared. Nothing is stored here." }
                             }

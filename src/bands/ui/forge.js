@@ -14,8 +14,6 @@
     if (changing) return;
     changing = true;
     button.disabled = true;
-    const pin = document.querySelector('input[name="pin"]');
-    if (pin?.value) { body.flags = { exousia: { pin: pin.value } }; pin.value = ''; }
     feedback.textContent = 'Sending to Caduceus…';
     try {
       const sending = fetch('/thyrsus/forge-token', {
@@ -24,7 +22,6 @@
         body: JSON.stringify(body),
       });
       body.token = '';
-      if (body.flags) delete body.flags;
       const response = await sending;
       const receipt = await response.json();
       feedback.textContent = response.ok && receipt.ok === true
