@@ -8,7 +8,9 @@
       "hermes",
       "local-ai/card",
       "portals",
-      "schema"
+      "schema",
+      "thyrsus/forge",
+      "thyrsus/forge-token"
     ],
     "wire_paths": [
       "/api/v1/docs/*page",
@@ -18,12 +20,16 @@
       "/api/v1/local-ai/card",
       "/api/v1/portals",
       "/api/v1/portals/:slug",
-      "/api/v1/schema/:id"
+      "/api/v1/schema/:id",
+      "/api/v1/thyrsus/forge",
+      "/api/v1/thyrsus/forge-token"
     ],
     "schema_ids": [
       "caduceus.doors.readback.v1",
       "caduceus.hermes.alive.v1",
-      "caduceus.portals.v1"
+      "caduceus.portals.v1",
+      "caduceus.thyrsus.forge-token.v1",
+      "caduceus.thyrsus.forge.v1"
     ]
   }
 }

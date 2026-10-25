@@ -2,7 +2,7 @@ use crate::caduceus::{self, Client, Seat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc}, time::{Duration, Instant}};
-use tokio::sync::{watch, Notify};
+use tokio::sync::{watch, Notify, OnceCell};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Section<T> {
@@ -48,14 +48,27 @@ pub struct Si {
     pub providers: Section<Row>,
 }
 #[derive(Clone, Serialize, PartialEq)]
+pub struct Forge {
+    pub token_present: Option<bool>,
+    pub reachable: Option<bool>,
+    pub summary: String,
+}
+impl Forge {
+    fn unavailable() -> Self {
+        Self { token_present: None, reachable: None, summary: "HomeServer Forgejo unavailable".into() }
+    }
+}
+#[derive(Clone, Serialize, PartialEq)]
 pub struct Document {
     pub alive: Alive,
     pub portals: Section<Tile>,
     pub si: Si,
+    pub forge: Forge,
 }
 impl Document {
     fn opening() -> Self {
         Self {
+            forge: Forge::unavailable(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
             si: Si { card: Section::unavailable("caduceus-observation-pending"),
@@ -71,16 +84,23 @@ pub struct Machine {
     viewers: AtomicUsize,
     activity: Notify,
     refresh: AtomicBool,
+    forge_refresh: AtomicBool,
+    forge_token_seat: OnceCell<Seat>,
     poll: Duration,
 }
 impl Machine {
     pub fn new(client: Client, poll: Duration) -> Arc<Self> {
         let (current, _) = watch::channel(Arc::new(Document::opening()));
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
-            refresh: AtomicBool::new(false), poll })
+            refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
+            forge_token_seat: OnceCell::new(), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
+        self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
+    }
     pub fn viewer(self: &Arc<Self>) -> Option<Viewer> {
         self.viewers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 64).then_some(n + 1)).ok()?;
         self.activity.notify_one();
@@ -165,15 +185,51 @@ async fn siman_absence(client: &Client, seat: &Result<Seat, String>) -> (Section
     }
 }
 
+async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
+    let result = async {
+        let value = client.get(caduceus::FORGE).await?;
+        seat.as_ref().map_err(Clone::clone)?.accepts_payload(&value)?;
+        // This household's forge is fixed by Thyrsus law. Never project an
+        // arbitrary upstream string (or any other reply field) into the face.
+        if value.get("forge").and_then(Value::as_str) != Some("git.home.arpa") {
+            return Err("caduceus-forge-unavailable".to_owned());
+        }
+        let token_present = value.get("token_present").and_then(Value::as_bool).ok_or("caduceus-forge-invalid")?;
+        let reachable = value.get("reachable").and_then(Value::as_bool).ok_or("caduceus-forge-invalid")?;
+        let summary = match (token_present, reachable) {
+            (true, true) => "Connected to git.home.arpa",
+            (true, false) => "Token saved; git.home.arpa is unreachable",
+            (false, true) => "git.home.arpa is reachable; no token saved",
+            (false, false) => "No token saved; git.home.arpa is unreachable",
+        };
+        Ok::<_, String>(Forge { token_present: Some(token_present), reachable: Some(reachable), summary: summary.into() })
+    }.await;
+    // A read projects posture only, never a raw response or diagnostic body.
+    result.unwrap_or_else(|_| Forge::unavailable())
+}
+
 pub async fn collect(machine: Arc<Machine>) {
     let mut doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await;
     let mut alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await;
     let mut portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await;
+    let _ = machine.forge_token_seat().await;
+    let mut forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await;
     let mut last_alive: Option<Instant> = None;
     let mut last_common: Option<Instant> = None;
     let mut last_card: Option<Instant> = None;
     let mut last_seats = Instant::now();
     loop {
+        // Demand only: page load and completed submission. Neither viewer
+        // membership, SSE renewal, nor a timed collection tick asks this door.
+        // Keep this outside the cancellable polling work: a poke must not
+        // cancel an issued GET and accidentally retry it.
+        if machine.forge_refresh.swap(false, Ordering::SeqCst) {
+            if forge_seat.is_err() { forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await; }
+            let posture = forge(&machine.client, &forge_seat).await;
+            let mut next = (*machine.snapshot()).clone();
+            next.forge = posture;
+            machine.publish(next);
+        }
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
         let forced = machine.refresh.swap(false, Ordering::SeqCst);
         let common_due = last_common.is_none() || (active && last_common.is_some_and(|t| t.elapsed() >= Duration::from_secs(15))) || forced;

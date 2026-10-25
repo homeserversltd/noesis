@@ -15,6 +15,10 @@ pub const SCHEMA: &str = "/api/v1/schema/:id";
 pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
 pub const PORTALS_SCHEMA: &str = "caduceus.portals.v1";
+pub const FORGE: &str = "/api/v1/thyrsus/forge";
+pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
+pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
+pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -58,6 +62,15 @@ pub struct Seat {
 impl Seat {
     pub fn accepts(&self, value: &Value) -> Result<(), String> {
         if value.get("schema").and_then(Value::as_str) != Some(self.id) {
+            return Err(format!("caduceus-schema-foreign:{}", self.id));
+        }
+        self.accepts_payload(value)
+    }
+
+    pub fn accepts_payload(&self, value: &Value) -> Result<(), String> {
+        // Thyrsus's bare payloads need not carry a schema tag. The loaded seat
+        // owns the kernel; an explicitly supplied foreign tag is still desync.
+        if value.get("schema").is_some_and(|schema| schema.as_str() != Some(self.id)) {
             return Err(format!("caduceus-schema-foreign:{}", self.id));
         }
         if self.required.iter().any(|key| value.get(key).is_none()) {

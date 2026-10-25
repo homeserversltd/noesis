@@ -55,7 +55,7 @@ pub fn document(state: &Document, manual: Manual<'_>) -> Markup {
                                 }
                             }
                             details class="authorization" {
-                                summary { "PIN for portal changes, if required" }
+                                summary { "PIN for changes, if required" }
                                 label { "Household PIN" input name="pin" type="password" autocomplete="off" maxlength="512"; }
                                 p class="muted" { "Sent only to Caduceus with your next change, then cleared. Nothing is stored here." }
                             }
@@ -71,6 +71,15 @@ pub fn document(state: &Document, manual: Manual<'_>) -> Markup {
                                 (rows_panel("Providers", "si.providers", &state.si.providers))
                             }
                             p class="muted" { "The current card door still has its pre-siman name. Missing siman doors are unavailable, not empty lists." }
+                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
+                                label { "Your HomeServer's Forgejo token"
+                                    input name="token" type="password" autocomplete="off" required;
+                                }
+                                button type="submit" { "Save" }
+                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
+                                p data-forge-feedback role="status" aria-live="polite" {}
+                            }
+                            noscript { p { "Saving a Forgejo token needs JavaScript." } }
                         }
                     }
                 }
