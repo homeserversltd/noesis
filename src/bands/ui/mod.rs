@@ -1,15 +1,12 @@
 mod assets;
-use crate::living::{Document, Indicator, Portal, Row, Section};
-use maud::{html, Markup, PreEscaped, DOCTYPE};
-use pulldown_cmark::{html::push_html, CowStr, Event, Options, Parser, Tag, TagEnd};
-use xenia_kit::ux::{Button, Card, CardBody};
-type Manual<'a> = Option<(&'a str, Result<&'a str, &'a str>)>;
+use crate::living::{Document, Indicator, Portal};
+use maud::{html, Markup, DOCTYPE};
+use xenia_kit::ux::Button;
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
     asset(&format!("portals/{filename}")).unwrap_or_else(|| asset("portals/default.png").expect("embedded fallback"))
 }
-pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
-    let selected = if manual.is_some() { "manual" } else if tab == "si" { "si" } else { "portals" };
+pub fn document(state: &Document) -> Markup {
     html! { (DOCTYPE) html lang="en" data-theme="dark" data-immortal-floor-state="Seated" {
         head {
             meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
@@ -23,7 +20,7 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
             link rel="stylesheet" href="/static/app.css";
             script src="/static/app.js" defer {}
         }
-        body data-manual-loaded=(manual.is_some().to_string()) {
+        body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
                 header class="top-bar header" data-flask-react-quarry="Header" { div class="header-top-row" {
                     div class="header-left" {
@@ -39,17 +36,8 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
                     } }
                     div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
-                nav class="tab-bar" role="tablist" aria-label="HomeSI primary tabs" data-admin-mode="false" data-hidden="false" {
-                    @for (id, title) in [("portals", "Portals"), ("manual", "Manual"), ("si", "SI")] {
-                        div class=(if selected == id {"tab active"} else {"tab"}) role="tab" tabindex="0" aria-controls=(format!("pane-{id}")) aria-selected=((selected == id).to_string()) data-pane=(id) data-tab-id=(id) data-visibility="visible" {
-                            div class="tab-visibility-column" aria-hidden="true" {}
-                            span class="tab-name" { (title) }
-                            div class="tab-star-column" { button type="button" class=(if id == "portals" {"star-button fas fa-star"} else {"star-button far fa-star"}) aria-pressed=((id == "portals").to_string()) aria-label=(format!("{title} tab")) {} }
-                        }
-                    }
-                }
                 section class="content noesis-content" {
-                    section class=(if selected == "portals" {"pane active"} else {"pane"}) id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals" hidden[selected != "portals"] {
+                    section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
                         div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
                             div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
                                 template { (portal(None)) }
@@ -68,30 +56,6 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
                             }
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
-                    }
-                    section class=(if selected == "manual" {"pane active"} else {"pane"}) id="pane-manual" data-pane-panel="manual" data-view-panel="manual" role="tabpanel" aria-label="Manual" hidden[selected != "manual"] {
-                        div class="noesis-manual" {
-                            @match manual {
-                                Some((path, Ok(text))) => { a href="/manual/" { "Contents" } article class="prose" { (PreEscaped(markdown(text, path))) } },
-                                Some((_, Err(_))) => p { "Your manual is not available yet." },
-                                None => a href="/manual/" { "Read your manual" },
-                            }
-                        }
-                    }
-                    section class=(if selected == "si" {"pane active"} else {"pane"}) id="pane-si" data-pane-panel="si" data-view-panel="si" role="tabpanel" aria-label="SI" hidden[selected != "si"] {
-                        div class="noesis-si" { div class="noesis-si-grid" {
-                            (rows_panel("Memory card", "si.card", &state.si.card))
-                            (rows_panel("Who burns what", "si.consumers", &state.si.consumers))
-                            (rows_panel("Providers", "si.providers", &state.si.providers))
-                        }
-                        (Card { header: Some("Your HomeServer".into()), body: CardBody::Markup(html! {
-                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
-                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
-                                (Button::new("Save"))
-                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
-                                p data-forge-feedback role="status" aria-live="polite" {}
-                            }
-                        }), ..Card::default() }) }
                     }
                 }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
@@ -136,18 +100,6 @@ fn indicator(value: Option<&Indicator>) -> Markup {
         span class="power-value-small" data-bind-show="is_power" hidden[!value.is_some_and(|v| v.is_power)] { span class="power-value-small-number" data-bind="reading" { (value.map(|v| v.reading.as_str()).unwrap_or("")) } span class="power-value-small-unit" { "W" } }
     } }
 }
-fn rows_panel(title: &str, path: &str, section: &Section<Row>) -> Markup {
-    html! { (Card { header: Some(title.into()), body: CardBody::Markup(html! {
-        p data-bind=(format!("{path}.summary")) { (&section.summary) }
-        dl data-bind-each=(format!("{path}.rows")) { template { (row(None)) } @for value in &section.rows { (row(Some(value))) } }
-    }), ..Card::default() }) }
-}
-fn row(value: Option<&Row>) -> Markup {
-    html! { div class="noesis-row" {
-        dt data-bind="name" { (value.map(|r| r.name.as_str()).unwrap_or("")) }
-        dd { strong data-bind="value" { (value.map(|r| r.value.as_str()).unwrap_or("")) } small data-bind="detail" { (value.map(|r| r.detail.as_str()).unwrap_or("")) } }
-    } }
-}
 
 const LIBRARY: &[&str] = &[
     "_badge.css",
@@ -183,32 +135,4 @@ const LIBRARY: &[&str] = &[
 fn safe_url(url: &str) -> &str {
     if !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
         && (url.starts_with("https://") || url.starts_with("http://") || url.starts_with('#') || (url.starts_with('/') && !url.starts_with("//"))) { url } else { "#" }
-}
-fn manual_url(current: &str, destination: &str) -> String {
-    let (path, fragment) = destination.split_once('#').unwrap_or((destination, ""));
-    if path.is_empty() { return format!("#{fragment}"); }
-    let absolute = reqwest::Url::parse(path).ok();
-    let path = absolute.as_ref().map(|u| u.path()).unwrap_or(path);
-    let document = path.ends_with(".md") || path.trim_start_matches('/') == "llms.txt";
-    if !document { return safe_url(destination).to_owned(); }
-    let mut parts = if path.starts_with('/') || absolute.is_some() { Vec::new() }
-        else { current.rsplit_once('/').map(|(parent, _)| parent.split('/').collect()).unwrap_or_default() };
-    for part in path.split('/') {
-        match part { "" | "." => {}, ".." => { if parts.pop().is_none() { return "#".into(); } }, part => parts.push(part) }
-    }
-    if parts.iter().any(|part| !part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))) { return "#".into(); }
-    format!("/manual/{}{}{}", parts.join("/"), if fragment.is_empty() { "" } else { "#" }, fragment)
-}
-fn markdown(text: &str, current: &str) -> String {
-    let parser = Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH).map(|event| match event {
-        // The manual is content, never a second script or renderer.
-        Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
-        Event::Start(Tag::Link { link_type, dest_url, title, id }) => Event::Start(Tag::Link {
-            link_type, dest_url: CowStr::from(manual_url(current, &dest_url)), title, id }),
-        Event::Start(Tag::Image { .. }) | Event::End(TagEnd::Image) => Event::Text(CowStr::from("")),
-        event => event,
-    });
-    let mut output = String::new();
-    push_html(&mut output, parser);
-    output
 }

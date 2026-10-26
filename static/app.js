@@ -72,14 +72,8 @@
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
   const admin = () => app?.dataset.adminMode === 'true';
-  function selectTab(id) {
-    if (id === 'manual' && document.body.dataset.manualLoaded !== 'true') { location.assign('/manual/'); return; }
-    document.querySelectorAll('[data-pane-panel]').forEach(pane => { const chosen = pane.dataset.panePanel === id; pane.hidden = !chosen; pane.classList.toggle('active', chosen); });
-    document.querySelectorAll('[role="tab"][data-pane]').forEach(tab => { const chosen = tab.dataset.pane === id; tab.setAttribute('aria-selected', String(chosen)); tab.classList.toggle('active', chosen); });
-    if (id !== 'manual') history.replaceState(null, '', `/#${id}`);
-  }
   function setAdmin(enabled) {
-    app.dataset.adminMode = String(enabled); document.querySelector('.tab-bar').dataset.adminMode = String(enabled);
+    app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     if (!enabled) { modal.hidden = true; document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
   }
@@ -112,15 +106,13 @@
     if (event.target.closest('[data-add-portal-open]')) { if (admin()) { modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
-    const tab = event.target.closest('[role="tab"][data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') { modal.hidden = true; return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
-    if (event.target.matches('[role="tab"], [data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
+    if (event.target.matches('[data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
   });
-  if (['portals', 'si'].includes(location.hash.slice(1))) selectTab(location.hash.slice(1));
   open();
 })();

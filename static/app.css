@@ -6,14 +6,7 @@ html, body { width: 100%; height: 100%; }
 [hidden] { display: none !important; }
 .app[data-admin-mode="false"] [data-admin-only] { display: none !important; }
 .portal-element { position: relative; }
-.noesis-si, .noesis-manual { padding: var(--card-padding); }
-.noesis-si-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--spacing); margin-bottom: var(--spacing); }
-.noesis-row { padding: var(--spacing-sm) 0; border-bottom: var(--border-width) solid var(--border); }
-.noesis-row dd { margin: 0; overflow-wrap: anywhere; }
-.noesis-row small { display: block; color: var(--text-muted); }
-.noesis-si form label, .noesis-authorization label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
+.noesis-authorization label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
 .noesis-feedback, .noesis-authorization { margin-top: var(--spacing); }
 .noesis-connection { padding: var(--spacing-sm) var(--content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
-.prose { overflow-wrap: anywhere; }
-.prose pre { overflow-x: auto; }
 .portal-empty { text-align: left; padding: var(--card-padding); }

@@ -9,18 +9,10 @@ pub const PORTAL_ITEM: &str = "/api/v1/portals/{slug}";
 pub const STATS: &str = "/api/v1/appliance/stats";
 pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
 pub const DOORS: &str = "/api/v1/doors";
-// The rename to siman is a separate lane. This is today's source-owned door.
-pub const CARD: &str = "/api/v1/local-ai/card";
-pub const DOCS_INDEX: &str = "/api/v1/docs/llms.txt";
-pub const DOCS_PAGE: &str = "/api/v1/docs/*page";
 pub const SCHEMA: &str = "/api/v1/schema/:id";
 pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
 pub const PORTALS_SCHEMA: &str = "caduceus.portals.v2";
-pub const FORGE: &str = "/api/v1/thyrsus/forge";
-pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
-pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
-pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]

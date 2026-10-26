@@ -4,35 +4,24 @@
   "caduceus": {
     "routes": [
       "appliance/stats",
-      "docs",
       "doors",
       "hermes",
-      "local-ai/card",
       "portals",
-      "schema",
-      "thyrsus/forge",
-      "thyrsus/forge-token"
+      "schema"
     ],
     "wire_paths": [
       "/api/v1/appliance/stats",
-      "/api/v1/docs/*page",
-      "/api/v1/docs/llms.txt",
       "/api/v1/doors",
       "/api/v1/hermes/alive",
-      "/api/v1/local-ai/card",
       "/api/v1/portals",
       "/api/v1/portals/{slug}",
-      "/api/v1/schema/:id",
-      "/api/v1/thyrsus/forge",
-      "/api/v1/thyrsus/forge-token"
+      "/api/v1/schema/:id"
     ],
     "schema_ids": [
       "caduceus.appliance.stats.sample.v1",
       "caduceus.doors.readback.v1",
       "caduceus.hermes.alive.v1",
-      "caduceus.portals.v2",
-      "caduceus.thyrsus.forge-token.v1",
-      "caduceus.thyrsus.forge.v1"
+      "caduceus.portals.v2"
     ]
   }
 }
