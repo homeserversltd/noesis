@@ -15,7 +15,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/thyrsus/forge-token", post(forge_token))
-        .route("/manual", get(|| async { axum::response::Redirect::permanent("/manual/") }))
+        .route("/manual", get(manual_index))
         .route("/manual/", get(manual_index)).route("/manual/{*page}", get(manual_page))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
@@ -196,13 +196,13 @@ async fn manual(machine: Arc<Machine>, path: String) -> Response {
         Ok(reply) if reply.status.is_success() => {
             match std::str::from_utf8(&reply.bytes) {
                 Ok(text) => page(ui::document(&machine.snapshot(), Some((&path, Ok(text))), "manual"), StatusCode::OK),
-                Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid"))), "manual"), StatusCode::BAD_GATEWAY),
+                Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid"))), "manual"), StatusCode::OK),
             }
         }
         Ok(reply) => {
             let signal = reply.json().err().unwrap_or_else(|| "caduceus-docs-unavailable".into());
-            page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), reply.status)
+            page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), StatusCode::OK)
         }
-        Err(signal) => page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), StatusCode::SERVICE_UNAVAILABLE),
+        Err(signal) => page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), StatusCode::OK),
     }
 }

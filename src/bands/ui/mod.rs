@@ -10,7 +10,7 @@ pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
 }
 pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
     let selected = if manual.is_some() { "manual" } else if tab == "si" { "si" } else { "portals" };
-    html! { (DOCTYPE) html lang="en" data-theme="dark" {
+    html! { (DOCTYPE) html lang="en" data-theme="dark" data-immortal-floor-state="Seated" {
         head {
             meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
             title { "HomeSI" }
