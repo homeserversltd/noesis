@@ -58,7 +58,10 @@ impl Portal {
                 let _ = url.set_port(Some(port)); destination = url.to_string();
             }
         }
-        Self { slug: portal_slug(&entry.name), icon: format!("/api/portals/images/{}.png", entry.name),
+        let icon = if entry.name == "Hermes Dashboard" {
+            "/static/portals/hermes-forge-tile.svg".into()
+        } else { format!("/api/portals/images/{}.png", entry.name) };
+        Self { slug: portal_slug(&entry.name), icon,
             services_json: serde_json::to_string(&entry.services).unwrap_or_else(|_| "[]".into()), entry, destination }
     }
 }
