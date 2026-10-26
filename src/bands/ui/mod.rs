@@ -40,6 +40,10 @@ pub fn document(state: &Document) -> Markup {
                         button type="button" class=(state.forge.chip_class) data-admin-only data-forge-open data-bind-attr="class:forge.chip_class,title:forge.summary,aria-label:forge.summary" title=(state.forge.summary) aria-label=(state.forge.summary) {
                             svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(FORGE_ICON) {} }
                         }
+                        button type="button" class="indicator notifications-indicator" data-notifications-open data-bind-attr="title:notifications.label,aria-label:notifications.label" title=(state.notifications.label) aria-label=(state.notifications.label) {
+                            i class="fas fa-bell" aria-hidden="true" {}
+                            span class="ui-badge ui-badge--small ui-badge--secondary" data-bind="notifications.count" data-bind-hide="notifications.empty" hidden[state.notifications.empty] { (state.notifications.count) }
+                        }
                     }
                     div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
@@ -79,6 +83,7 @@ pub fn document(state: &Document) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-forge-modal-close { "Close" } }
                     }
                 }
+                (crate::notifications::modal(&state.notifications))
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {

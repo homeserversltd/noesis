@@ -14,9 +14,11 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/thyrsus/forge-token", post(forge_token))
+        .route("/notifications/{id}/accept", post(crate::notifications::accept))
+        .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/notifications.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
 }
@@ -31,6 +33,7 @@ fn page(markup: maud::Markup, status: StatusCode) -> Response {
 }
 async fn index(State(machine): State<Arc<Machine>>) -> Response {
     machine.refresh_forge();
+    machine.refresh_notifications();
     page(ui::document(&machine.snapshot()), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
@@ -76,7 +79,7 @@ async fn events(State(machine): State<Arc<Machine>>) -> Response {
     Sse::new(stream).into_response()
 }
 
-fn mutation_allowed(headers: &HeaderMap) -> bool {
+pub(crate) fn mutation_allowed(headers: &HeaderMap) -> bool {
     // The browser marks an intentional JSON action. Cross-site HTML forms cannot.
     headers.get("x-noesis-action").is_some_and(|value| value == "1")
         && headers.get("sec-fetch-site").is_none_or(|value| value == "same-origin")

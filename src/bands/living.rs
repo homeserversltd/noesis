@@ -106,12 +106,14 @@ pub struct Document {
     pub portals: Section<Portal>,
     pub indicators: Vec<Indicator>,
     pub forge: Forge,
+    pub notifications: crate::notifications::Notifications,
 }
 impl Document {
     fn opening() -> Self {
         Self {
             indicators: Vec::new(),
             forge: Forge::unavailable(),
+            notifications: crate::notifications::Notifications::default(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
         }
@@ -125,6 +127,7 @@ pub struct Machine {
     activity: Notify,
     refresh: AtomicBool,
     forge_refresh: AtomicBool,
+    notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
     poll: Duration,
 }
@@ -133,11 +136,13 @@ impl Machine {
         let (current, _) = watch::channel(Arc::new(Document::opening()));
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
+            notifications_refresh: AtomicBool::new(false),
             forge_token_seat: OnceCell::new(), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
         self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
     }
@@ -247,6 +252,7 @@ pub async fn collect(machine: Arc<Machine>) {
     let mut stats_seat = machine.client.seat(caduceus::STATS_SCHEMA).await;
     let _ = machine.forge_token_seat().await;
     let mut forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await;
+    let mut notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await;
     let mut last_alive: Option<Instant> = None;
     let mut last_common: Option<Instant> = None;
     let mut last_seats = Instant::now();
@@ -264,6 +270,7 @@ pub async fn collect(machine: Arc<Machine>) {
         }
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
         let forced = machine.refresh.swap(false, Ordering::SeqCst);
+        let notifications_due = machine.notifications_refresh.swap(false, Ordering::SeqCst);
         let common_due = last_common.is_none() || (active && last_common.is_some_and(|t| t.elapsed() >= Duration::from_secs(15))) || forced;
         let alive_due = active && last_alive.is_none_or(|t| t.elapsed() >= machine.poll);
         if last_seats.elapsed() >= Duration::from_secs(30) && active {
@@ -281,6 +288,10 @@ pub async fn collect(machine: Arc<Machine>) {
         // One collector, no queued pulses. Dropping the last stream cancels an in-flight read.
         // The SSE beat is independent and never waits for this request/response work.
         let work = async {
+            if common_due || notifications_due {
+                if notifications_seat.is_err() { notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await; }
+                next.notifications = crate::notifications::read(&machine.client, &notifications_seat).await;
+            }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
                 next.indicators = indicators(&machine.client, &doors_seat, &stats_seat).await;
@@ -296,6 +307,7 @@ pub async fn collect(machine: Arc<Machine>) {
             }
             _ = machine.activity.notified() => {
                 if forced { machine.refresh.store(true, Ordering::SeqCst); }
+                if notifications_due { machine.notifications_refresh.store(true, Ordering::SeqCst); }
                 continue;
             }
         }

@@ -10,6 +10,7 @@
   function project(root, state) {
     const visit = node => {
       if (node.tagName === 'TEMPLATE') return;
+      if (node.dataset?.bindPaused === 'true') return;
       if (node.hasAttribute?.('data-bind-each')) {
         const mold = node.querySelector(':scope > template');
         if (!mold) return;
@@ -54,7 +55,7 @@
     try {
       const response = await fetch('/state', { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('state unavailable');
-      project(document, await response.json()); connection.textContent = 'Live';
+      project(document, await response.json()); document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
     } catch (_) { if (!document.hidden) connection.textContent = 'Live updates are not available yet'; }
     finally { clearTimeout(timeout); pulling = false; if (again && !document.hidden) { again = false; pull(); } }
   }
@@ -68,6 +69,7 @@
     renewWatchdog();
   }
   document.addEventListener('visibilitychange', open); window.addEventListener('pagehide', close); window.addEventListener('pageshow', open);
+  document.addEventListener('noesis:refresh', pull);
   // Page-local presentation and explicit intent are not appliance authority.
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');

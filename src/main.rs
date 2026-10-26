@@ -4,6 +4,8 @@ mod caduceus;
 mod config;
 #[path = "bands/living.rs"]
 mod living;
+#[path = "bands/notifications.rs"]
+mod notifications;
 #[path = "bands/routes.rs"]
 mod routes;
 #[path = "bands/ui/mod.rs"]
