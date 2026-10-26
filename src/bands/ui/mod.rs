@@ -2,6 +2,8 @@ mod assets;
 use crate::living::{Document, Indicator, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
+// Font Awesome's code-branch glyph, the crown's mark for git.
+const FORGE_ICON: &str = "M7 5a2 2 0 1 0 0 .1zM5 7.8V16.2A3 3 0 1 0 9 16.2V15c0-1.1.9-2 2-2h2a4 4 0 0 0 4-4V7.8a3 3 0 1 0-2 0V9a2 2 0 0 1-2 2h-2c-.7 0-1.4.2-2 .5V7.8a3 3 0 1 0-2 0zM16 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM7 17a1 1 0 1 1 0 2 1 1 0 0 1 0-2z";
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
     asset(&format!("portals/{filename}")).unwrap_or_else(|| asset("portals/default.png").expect("embedded fallback"))
@@ -33,7 +35,12 @@ pub fn document(state: &Document) -> Markup {
                     }
                     div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
                         template { (indicator(None)) } @for row in &state.indicators { (indicator(Some(row))) }
-                    } }
+                    }
+                        // Admin only: the household Forgejo token drops in from this chip.
+                        button type="button" class=(state.forge.chip_class) data-admin-only data-forge-open data-bind-attr="class:forge.chip_class,title:forge.summary,aria-label:forge.summary" title=(state.forge.summary) aria-label=(state.forge.summary) {
+                            svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(FORGE_ICON) {} }
+                        }
+                    }
                     div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
                 section class="content noesis-content" {
@@ -56,6 +63,20 @@ pub fn document(state: &Document) -> Markup {
                             }
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
+                    }
+                }
+                div class="modal-backdrop" data-forge-modal-backdrop aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="forge-modal-title" {
+                        h2 id="forge-modal-title" { "Your HomeServer" }
+                        div class="modal-body" {
+                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
+                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
+                                (Button::new("Save"))
+                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
+                                p data-forge-feedback role="status" aria-live="polite" {}
+                            }
+                        }
+                        div class="modal-actions" { button type="button" class="secondary" data-forge-modal-close { "Close" } }
                     }
                 }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }

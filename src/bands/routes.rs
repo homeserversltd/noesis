@@ -4,7 +4,7 @@ use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{sse::Event, IntoResponse, Response, Sse},
-    routing::{get, put}, Json, Router,
+    routing::{get, post, put}, Json, Router,
 };
 use serde_json::json;
 use std::{convert::Infallible, sync::Arc, time::Duration};
@@ -13,9 +13,10 @@ pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
+        .route("/thyrsus/forge-token", post(forge_token))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../static/app.js")) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
 }
@@ -29,6 +30,7 @@ fn page(markup: maud::Markup, status: StatusCode) -> Response {
     ], markup.into_string()).into_response()
 }
 async fn index(State(machine): State<Arc<Machine>>) -> Response {
+    machine.refresh_forge();
     page(ui::document(&machine.snapshot()), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
@@ -111,4 +113,60 @@ async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap
             refusal(StatusCode::SERVICE_UNAVAILABLE, &signal)
         }
     }
+}
+
+fn forge_receipt(status: StatusCode, ok: bool, signal: &str) -> Response {
+    let receipt = if ok { json!({"ok": true}) }
+        else { json!({"ok": false, "firstMissingSignal": signal}) };
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response()
+}
+
+fn forge_signal(signal: &str, token: &str) -> String {
+    // A replacement marker can itself contain a submitted token. If a door
+    // echoes the credential, suppress that diagnostic, not just its substring.
+    if signal.contains(token) { String::new() } else { signal.to_owned() }
+}
+
+async fn forge_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return forge_receipt(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required");
+    }
+    let started = std::time::Instant::now();
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-forge-token-json-invalid"),
+    };
+    let Some(token) = request.get("token").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()) else {
+        return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-forge-token-missing");
+    };
+    let result = async {
+        if request.get("schema").is_some_and(|schema| schema.as_str() != Some(caduceus::FORGE_TOKEN_SCHEMA)) {
+            return Err(format!("caduceus-schema-foreign:{}", caduceus::FORGE_TOKEN_SCHEMA));
+        }
+        let payload = json!({"schema": caduceus::FORGE_TOKEN_SCHEMA, "token": token});
+        machine.forge_token_seat().await?.accepts(&payload)?;
+        let bytes = serde_json::to_vec(&payload).map_err(|_| "noesis-forge-token-json-invalid".to_owned())?;
+        drop(payload);
+        machine.client.request(Method::POST, caduceus::FORGE_TOKEN, Some(bytes), &headers).await
+    }.await;
+    machine.refresh_forge();
+    let (status, ok, signal) = match result {
+        Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
+            Ok(value) => {
+                let ok = reply.status.is_success() && value.get("ok").and_then(serde_json::Value::as_bool) == Some(true)
+                    && value.get("converged").and_then(serde_json::Value::as_bool) != Some(false);
+                let signal = ["firstMissingSignal", "first_missing_signal", "signal", "error"].iter()
+                    .filter_map(|key| value.get(key).and_then(serde_json::Value::as_str))
+                    .find(|s| !s.is_empty() && *s != "none").unwrap_or("caduceus-forge-token-refused");
+                // Preserve ordinary signal text, never opaque bytes or extras.
+                (reply.status, ok, forge_signal(signal, token))
+            }
+            Err(_) => (StatusCode::BAD_GATEWAY, false, "caduceus-forge-token-reply-invalid".into()),
+        },
+        Err(signal) => (StatusCode::SERVICE_UNAVAILABLE, false, forge_signal(&signal, token)),
+    };
+    // One deed, no body or upstream diagnostic in the output stream.
+    eprintln!("noesis who=owner verb=POST target=thyrsus/forge-token outcome={} accepted={} duration_ms={} signal={}",
+        status.as_u16(), ok, started.elapsed().as_millis(), if ok { "none" } else { "forge-token-refused" });
+    forge_receipt(status, ok, &signal)
 }

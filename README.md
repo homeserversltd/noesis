@@ -28,6 +28,7 @@ Noesis has no tabs. Its one page is the portal card grid under the top bar, usin
 | Available indicator chips | `GET /api/v1/appliance/stats` |
 | Portal registry | `GET /api/v1/portals`, `caduceus.portals.v2` |
 | Add / remove | `PUT|DELETE /api/v1/portals/{slug}` |
+| Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
 | Namespace inventory | `GET /api/v1/doors` |
 | Public schema seats | `GET /api/v1/schema/:id` |
 
@@ -37,9 +38,11 @@ Enter Admin Mode exposes Add Portal, Remove and the optional one-action househol
 
 The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
 
+In Admin Mode one top-bar indicator shows the household forge posture. Pressing it opens the crown's indicator modal with the password field “Your HomeServer's Forgejo token”. Save sends one transient token, clears on every submit and rereads posture only on page load and Save. Tokens never enter the document, HTML, SSE or logs.
+
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
-HTTP surfaces are `/`, `/health`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>` require same-origin JSON intent.
+HTTP surfaces are `/`, `/health`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>` and `/thyrsus/forge-token` require same-origin JSON intent.
 
 ## Release pipeline and the pool-owned edge
 

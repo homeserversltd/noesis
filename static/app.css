@@ -6,7 +6,7 @@ html, body { width: 100%; height: 100%; }
 [hidden] { display: none !important; }
 .app[data-admin-mode="false"] [data-admin-only] { display: none !important; }
 .portal-element { position: relative; }
-.noesis-authorization label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
+.modal-body form label, .noesis-authorization label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
 .noesis-feedback, .noesis-authorization { margin-top: var(--spacing); }
 .noesis-connection { padding: var(--spacing-sm) var(--content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
 .portal-empty { text-align: left; padding: var(--card-padding); }

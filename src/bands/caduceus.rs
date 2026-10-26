@@ -13,6 +13,10 @@ pub const SCHEMA: &str = "/api/v1/schema/:id";
 pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
 pub const PORTALS_SCHEMA: &str = "caduceus.portals.v2";
+pub const FORGE: &str = "/api/v1/thyrsus/forge";
+pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
+pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
+pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]

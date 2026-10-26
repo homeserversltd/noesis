@@ -71,11 +71,16 @@
   // Page-local presentation and explicit intent are not appliance authority.
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
+  const forgeModal = document.querySelector('[data-forge-modal-backdrop]');
   const admin = () => app?.dataset.adminMode === 'true';
+  function forgeModalOpen(open) {
+    forgeModal.classList.toggle('open', open); forgeModal.setAttribute('aria-hidden', String(!open));
+    if (open) forgeModal.querySelector('input[name="token"]').focus(); else forgeModal.querySelector('input[name="token"]').value = '';
+  }
   function setAdmin(enabled) {
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
-    if (!enabled) { modal.hidden = true; document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
+    if (!enabled) { modal.hidden = true; forgeModalOpen(false); document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
   }
   let changing = false;
   async function change(slug, method, body) {
@@ -103,6 +108,8 @@
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { setAdmin(!admin()); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
+    if (event.target.closest('[data-forge-open]')) { if (admin()) forgeModalOpen(true); return; }
+    if (event.target.closest('[data-forge-modal-close]') || event.target === forgeModal) { forgeModalOpen(false); return; }
     if (event.target.closest('[data-add-portal-open]')) { if (admin()) { modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
@@ -110,7 +117,7 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; return; }
+    if (event.key === 'Escape') { modal.hidden = true; forgeModalOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
   });
