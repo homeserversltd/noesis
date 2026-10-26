@@ -54,6 +54,7 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
                             div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
                                 template { (portal(None)) }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-show="portals.empty" hidden[!state.portals.empty] { h2 { "Your portals belong here" } p { "Add a portal in Admin Mode to get started." } }
+                                article class="portal-card portal-empty" data-bind-keep data-bind-hide="portals.available" hidden[state.portals.available] { p { "Your portals are not available yet." } }
                                 @for row in &state.portals.rows { (portal(Some(row))) }
                                 div class="portal-card add-portal-card" data-bind-keep data-bind-tail data-admin-only data-admin-viewport="portals" data-add-portal-open role="button" tabindex="0" aria-label="Add new portal" {
                                     div class="portal-card-face" { div class="add-portal-content" {

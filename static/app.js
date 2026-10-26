@@ -26,6 +26,7 @@
       if (node.hasAttribute?.('data-bind-src')) node.setAttribute('src', safeURL(resolve(state, node.dataset.bindSrc)));
       if (node.hasAttribute?.('data-bind-url')) node.setAttribute('href', safeURL(resolve(state, node.dataset.bindUrl)));
       if (node.hasAttribute?.('data-bind-show')) node.hidden = !resolve(state, node.dataset.bindShow);
+      if (node.hasAttribute?.('data-bind-hide')) node.hidden = !!resolve(state, node.dataset.bindHide);
       if (node.hasAttribute?.('data-bind-class')) node.setAttribute('data-state', text(resolve(state, node.dataset.bindClass)));
       if (node.hasAttribute?.('data-bind-attr')) node.dataset.bindAttr.split(',').forEach(binding => {
         const [name, path] = binding.split(':'); const value = resolve(state, path);
