@@ -69,7 +69,7 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
                         }
                     }
                     section class=(if selected == "manual" {"pane active"} else {"pane"}) id="pane-manual" data-pane-panel="manual" data-view-panel="manual" role="tabpanel" aria-label="Manual" hidden[selected != "manual"] {
-                        div class="noesis-manual" { h1 { "Manual" }
+                        div class="noesis-manual" {
                             @match manual {
                                 Some((path, Ok(text))) => { a href="/manual/" { "Contents" } article class="prose" { (PreEscaped(markdown(text, path))) } },
                                 Some((_, Err(_))) => p { "Your manual is not available yet." },
@@ -78,7 +78,7 @@ pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
                         }
                     }
                     section class=(if selected == "si" {"pane active"} else {"pane"}) id="pane-si" data-pane-panel="si" data-view-panel="si" role="tabpanel" aria-label="SI" hidden[selected != "si"] {
-                        div class="noesis-si" { h1 { "SI" } div class="noesis-si-grid" {
+                        div class="noesis-si" { div class="noesis-si-grid" {
                             (rows_panel("Memory card", "si.card", &state.si.card))
                             (rows_panel("Who burns what", "si.consumers", &state.si.consumers))
                             (rows_panel("Providers", "si.providers", &state.si.providers))
