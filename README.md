@@ -20,26 +20,29 @@ Configuration is supplied through the environment, not an appliance file:
 
 ## Page and Caduceus doors
 
+Portals is the landing tab beside Manual and SI. Its card grid, tab strip and top bar use Coronatio's own library, portal and chrome CSS, copied byte-for-byte from `9bc78c39853f3fae37554269b7e44f11aabd9ca4`. Its catalog supplies the default dark theme. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. xenia-kit `3294ebd9` (0.2.0) supplies the library cards and buttons on Axum 0.8/Maud 0.27. The Crown's specialized PortalCard and tab strip retain their own markup instead of substituting the kit's generic Card or Tabs.
+
 | Surface | Caduceus HTTP door |
 | --- | --- |
 | Hermes alive | `GET /api/v1/hermes/alive` |
-| Portal tiles | `GET /api/v1/portals` |
-| Add / remove a tile | `PUT /api/v1/portals/:slug`, `DELETE /api/v1/portals/:slug` |
-| Manual contents | `GET /api/v1/docs/llms.txt` |
-| Manual Markdown page | `GET /api/v1/docs/*page` for `.md` pages only |
-| Current memory card | `GET /api/v1/local-ai/card` |
-| Current door inventory | `GET /api/v1/doors` |
-| Public schema seats | `GET /api/v1/schema/:id` for `caduceus.doors.readback.v1`, `caduceus.hermes.alive.v1`, and `caduceus.portals.v1` |
+| Available indicator chips | `GET /api/v1/appliance/stats` |
+| Portal registry | `GET /api/v1/portals`, `caduceus.portals.v2` |
+| Add / remove | `PUT|DELETE /api/v1/portals/{slug}` |
+| Manual | `GET /api/v1/docs/llms.txt`, `GET /api/v1/docs/*page` |
+| Memory card | `GET /api/v1/local-ai/card` |
+| Namespace inventory | `GET /api/v1/doors` |
+| Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
+| Public schema seats | `GET /api/v1/schema/:id` |
 
-The sorted declaration is `src/bands/ui/face-surface.json`. Its `routes` are Caduceus namespaces; `wire_paths` additionally records every source-named wire template, including the gate's inventory door.
+Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Crown's host-local uptime has no matching Caduceus door, so it is omitted, not replaced by process age. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
 
-The current HomeSI source still serves the card under its pre-siman name. It has no siman consumer or provider door. The SI section reports that absence from the actual door inventory; it does not invent future routes or fabricate empty provider lists. If the card itself refuses, its actual signal is shown. This first cut does not add a second SI actuator.
+Enter Admin Mode exposes Add Portal, Remove and the optional one-action household PIN. This is page-local presentation, not an authority grant. A refresh returns to regular mode; Caduceus alone authorizes changes. Raw mutation bytes and additive fields pass through unchanged. Receipts are not retained in the living document. Noesis never installs or operates a service.
 
-Hermes-alive is never fetched at startup or by a plain page/state request. The first open SSE stream enables its observation; the last dropped stream disables it and cancels outstanding collector work. Streams expire after 30 seconds, send independent two-second heartbeats, and reconnect only while the document is visible. A ten-second browser watchdog closes a stale stream. Portal reads are coalesced at 15 seconds and the staff-backed card/inventory at 30 seconds while viewed; one non-Hermes opening observation seeds the initial document. A successful portal change requests an immediate registry read even without a viewer.
+SI keeps the memory card, who burns what, providers and the password field “Your HomeServer's Forgejo token”. Missing doors show an appliance-language empty state rather than raw signals. Save sends one transient token, clears on every submit and rereads posture only on page load and Save. Tokens never enter the document, HTML, SSE or logs.
 
-The Manual stays at `/manual/`. Its contents index and `.md` pages arrive only through Caduceus, never through a documentation-service socket. Other file extensions are refused before a Caduceus request. Relative Markdown links remain inside the Manual. Raw HTML is escaped, unsafe links are suppressed, and Markdown images render as their alternative text without an image request.
+Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds, the card/inventory at 30 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
-Portal changes are explicit same-origin JSON actions. An optional household PIN is forwarded only with that action, then cleared. Caduceus alone decides authorization. Raw mutation bytes and additive fields are forwarded unchanged; the returned receipt belongs to that caller and is never retained in the living document. Noesis never probes a portal's URL or health metadata.
+HTTP surfaces are `/`, `/?tab=si`, `/?tab=manual`, `/manual` (redirect), `/manual/`, `/manual/<path>.md`, `/health`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>` and `/thyrsus/forge-token` require same-origin JSON intent. The Manual arrives only through Caduceus; non-Markdown paths refuse before upstream, relative document links stay inside the Manual, raw HTML is suppressed and Markdown images make no image request.
 
 ## Release pipeline and the pool-owned edge
 

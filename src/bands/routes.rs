@@ -1,21 +1,24 @@
 use crate::{caduceus, living::Machine, ui};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{sse::Event, IntoResponse, Response, Sse},
     routing::{get, post, put}, Json, Router,
 };
 use serde_json::json;
+use serde::Deserialize;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/state", get(state)).route("/events", get(events))
-        .route("/portals/:slug", put(portal_put).delete(portal_delete))
+        .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/manual", get(|| async { axum::response::Redirect::permanent("/manual/") }))
-        .route("/manual/", get(manual_index)).route("/manual/*page", get(manual_page))
+        .route("/manual/", get(manual_index)).route("/manual/{*page}", get(manual_page))
+        .route("/api/portals/images/{*filename}", get(portal_image))
+        .route("/static/{*asset}", get(asset))
         .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -29,9 +32,22 @@ fn page(markup: maud::Markup, status: StatusCode) -> Response {
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ], markup.into_string()).into_response()
 }
-async fn index(State(machine): State<Arc<Machine>>) -> Response {
+#[derive(Default, Deserialize)]
+struct View { tab: Option<String> }
+async fn index(State(machine): State<Arc<Machine>>, Query(view): Query<View>) -> Response {
+    if view.tab.as_deref() == Some("manual") { return manual(machine, "llms.txt".into()).await; }
     machine.refresh_forge();
-    page(ui::document(&machine.snapshot(), None), StatusCode::OK)
+    page(ui::document(&machine.snapshot(), None, view.tab.as_deref().unwrap_or("portals")), StatusCode::OK)
+}
+async fn asset(Path(path): Path<String>) -> Response {
+    match ui::asset(&path) {
+        Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+async fn portal_image(Path(filename): Path<String>) -> Response {
+    let (mime, bytes) = ui::portal_image(&filename);
+    ([(header::CONTENT_TYPE, mime), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response()
 }
 async fn health() -> Json<serde_json::Value> {
     Json(json!({"ok":true,"service":"noesis","version":env!("CARGO_PKG_VERSION"),
@@ -83,11 +99,11 @@ async fn portal_delete(State(machine): State<Arc<Machine>>, Path(slug): Path<Str
 }
 async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap, method: Method, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    if slug.is_empty() || slug.len() > 64 || !slug.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+    if slug.is_empty() || crate::living::portal_slug(&slug) != slug {
         return refusal(StatusCode::BAD_REQUEST, "noesis-portal-slug-invalid");
     }
     let started = std::time::Instant::now();
-    let path = caduceus::PORTAL_ITEM.replace(":slug", &slug);
+    let path = caduceus::PORTAL_ITEM.replace("{slug}", &slug);
     let reply = machine.client.request(method.clone(), &path, Some(body.to_vec()), &headers).await;
     match reply {
         Ok(reply) => {
@@ -173,19 +189,20 @@ fn valid_page(path: &str) -> bool {
         && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 async fn manual(machine: Arc<Machine>, path: String) -> Response {
+    machine.refresh_forge();
     if !valid_page(&path) { return refusal(StatusCode::NOT_FOUND, "noesis-manual-path-invalid"); }
     let door = if path == "llms.txt" { caduceus::DOCS_INDEX.into() } else { caduceus::DOCS_PAGE.replace("*page", &path) };
     match machine.client.request(Method::GET, &door, None, &HeaderMap::new()).await {
         Ok(reply) if reply.status.is_success() => {
             match std::str::from_utf8(&reply.bytes) {
-                Ok(text) => page(ui::document(&machine.snapshot(), Some((&path, Ok(text)))), StatusCode::OK),
-                Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid")))), StatusCode::BAD_GATEWAY),
+                Ok(text) => page(ui::document(&machine.snapshot(), Some((&path, Ok(text))), "manual"), StatusCode::OK),
+                Err(_) => page(ui::document(&machine.snapshot(), Some((&path, Err("caduceus-docs-text-invalid"))), "manual"), StatusCode::BAD_GATEWAY),
             }
         }
         Ok(reply) => {
             let signal = reply.json().err().unwrap_or_else(|| "caduceus-docs-unavailable".into());
-            page(ui::document(&machine.snapshot(), Some((&path, Err(&signal)))), reply.status)
+            page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), reply.status)
         }
-        Err(signal) => page(ui::document(&machine.snapshot(), Some((&path, Err(&signal)))), StatusCode::SERVICE_UNAVAILABLE),
+        Err(signal) => page(ui::document(&machine.snapshot(), Some((&path, Err(&signal))), "manual"), StatusCode::SERVICE_UNAVAILABLE),
     }
 }

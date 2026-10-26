@@ -1,127 +1,184 @@
-use crate::living::{Document, Row, Section, Tile};
+mod assets;
+use crate::living::{Document, Indicator, Portal, Row, Section};
 use maud::{html, Markup, PreEscaped, DOCTYPE};
 use pulldown_cmark::{html::push_html, CowStr, Event, Options, Parser, Tag, TagEnd};
-
+use xenia_kit::ux::{Button, Card, CardBody};
 type Manual<'a> = Option<(&'a str, Result<&'a str, &'a str>)>;
-
-pub fn document(state: &Document, manual: Manual<'_>) -> Markup {
-    html! {
-        (DOCTYPE)
-        html lang="en" {
-            head {
-                meta charset="utf-8";
-                meta name="viewport" content="width=device-width, initial-scale=1";
-                title { "HomeSI · noesis" }
-                link rel="stylesheet" href="/static/app.css";
-                script src="/static/app.js" defer {}
-            }
-            body {
-                header class="topbar" {
-                    a class="brand" href="/" { "HomeSI" }
-                    nav aria-label="HomeSI" { a href="/#portals" { "Portals" } a href="/manual/" { "Manual" } a href="/#si" { "SI" } }
-                    div class="alive" aria-live="polite" {
-                        strong { "Hermes alive: " span data-bind="alive.value" data-bind-attr="title:alive.observed_at" { (state.alive.value.map(|v| v.to_string()).unwrap_or_else(|| "—".into())) } }
-                        small data-bind="alive.signal" { (&state.alive.signal) }
+pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
+pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
+    asset(&format!("portals/{filename}")).unwrap_or_else(|| asset("portals/default.png").expect("embedded fallback"))
+}
+pub fn document(state: &Document, manual: Manual<'_>, tab: &str) -> Markup {
+    let selected = if manual.is_some() { "manual" } else if tab == "si" { "si" } else { "portals" };
+    html! { (DOCTYPE) html lang="en" data-theme="dark" {
+        head {
+            meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
+            title { "HomeSI" }
+            link rel="stylesheet" href="/static/crown/theme.css";
+            link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
+            @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/library/{sheet}")); }
+            link rel="stylesheet" href="/static/crown/packs/portals.css";
+            link rel="stylesheet" href="/static/crown/shell/document-2-css.css";
+            link rel="stylesheet" href="/static/crown/vendor/fontawesome/css/all.min.css";
+            link rel="stylesheet" href="/static/app.css";
+            script src="/static/app.js" defer {}
+        }
+        body data-manual-loaded=(manual.is_some().to_string()) {
+            main class="app" data-product="HomeSI" data-admin-mode="false" {
+                header class="top-bar header" data-flask-react-quarry="Header" { div class="header-top-row" {
+                    div class="header-left" {
+                        // Crown's host-local uptime has no corresponding Caduceus door.
+                        span class="uptime" aria-live="polite" { "Hermes alive: "
+                            span data-bind="alive.value" data-bind-attr="title:alive.observed_at" {
+                                (state.alive.value.map(|v| v.to_string()).unwrap_or_else(|| "—".into()))
+                            }
+                        }
+                    }
+                    div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
+                        template { (indicator(None)) } @for row in &state.indicators { (indicator(Some(row))) }
+                    } }
+                    div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
+                } }
+                nav class="tab-bar" role="tablist" aria-label="HomeSI primary tabs" data-admin-mode="false" data-hidden="false" {
+                    @for (id, title) in [("portals", "Portals"), ("manual", "Manual"), ("si", "SI")] {
+                        div class=(if selected == id {"tab active"} else {"tab"}) role="tab" tabindex="0" aria-controls=(format!("pane-{id}")) aria-selected=((selected == id).to_string()) data-pane=(id) data-tab-id=(id) data-visibility="visible" {
+                            div class="tab-visibility-column" aria-hidden="true" {}
+                            span class="tab-name" { (title) }
+                            div class="tab-star-column" { button type="button" class=(if id == "portals" {"star-button fas fa-star"} else {"star-button far fa-star"}) aria-pressed=((id == "portals").to_string()) aria-label=(format!("{title} tab")) {} }
+                        }
                     }
                 }
-                main {
-                    @if let Some((path, content)) = manual {
-                        section class="panel manual" {
-                            div class="section-heading" { h1 { "Manual" } a href="/manual/" { "Contents" } }
-                            p class="muted" { (path) }
-                            @match content {
-                                Ok(text) => article class="prose" { (PreEscaped(markdown(text, path))) },
-                                Err(signal) => p class="unavailable" { "Unavailable — " code { (signal) } },
-                            }
-                        }
-                    } @else {
-                        section id="portals" class="panel" {
-                            div class="section-heading" { h1 { "Your portals" } span class="muted" { "This box, one place" } }
-                            p class="unavailable" data-bind="portals.signal" { (&state.portals.signal) }
-                            div class="tiles" data-bind-each="portals.rows" {
-                                template { (tile(None)) }
-                                @for item in &state.portals.rows { (tile(Some(item))) }
-                            }
-                            details class="add-portal" {
-                                summary { "Add a portal" }
-                                form data-portal-add {
-                                    label { "Slug" input name="slug" required pattern="[a-z0-9][a-z0-9-]{0,63}" maxlength="64"; }
-                                    label { "Title" input name="title" required maxlength="128"; }
-                                    label { "Kind" select name="kind" { option value="link" { "Link" } option value="subsite" { "Subsite" } option value="hybrid" { "Hybrid" } } }
-                                    label class="wide" { "URL" input name="url" required maxlength="2048" placeholder="https://… or /manual/"; }
-                                    label { "Port (optional)" input name="port" type="number" min="1" max="65535"; }
-                                    label { "Health URL (optional)" input name="health" maxlength="2048"; }
-                                    button type="submit" { "Add portal" }
+                section class="content noesis-content" {
+                    section class=(if selected == "portals" {"pane active"} else {"pane"}) id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-label="Portals" hidden[selected != "portals"] {
+                        div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
+                            div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
+                                template { (portal(None)) }
+                                article class="portal-card portal-empty" data-bind-keep data-bind-show="portals.empty" hidden[!state.portals.empty] { h2 { "Your portals belong here" } p { "Add a portal in Admin Mode to get started." } }
+                                @for row in &state.portals.rows { (portal(Some(row))) }
+                                div class="portal-card add-portal-card" data-bind-keep data-bind-tail data-admin-only data-admin-viewport="portals" data-add-portal-open role="button" tabindex="0" aria-label="Add new portal" {
+                                    div class="portal-card-face" { div class="add-portal-content" {
+                                        div class="add-portal-icon" { i class="fas fa-plus" {} }
+                                        h3 class="add-portal-title" { "Add Portal" } p class="add-portal-description" { "Create a new portal for your services" }
+                                    } }
                                 }
                             }
-                            details class="authorization" {
-                                summary { "PIN for portal changes, if required" }
-                                label { "Household PIN" input name="pin" type="password" autocomplete="off" maxlength="512"; }
-                                p class="muted" { "Sent only to Caduceus with your next change, then cleared. Nothing is stored here." }
+                            details class="noesis-authorization" data-admin-only {
+                                summary { "PIN, if required" } label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off"; }
                             }
-                            p id="action-status" role="status" aria-live="polite" {}
-                            noscript { p { "The current page is shown above. Live updates and portal changes need JavaScript." } }
+                            p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
-                        section id="si" class="panel" {
-                            h1 { "SI" }
-                            p class="muted" { "The memory card, who burns what, and providers. Caduceus remains the only hand." }
-                            div class="si-grid" {
-                                (rows_panel("Memory card", "si.card", &state.si.card))
-                                (rows_panel("Who burns what", "si.consumers", &state.si.consumers))
-                                (rows_panel("Providers", "si.providers", &state.si.providers))
+                    }
+                    section class=(if selected == "manual" {"pane active"} else {"pane"}) id="pane-manual" data-pane-panel="manual" data-view-panel="manual" role="tabpanel" aria-label="Manual" hidden[selected != "manual"] {
+                        div class="noesis-manual" { h1 { "Manual" }
+                            @match manual {
+                                Some((path, Ok(text))) => { a href="/manual/" { "Contents" } article class="prose" { (PreEscaped(markdown(text, path))) } },
+                                Some((_, Err(_))) => p { "Your manual is not available yet." },
+                                None => a href="/manual/" { "Read your manual" },
                             }
-                            p class="muted" { "The current card door still has its pre-siman name. Missing siman doors are unavailable, not empty lists." }
+                        }
+                    }
+                    section class=(if selected == "si" {"pane active"} else {"pane"}) id="pane-si" data-pane-panel="si" data-view-panel="si" role="tabpanel" aria-label="SI" hidden[selected != "si"] {
+                        div class="noesis-si" { h1 { "SI" } div class="noesis-si-grid" {
+                            (rows_panel("Memory card", "si.card", &state.si.card))
+                            (rows_panel("Who burns what", "si.consumers", &state.si.consumers))
+                            (rows_panel("Providers", "si.providers", &state.si.providers))
+                        }
+                        (Card { header: Some("Your HomeServer".into()), body: CardBody::Markup(html! {
                             form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
-                                label { "Your HomeServer's Forgejo token"
-                                    input name="token" type="password" autocomplete="off" required;
-                                }
-                                button type="submit" { "Save" }
+                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
+                                (Button::new("Save"))
                                 p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
                                 p data-forge-feedback role="status" aria-live="polite" {}
                             }
-                            noscript { p { "Saving a Forgejo token needs JavaScript." } }
+                        }), ..Card::default() }) }
+                    }
+                }
+                footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
+                div class="portal-modal-overlay" data-add-portal-modal hidden {
+                    section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
+                        div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close aria-label="Close" { "×" } }
+                        form class="portal-form" data-portal-add {
+                            @for (name, label) in [("name", "Name"), ("description", "Description"), ("localURL", "Local URL")] {
+                                div class="form-group" { label for=(format!("portal-{name}")) { (label) } input id=(format!("portal-{name}")) name=(name) required[name == "name"] maxlength="2048"; }
+                            }
+                            details { summary { "More options" }
+                                div class="form-group" { label for="portal-services" { "Services (comma-separated)" } input id="portal-services" name="services"; }
+                                div class="form-group" { label for="portal-type" { "Type" } input id="portal-type" name="type" value="systemd"; }
+                                div class="form-group" { label for="portal-port" { "Port" } input id="portal-port" name="port" type="number" min="1" max="65535"; }
+                                div class="form-group" { label for="portal-remote" { "Remote URL" } input id="portal-remote" name="remoteURL"; }
+                            }
+                            div class="form-actions" { (Button::new("Add Portal")) }
                         }
                     }
                 }
-                footer { "noesis · " span id="connection-status" role="status" { "Connecting…" } }
+                noscript { p { "This page shows the current state. Live updates and changes need JavaScript." } }
             }
         }
-    }
+    } }
 }
-
-fn tile(value: Option<&Tile>) -> Markup {
-    html! {
-        article class="tile" {
-            a data-bind-url="url" href=(safe_url(value.map(|t| t.url.as_str()).unwrap_or("#"))) {
-                strong data-bind="title" { (value.map(|t| t.title.as_str()).unwrap_or("")) }
-                span class="muted" data-bind="kind" { (value.map(|t| t.kind.as_str()).unwrap_or("")) }
-            }
-            button type="button" class="remove" data-portal-remove data-bind-attr="data-slug:slug" data-slug=(value.map(|t| t.slug.as_str()).unwrap_or("")) aria-label="Remove this portal" { "Remove" }
+fn portal(value: Option<&Portal>) -> Markup {
+    let name = value.map(|p| p.entry.name.as_str()).unwrap_or("");
+    html! { div class="portal-element" data-portal-element data-visible="true" {
+        button type="button" class="delete-portal-button" data-admin-only data-admin-viewport="portals" data-portal-remove data-portal-delete data-bind-attr="data-slug:slug,data-portal-name:name" data-slug=(value.map(|p| p.slug.as_str()).unwrap_or("")) data-portal-name=(name) aria-label="Delete portal" title="Delete portal" { i class="fas fa-trash" aria-hidden="true" {} }
+        article class="portal-card unknown" data-portal-card data-portal-name=(name) data-portal-url=(safe_url(value.map(|p| p.destination.as_str()).unwrap_or("#"))) data-portal-services=(value.map(|p| p.services_json.as_str()).unwrap_or("[]")) data-bind-attr="data-portal-name:name,data-portal-url:destination,data-portal-services:services_json" role="link" tabindex="0" {
+            div class="portal-card-face" { div class="portal-card-header" {
+                img src=(value.map(|p| p.icon.as_str()).unwrap_or("/api/portals/images/default.png")) data-bind-src="icon" alt=(format!("{name} icon")) data-bind-attr="alt:name" class="portal-icon";
+                h2 class="portal-name" data-bind="name" { (name) }
+                p class="portal-description" data-bind="description" { (value.map(|p| p.entry.description.as_str()).unwrap_or("")) }
+            } div class="portal-meta" {} }
         }
-    }
+    } }
+}
+fn indicator(value: Option<&Indicator>) -> Markup {
+    html! { button type="button" class=(value.map(|v| v.class_name.as_str()).unwrap_or("indicator")) data-indicator=(value.map(|v| v.id.as_str()).unwrap_or("")) data-bind-attr="class:class_name,title:label,aria-label:label,data-indicator:id" title=(value.map(|v| v.label.as_str()).unwrap_or("")) aria-label=(value.map(|v| v.label.as_str()).unwrap_or("")) {
+        svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(value.map(|v| v.icon_path.as_str()).unwrap_or("")) data-bind-attr="d:icon_path" {} }
+        span class="power-value-small" data-bind-show="is_power" hidden[!value.is_some_and(|v| v.is_power)] { span class="power-value-small-number" data-bind="reading" { (value.map(|v| v.reading.as_str()).unwrap_or("")) } span class="power-value-small-unit" { "W" } }
+    } }
 }
 fn rows_panel(title: &str, path: &str, section: &Section<Row>) -> Markup {
-    html! {
-        section class="si-card" {
-            h2 { (title) }
-            p data-bind=(format!("{path}.summary")) { (&section.summary) }
-            p class="unavailable" data-bind=(format!("{path}.signal")) { (&section.signal) }
-            dl data-bind-each=(format!("{path}.rows")) {
-                template { (row(None)) }
-                @for item in &section.rows { (row(Some(item))) }
-            }
-        }
-    }
+    html! { (Card { header: Some(title.into()), body: CardBody::Markup(html! {
+        p data-bind=(format!("{path}.summary")) { (&section.summary) }
+        dl data-bind-each=(format!("{path}.rows")) { template { (row(None)) } @for value in &section.rows { (row(Some(value))) } }
+    }), ..Card::default() }) }
 }
 fn row(value: Option<&Row>) -> Markup {
-    html! {
-        div class="row" {
-            dt data-bind="name" { (value.map(|r| r.name.as_str()).unwrap_or("")) }
-            dd { strong data-bind="value" { (value.map(|r| r.value.as_str()).unwrap_or("")) }
-                small data-bind="detail" { (value.map(|r| r.detail.as_str()).unwrap_or("")) } }
-        }
-    }
+    html! { div class="noesis-row" {
+        dt data-bind="name" { (value.map(|r| r.name.as_str()).unwrap_or("")) }
+        dd { strong data-bind="value" { (value.map(|r| r.value.as_str()).unwrap_or("")) } small data-bind="detail" { (value.map(|r| r.detail.as_str()).unwrap_or("")) } }
+    } }
 }
+
+const LIBRARY: &[&str] = &[
+    "_badge.css",
+    "_breadcrumbs.css",
+    "_button.css",
+    "_calendar.css",
+    "_card.css",
+    "_checkbox.css",
+    "_collapsible.css",
+    "_editable-field.css",
+    "_file-input.css",
+    "_icon-button.css",
+    "_input.css",
+    "_ip-calendar.css",
+    "_loading-spinner.css",
+    "_modal.css",
+    "_plus-button.css",
+    "_progress-bar.css",
+    "_row-info-tile.css",
+    "_select.css",
+    "_skeleton.css",
+    "_slider.css",
+    "_slot.css",
+    "_table.css",
+    "_tabs.css",
+    "_text-box.css",
+    "_time-picker.css",
+    "_toast.css",
+    "_toggle.css",
+    "_visibility-toggle.css",
+];
+
 fn safe_url(url: &str) -> &str {
     if !url.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
         && (url.starts_with("https://") || url.starts_with("http://") || url.starts_with('#') || (url.starts_with('/') && !url.starts_with("//"))) { url } else { "#" }

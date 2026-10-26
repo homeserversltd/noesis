@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 360" role="img" aria-label="Hermes forge tile">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#121a2a"/><stop offset="0.52" stop-color="#172033"/><stop offset="1" stop-color="#0b0f17"/></linearGradient>
+    <radialGradient id="a" cx="28%" cy="12%" r="75%"><stop stop-color="#8be9fd" stop-opacity=".55"/><stop offset=".45" stop-color="#8be9fd" stop-opacity=".08"/><stop offset="1" stop-color="#8be9fd" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b" cx="78%" cy="20%" r="70%"><stop stop-color="#c084fc" stop-opacity=".45"/><stop offset=".42" stop-color="#c084fc" stop-opacity=".08"/><stop offset="1" stop-color="#c084fc" stop-opacity="0"/></radialGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="5" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="800" height="360" fill="url(#g)"/>
+  <rect width="800" height="360" fill="url(#a)"/>
+  <rect width="800" height="360" fill="url(#b)"/>
+  <g fill="none" stroke="#263244" stroke-width="1"><path d="M0 282 C140 244 233 324 386 282 S642 224 800 272"/><path d="M0 76 C151 118 266 35 410 82 S650 133 800 73"/></g>
+  <g transform="translate(400 180)" filter="url(#glow)">
+    <circle r="70" fill="none" stroke="#8be9fd" stroke-width="3" stroke-opacity=".85"/>
+    <path d="M-86 0h172M0-86v172" stroke="#8be9fd" stroke-width="2" stroke-opacity=".45"/>
+    <path d="M-43 42 C-12-28 20-28 43 42M-48-35 C-20 10 18 10 48-35" stroke="#c084fc" stroke-width="5" stroke-linecap="round" fill="none"/>
+    <circle r="9" fill="#f7f1a6"/>
+  </g>
+  <g fill="#8be9fd" opacity=".72"><circle cx="116" cy="82" r="3"/><circle cx="158" cy="230" r="2"/><circle cx="671" cy="92" r="2.5"/><circle cx="699" cy="256" r="3"/><circle cx="276" cy="51" r="2"/></g>
+</svg>

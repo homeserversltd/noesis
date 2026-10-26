@@ -7,26 +7,65 @@ use tokio::sync::{watch, Notify, OnceCell};
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Section<T> {
     pub available: bool,
+    pub empty: bool,
     pub signal: String,
     pub summary: String,
     pub rows: Vec<T>,
 }
 impl<T> Section<T> {
     fn unavailable(signal: impl Into<String>) -> Self {
-        Self { available: false, signal: signal.into(), summary: "Unavailable".into(), rows: Vec::new() }
+        Self { available: false, empty: true, signal: signal.into(), summary: "Not available yet".into(), rows: Vec::new() }
     }
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
-pub struct Tile {
+pub struct PortalEntry {
+    pub name: String,
+    #[serde(default)] pub description: String,
+    #[serde(default)] pub services: Vec<String>,
+    #[serde(default = "default_portal_type", rename = "type")] pub portal_type: String,
+    #[serde(default)] pub port: Option<u16>,
+    #[serde(default, rename = "localURL")] pub local_url: String,
+    #[serde(default, rename = "remoteURL")] pub remote_url: Option<String>,
+}
+fn default_portal_type() -> String { "systemd".into() }
+#[derive(Clone, Serialize, PartialEq)]
+pub struct Portal {
+    #[serde(flatten)] pub entry: PortalEntry,
     pub slug: String,
-    pub title: String,
-    pub kind: String,
-    pub url: String,
-    #[serde(default)]
-    pub port: Option<u16>,
-    #[serde(default)]
-    pub health: Option<String>,
+    pub destination: String,
+    pub icon: String,
+    pub services_json: String,
+}
+pub fn portal_slug(name: &str) -> String {
+    let mut slug = String::new();
+    let mut separator = false;
+    for ch in name.to_lowercase().chars() {
+        if ch.is_alphanumeric() { slug.push(ch); separator = false; }
+        else if !separator { slug.push('-'); separator = true; }
+    }
+    slug
+}
+impl Portal {
+    fn from_entry(entry: PortalEntry) -> Self {
+        // localURL is optional in the public seat. A remote-only or unlinked
+        // entry still has a card; no private presence gate filters it away.
+        let mut destination = if entry.local_url.is_empty() {
+            entry.remote_url.clone().unwrap_or_else(|| "#".into())
+        } else { entry.local_url.clone() };
+        if let (Some(port), Ok(mut url)) = (entry.port, reqwest::Url::parse(&destination)) {
+            if matches!(url.scheme(), "http" | "https") && url.port().is_none() {
+                let _ = url.set_port(Some(port)); destination = url.to_string();
+            }
+        }
+        Self { slug: portal_slug(&entry.name), icon: format!("/api/portals/images/{}.png", entry.name),
+            services_json: serde_json::to_string(&entry.services).unwrap_or_else(|_| "[]".into()), entry, destination }
+    }
+}
+#[derive(Clone, Serialize, PartialEq)]
+pub struct Indicator {
+    pub id: String, pub class_name: String, pub label: String,
+    pub icon_path: String, pub is_power: bool, pub reading: String,
 }
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Row { pub name: String, pub value: String, pub detail: String }
@@ -61,13 +100,15 @@ impl Forge {
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Document {
     pub alive: Alive,
-    pub portals: Section<Tile>,
+    pub portals: Section<Portal>,
+    pub indicators: Vec<Indicator>,
     pub si: Si,
     pub forge: Forge,
 }
 impl Document {
     fn opening() -> Self {
         Self {
+            indicators: Vec::new(),
             forge: Forge::unavailable(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
@@ -131,13 +172,47 @@ async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     }.await;
     result.unwrap_or_else(Alive::unavailable)
 }
-async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Tile> {
+async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> Vec<Indicator> {
     let result = async {
-        let value = client.get(caduceus::PORTALS).await?;
-        accept(seat, &value)?;
-        let rows: Vec<Tile> = serde_json::from_value(value.get("tiles").cloned().unwrap_or(Value::Null))
-            .map_err(|_| "caduceus-portals-tiles-invalid")?;
-        Ok::<_, String>(Section { available: true, signal: String::new(), summary: "Your portals".into(), rows })
+        let doors = client.get(caduceus::DOORS).await?;
+        accept(doors_seat, &doors)?;
+        let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
+            .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
+        if !present { return Ok::<_, String>(Vec::new()); }
+        let value = client.get(caduceus::STATS).await?;
+        accept(stats_seat, &value)?;
+        let mut rows = Vec::new();
+        for (key, id, title, field, icon) in [
+            ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
+            ("internet", "internet", "Internet", "status", "M7 2h2v5h2V2h2v5h2V2h2v7a5 5 0 0 1-4 4.9V17h3v2h-3v3h-2v-3H8v-2h3v-3.1A5 5 0 0 1 7 9V2z"),
+            ("vpn", "openvpn", "VPN", "vpnStatus", "M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"),
+            ("services", "services", "Services", "status", "M4 3h16v8H4V3zm2 2v4h12V5H6zm-2 8h16v8H4v-8zm2 2v4h12v-4H6zm9-8h2v2h-2V7zm0 10h2v2h-2v-2z"),
+            ("power", "power-meter", "Power", "status", "M13 2 4 14h7l-1 8 10-13h-7l1-7z"),
+        ] {
+            let Some(block) = value.get(key).filter(|v| !v.is_null()) else { continue; };
+            let status = match block.get(field).and_then(Value::as_str) {
+                Some("Running" | "running" | "up" | "connected" | "online") => "connected",
+                Some("Stopped" | "stopped" | "down" | "disconnected" | "offline") => "disconnected",
+                Some("partial") => "partial", _ => "unknown",
+            };
+            let is_power = key == "power";
+            let reading = block.get("watts").filter(|v| v.is_number()).map(Value::to_string).unwrap_or_else(|| "—".into());
+            let suffix = if is_power { "power" } else { id };
+            rows.push(Indicator { id: id.into(), class_name: format!("indicator {status} {suffix}-indicator"),
+                label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {status}") },
+                icon_path: icon.into(), is_power, reading });
+        }
+        Ok(rows)
+    }.await;
+    result.unwrap_or_default()
+}
+async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
+    let result = async {
+        let value = client.get(caduceus::PORTALS).await?; accept(seat, &value)?;
+        let entries: Vec<PortalEntry> = serde_json::from_value(value.get("entries").cloned().unwrap_or(Value::Null))
+            .map_err(|_| "caduceus-portals-entries-invalid")?;
+        let rows: Vec<_> = entries.into_iter().map(Portal::from_entry).collect();
+        Ok::<_, String>(Section { available: true, empty: rows.is_empty(), signal: String::new(), summary: "Portals".into(), rows })
     }.await;
     result.unwrap_or_else(Section::unavailable)
 }
@@ -158,7 +233,7 @@ async fn card(client: &Client) -> Section<Row> {
             value: if slot.get("model").is_some_and(Value::is_null) { "Empty".into() } else { field(slot, "model") },
             detail: format!("{} · {} blocks", field(slot, "role"), field(slot, "blocks")),
         }).collect();
-        Ok::<_, String>(Section { available: true, signal: String::new(),
+        Ok::<_, String>(Section { available: true, empty: slots.is_empty(), signal: String::new(),
             summary: format!("{} free / {} blocks", field(&value, "free_blocks"), field(&value, "total_blocks")), rows })
     }.await;
     result.unwrap_or_else(Section::unavailable)
@@ -212,6 +287,7 @@ pub async fn collect(machine: Arc<Machine>) {
     let mut doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await;
     let mut alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await;
     let mut portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await;
+    let mut stats_seat = machine.client.seat(caduceus::STATS_SCHEMA).await;
     let _ = machine.forge_token_seat().await;
     let mut forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await;
     let mut last_alive: Option<Instant> = None;
@@ -239,6 +315,7 @@ pub async fn collect(machine: Arc<Machine>) {
             if doors_seat.is_err() { doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await; }
             if alive_seat.is_err() { alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await; }
             if portals_seat.is_err() { portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await; }
+            if stats_seat.is_err() { stats_seat = machine.client.seat(caduceus::STATS_SCHEMA).await; }
             last_seats = Instant::now();
         }
         let mut next = (*machine.snapshot()).clone();
@@ -249,7 +326,10 @@ pub async fn collect(machine: Arc<Machine>) {
         // One collector, no queued pulses. Dropping the last stream cancels an in-flight read.
         // The SSE beat is independent and never waits for this request/response work.
         let work = async {
-            if common_due { next.portals = portals(&machine.client, &portals_seat).await; }
+            if common_due {
+                next.portals = portals(&machine.client, &portals_seat).await;
+                next.indicators = indicators(&machine.client, &doors_seat, &stats_seat).await;
+            }
             if card_due {
                 next.si.card = card(&machine.client).await;
                 (next.si.consumers, next.si.providers) = siman_absence(&machine.client, &doors_seat).await;

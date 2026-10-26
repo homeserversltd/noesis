@@ -6,8 +6,9 @@ description = "HomeSI face over Caduceus"
 publish = false
 
 [dependencies]
-axum = "0.7"
-maud = { version = "0.26", features = ["axum"] }
+axum = "0.8"
+maud = { version = "0.27", features = ["axum"] }
+xenia-kit = { git = "ssh://git@git.home.arpa/HOMESERVERSLTD/xenia-kit.git", rev = "3294ebd9" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync"] }
