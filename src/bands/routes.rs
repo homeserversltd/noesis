@@ -69,7 +69,10 @@ async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, b
         },
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"success":false,"message":"Caduceus is unavailable."})),
     };
-    eprintln!("noesis who=owner verb=POST target=vault/unlock outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
+    let accepted = response.get("success").and_then(|v| v.as_bool()) == Some(true);
+    eprintln!("noesis who=owner verb=POST target=vault/unlock outcome={} http_status={} duration_ms={} signal={}",
+        if accepted { "accepted" } else { "refused" }, status.as_u16(), started.elapsed().as_millis(),
+        if accepted { "none" } else { "vault-unlock-refused" });
     (status, [(header::CACHE_CONTROL, "no-store")], Json(response)).into_response()
 }
 
