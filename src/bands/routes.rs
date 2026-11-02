@@ -1,16 +1,19 @@
 use crate::{caduceus, living::Machine, ui};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, State, Request},
     http::{header, HeaderMap, Method, StatusCode},
     response::{sse::Event, IntoResponse, Response, Sse},
-    routing::{get, post, put}, Json, Router,
+    routing::{get, post, put}, middleware::{self, Next}, Json, Router,
 };
 use serde_json::json;
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
+        .route("/stage", get(index))
+        .route("/api/v1/storage/vault/unlock", post(vault_unlock))
+        .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
@@ -22,7 +25,52 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/static/{*asset}", get(asset))
         .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/notifications.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
+        .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
+}
+
+async fn stage(machine: &Machine) -> Result<bool, String> {
+    let gate = machine.client.get(caduceus::GATE).await?;
+    gate.get("vault").and_then(|v| v.get("unlock_required")).and_then(|v| v.as_bool())
+        .ok_or_else(|| "caduceus-gate-unavailable".to_owned())
+}
+
+async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health"))
+        || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
+        return next.run(request).await;
+    }
+    match stage(&machine).await {
+        Ok(true) => (StatusCode::LOCKED, Json(json!({"code":"face-stage-vault"}))).into_response(),
+        Ok(false) | Err(_) => next.run(request).await,
+    }
+}
+
+async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let input: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value, Err(_) => return refusal(StatusCode::BAD_REQUEST, "vault-request-invalid"),
+    };
+    let Some(password) = input.get("password").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+        return refusal(StatusCode::BAD_REQUEST, "vault-password-required");
+    };
+    let payload = serde_json::to_vec(&json!({"password":password})).expect("JSON password");
+    let started = std::time::Instant::now();
+    let result = machine.client.request(Method::POST, caduceus::VAULT_UNLOCK, Some(payload), &HeaderMap::new()).await;
+    let (status, response) = match result {
+        Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
+            Ok(value) => {
+                let success = reply.status.is_success() && value.get("success").and_then(|v| v.as_bool()) == Some(true);
+                let safe = |key: &str| value.get(key).and_then(|v| v.as_str()).filter(|text| !text.contains(password)).unwrap_or("");
+                (reply.status, json!({"success":success,"message":safe("message"),"firstMissingSignal":safe("firstMissingSignal"),"warning":safe("warning")}))
+            }
+            Err(_) => (StatusCode::BAD_GATEWAY, json!({"success":false,"message":"Vault response unavailable."})),
+        },
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"success":false,"message":"Caduceus is unavailable."})),
+    };
+    eprintln!("noesis who=owner verb=POST target=vault/unlock outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(response)).into_response()
 }
 
 fn page(markup: maud::Markup, status: StatusCode) -> Response {
@@ -34,9 +82,14 @@ fn page(markup: maud::Markup, status: StatusCode) -> Response {
     ], markup.into_string()).into_response()
 }
 async fn index(State(machine): State<Arc<Machine>>) -> Response {
+    let gate_unavailable = match stage(&machine).await {
+        Ok(true) => return page(ui::vault_document(), StatusCode::OK),
+        Err(_) => true,
+        Ok(false) => false,
+    };
     machine.refresh_forge();
     machine.refresh_notifications();
-    page(ui::document(&machine.snapshot()), StatusCode::OK)
+    page(ui::document(&machine.snapshot(), gate_unavailable), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
     match ui::asset(&path) {

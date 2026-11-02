@@ -20,6 +20,8 @@ pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const INTERACTABLES: &str = "/api/v1/interactables";
+pub const GATE: &str = "/api/v1/access/gate";
+pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -102,6 +104,7 @@ impl Client {
         let url = self.base.join(path).map_err(|_| "caduceus-path-invalid".to_owned())?;
         if url.origin() != self.base.origin() { return Err("caduceus-origin-mismatch".into()); }
         let mut request = self.http.request(method, url);
+        if path == VAULT_UNLOCK { request = request.timeout(Duration::from_secs(600)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

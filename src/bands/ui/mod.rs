@@ -8,7 +8,26 @@ pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
     asset(&format!("portals/{filename}")).unwrap_or_else(|| asset("portals/default.png").expect("embedded fallback"))
 }
-pub fn document(state: &Document) -> Markup {
+pub fn vault_document() -> Markup {
+    html! { (DOCTYPE) html lang="en" data-theme="dark" {
+        head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
+            title { "HomeSI" }
+            link rel="stylesheet" href="/static/crown/theme.css";
+            link rel="stylesheet" href="/static/crown/library/_input.css";
+            link rel="stylesheet" href="/static/crown/library/_button.css";
+            script src="/static/vault.js" defer {}
+        }
+        body { main data-face-stage="vault" {
+            form data-vault-form method="post" autocomplete="off" {
+                label for="vault-password" { "Vault password" }
+                input id="vault-password" class="ui-input" type="password" autocomplete="current-password" required;
+                button type="submit" { "Unlock Vault" }
+            }
+            p data-vault-result role="status" aria-live="polite" {}
+        } }
+    } }
+}
+pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
     html! { (DOCTYPE) html lang="en" data-theme="dark" data-immortal-floor-state="Seated" {
         head {
             meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
@@ -24,6 +43,7 @@ pub fn document(state: &Document) -> Markup {
         }
         body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
+                @if gate_unavailable { p role="status" { "Caduceus is unavailable; vault status is unknown." } }
                 header class="top-bar header" data-flask-react-quarry="Header" { div class="header-top-row" {
                     div class="header-left" {
                         // Crown's host-local uptime has no corresponding Caduceus door.

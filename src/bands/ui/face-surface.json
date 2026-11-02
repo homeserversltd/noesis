@@ -3,6 +3,7 @@
   "face": "noesis",
   "caduceus": {
     "routes": [
+      "access/gate",
       "appliance/stats",
       "doors",
       "hermes",
@@ -12,10 +13,12 @@
       "notifications/dismiss",
       "portals",
       "schema",
+      "storage/vault/unlock",
       "thyrsus/forge",
       "thyrsus/forge-token"
     ],
     "wire_paths": [
+      "/api/v1/access/gate",
       "/api/v1/appliance/stats",
       "/api/v1/doors",
       "/api/v1/hermes/alive",
@@ -29,6 +32,7 @@
       "/api/v1/portals",
       "/api/v1/portals/{slug}",
       "/api/v1/schema/:id",
+      "/api/v1/storage/vault/unlock",
       "/api/v1/thyrsus/forge",
       "/api/v1/thyrsus/forge-token"
     ],
