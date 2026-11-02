@@ -19,6 +19,7 @@ pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
+pub const INTERACTABLES: &str = "/api/v1/interactables";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]

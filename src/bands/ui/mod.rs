@@ -45,7 +45,7 @@ pub fn document(state: &Document) -> Markup {
                             span class="ui-badge ui-badge--small ui-badge--secondary" data-bind="notifications.count" data-bind-hide="notifications.empty" hidden[state.notifications.empty] { (state.notifications.count) }
                         }
                     }
-                    div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
+                    div class="header-right" { button type="button" class="admin-button" data-admin-only data-updates-open { "Updates" } button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
                 section class="content noesis-content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
@@ -67,6 +67,13 @@ pub fn document(state: &Document) -> Markup {
                             }
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
+                    }
+                }
+                div class="modal-backdrop" data-updates-modal-backdrop aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="updates-modal-title" {
+                        h2 id="updates-modal-title" { "Updates" }
+                        div class="modal-body" { div data-updates-list { "Nothing waiting" } }
+                        div class="modal-actions" { button type="button" class="secondary" data-updates-close { "Close" } }
                     }
                 }
                 div class="modal-backdrop" data-forge-modal-backdrop aria-hidden="true" {

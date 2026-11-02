@@ -13,6 +13,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
+        .route("/interactables", get(interactables))
+        .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
@@ -87,6 +89,31 @@ pub(crate) fn mutation_allowed(headers: &HeaderMap) -> bool {
 }
 fn refusal(status: StatusCode, signal: &str) -> Response {
     (status, Json(json!({"ok":false,"signal":signal}))).into_response()
+}
+async fn interactables(State(machine): State<Arc<Machine>>) -> Response {
+    match machine.client.request(Method::GET, caduceus::INTERACTABLES, None, &HeaderMap::new()).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable"),
+    }
+}
+async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || !matches!(action.as_str(), "run" | "silence" | "unsilence") {
+        return refusal(StatusCode::BAD_REQUEST, "updates-action-unavailable");
+    }
+    let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/interactables/").expect("static interactables route");
+    url.path_segments_mut().expect("hierarchical interactables route").pop_if_empty().push(&id).push(&action);
+    let started = std::time::Instant::now();
+    match machine.client.request(Method::POST, url.path(), Some(body.to_vec()), &headers).await {
+        Ok(reply) => {
+            eprintln!("noesis who=owner verb={} target=interactables outcome={} duration_ms={}", action, reply.status.as_u16(), started.elapsed().as_millis());
+            (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
+        }
+        Err(_) => {
+            eprintln!("noesis who=owner verb={} target=interactables outcome=unavailable duration_ms={}", action, started.elapsed().as_millis());
+            refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable")
+        }
+    }
 }
 async fn portal_put(State(machine): State<Arc<Machine>>, Path(slug): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     portal_mutation(machine, slug, headers, Method::PUT, body).await

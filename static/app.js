@@ -74,7 +74,62 @@
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
   const forgeModal = document.querySelector('[data-forge-modal-backdrop]');
+  const updatesModal = document.querySelector('[data-updates-modal-backdrop]');
+  const updatesList = updatesModal.querySelector('[data-updates-list]');
   const admin = () => app?.dataset.adminMode === 'true';
+  const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
+  function renderUpdates(feed) {
+    if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
+    const rows = feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id);
+    if (!rows.length) return 'Nothing waiting';
+    const renderRow = row => {
+      const sentence = typeof row.slice?.sentence === 'string' && row.slice.sentence ? `<p>${escapeHTML(row.slice.sentence)}</p>` : '';
+      const diff = typeof row.diff === 'string' && row.diff ? `<pre class="updates-diff">${row.diff.split('\n').map(line => {
+        const kind = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+        return kind ? `<span class="${kind}">${escapeHTML(line)}</span>` : escapeHTML(line);
+      }).join('\n')}</pre>` : '<p>Diff unavailable</p>';
+      const buttons = (row.silenced ? ['unsilence'] : ['run', 'silence']).map(action => `<button type="button" data-update-action="${action}">${action[0].toUpperCase() + action.slice(1)}</button>`).join('');
+      return `<article class="modal-section" data-update-id="${escapeHTML(row.id)}"><p>${escapeHTML(row.target_path)}</p>${sentence}${diff}<div class="modal-actions">${buttons}</div><p data-update-feedback role="status"></p></article>`;
+    };
+    const pending = rows.filter(row => !row.silenced).map(renderRow).join('');
+    const silenced = rows.filter(row => row.silenced).map(renderRow).join('');
+    return pending + (silenced ? `<h3>Silenced</h3>${silenced}` : '');
+  }
+  async function loadUpdates() {
+    updatesList.textContent = 'Loading…';
+    try {
+      const response = await fetch('/interactables', { cache: 'no-store' });
+      if (!response.ok) throw new Error('updates unavailable');
+      const markup = renderUpdates(await response.json());
+      if (admin() && updatesModal.classList.contains('open')) updatesList.innerHTML = markup;
+    } catch (_) { if (admin() && updatesModal.classList.contains('open')) updatesList.textContent = 'Updates unavailable'; }
+  }
+  function updatesOpen(open) {
+    updatesModal.classList.toggle('open', open); updatesModal.setAttribute('aria-hidden', String(!open));
+    if (open) { updatesModal.querySelector('[data-updates-close]').focus(); loadUpdates(); }
+    else updatesList.textContent = 'Nothing waiting';
+  }
+  let updateBusy = false;
+  async function updateAction(button) {
+    if (!admin() || updateBusy) return;
+    const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
+    if (!row || !['run', 'silence', 'unsilence'].includes(action)) return;
+    updateBusy = true; const status = row.querySelector('[data-update-feedback]');
+    const body = {}, pin = document.querySelector('input[name="pin"]');
+    if (pin?.value) { body.flags = { exousia: { pin: pin.value } }; pin.value = ''; }
+    status.textContent = 'Working…';
+    try {
+      const sending = fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noesis-action': '1' }, body: JSON.stringify(body) });
+      if (body.flags) body.flags.exousia.pin = '';
+      const response = await sending;
+      if (!response.ok) throw new Error('update unavailable');
+      const raw = await response.text();
+      try { const receipt = JSON.parse(raw); if (receipt.ok === false || receipt.converged === false) throw new Error('update unavailable'); }
+      catch (error) { if (!(error instanceof SyntaxError)) throw error; }
+      await loadUpdates();
+    } catch (_) { status.textContent = 'This update could not be changed. Please try again.'; }
+    finally { if (body.flags) body.flags.exousia.pin = ''; updateBusy = false; }
+  }
   function forgeModalOpen(open) {
     forgeModal.classList.toggle('open', open); forgeModal.setAttribute('aria-hidden', String(!open));
     if (open) forgeModal.querySelector('input[name="token"]').focus(); else forgeModal.querySelector('input[name="token"]').value = '';
@@ -82,7 +137,7 @@
   function setAdmin(enabled) {
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
-    if (!enabled) { modal.hidden = true; forgeModalOpen(false); document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
+    if (!enabled) { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
   }
   let changing = false;
   async function change(slug, method, body) {
@@ -109,6 +164,9 @@
   });
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { setAdmin(!admin()); return; }
+    if (event.target.closest('[data-updates-open]')) { if (admin()) updatesOpen(true); return; }
+    if (event.target.closest('[data-updates-close]') || event.target === updatesModal) { updatesOpen(false); return; }
+    const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
     if (event.target.closest('[data-forge-open]')) { if (admin()) forgeModalOpen(true); return; }
     if (event.target.closest('[data-forge-modal-close]') || event.target === forgeModal) { forgeModalOpen(false); return; }
@@ -119,7 +177,7 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; forgeModalOpen(false); return; }
+    if (event.key === 'Escape') { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
   });
