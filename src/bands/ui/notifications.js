@@ -34,8 +34,8 @@
     'link-up-name-taken': 'That name is already used on your network',
     'link-up-admin-required': 'The owner can accept this in Admin Mode',
     'link-up-accept-on-homeserver': 'Open Notifications on your HomeServer to accept or dismiss this request.',
-    'caduceus-administrative-pin-required': 'Enter your household PIN, then try again.',
-    'caduceus-administrative-pin-invalid': 'Your household PIN was not accepted. Please try again.',
+    'caduceus-administrative-pin-required': 'Exit Admin Mode and enter it again, then try again.',
+    'caduceus-administrative-pin-invalid': 'Exit Admin Mode and enter it again, then try again.',
   };
   async function act(row, action) {
     if (!admin() || pending !== null) return;
