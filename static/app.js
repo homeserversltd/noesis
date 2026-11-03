@@ -81,20 +81,9 @@
   const documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   let attendance = null, adminAttempt = 0, adminBusy = false;
   const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance });
-  // The separately embedded notification and forge scripts share this page's attendance.
-  const nativeFetch = window.fetch.bind(window);
-  window.fetch = (url, options) => {
-    if (typeof url === 'string' && (url === '/thyrsus/forge-token' || /^\/notifications\/[^/]+\/(accept|dismiss)$/.test(url)) && options?.method === 'POST' && admin() && attendance) {
-      const headers = new Headers(options.headers);
-      headers.set('x-caduceus-document', documentId);
-      headers.set('x-caduceus-attendance', attendance);
-      return nativeFetch(url, { ...options, headers });
-    }
-    return nativeFetch(url, options);
-  };
-  // Keep the existing notification script's input reference, but retire its prompt.
-  const notificationPin = document.querySelector('[data-notifications-modal-backdrop] input[name="pin"]');
-  if (notificationPin) { notificationPin.value = ''; notificationPin.disabled = true; notificationPin.closest('details').hidden = true; }
+  Object.defineProperty(window, 'noesisAttendanceHeaders', {
+    value: () => attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : null,
+  });
   const updatesModal = document.querySelector('[data-updates-modal-backdrop]');
   const updatesList = updatesModal.querySelector('[data-updates-list]');
   const admin = () => app?.dataset.adminMode === 'true';

@@ -69,9 +69,7 @@ pub fn modal(state: &Notifications) -> Markup {
                     p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
                     @for row in &state.rows { (notification(Some(row))) }
                 }
-                details data-admin-only { summary { "PIN, if required" }
-                    label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off"; }
-                }
+
             }
             div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close { "Close" } }
         }

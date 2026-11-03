@@ -5,7 +5,7 @@
   const opener = document.querySelector('[data-notifications-open]');
   if (!app || !modal || !opener) return;
   const list = modal.querySelector('[data-notifications-list]');
-  const pin = modal.querySelector('input[name="pin"]');
+
   const admin = () => app.dataset.adminMode === 'true';
   let pending = null;
   const refresh = () => document.dispatchEvent(new Event('noesis:refresh'));
@@ -25,7 +25,6 @@
       modal.querySelector('[data-notifications-modal-close]').focus();
       refresh();
     } else {
-      pin.value = '';
       if (!pending) { delete list.dataset.bindPaused; refresh(); }
       opener.focus();
     }
@@ -42,12 +41,11 @@
     if (!admin() || pending !== null) return;
     const form = row.querySelector('[data-notification-accept]');
     if (action === 'accept' && !form.reportValidity()) return;
+    const attendanceHeaders = window.noesisAttendanceHeaders();
+    if (!attendanceHeaders) return;
     const body = action === 'accept'
       ? { names: [...form.querySelectorAll('input[name="names"]')].map(input => input.value.trim()) } : {};
-    // Reuse the existing Caduceus administrative PIN carriage, only if supplied.
-    // The ordinary accept payload remains exactly {names:[...]}.
-    if (pin.value) body.flags = { exousia: { pin: pin.value } };
-    pin.value = '';
+
     pending = row.dataset.id;
     list.dataset.bindPaused = 'true';
     sync();
@@ -56,10 +54,9 @@
     try {
       const sending = fetch(`/notifications/${encodeURIComponent(pending)}/${action}`, {
         method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1' },
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
         body: JSON.stringify(body),
       });
-      if (body.flags) body.flags.exousia.pin = '';
       const response = await sending;
       const receipt = await response.json();
       if (!response.ok || receipt.ok !== true || receipt.converged === false) {
@@ -76,7 +73,6 @@
     } catch (_) {
       feedback.textContent = 'This request could not be changed. Please try again.';
     } finally {
-      if (body.flags) body.flags.exousia.pin = '';
       pending = null;
       if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { delete list.dataset.bindPaused; refresh(); }
       sync();
@@ -108,7 +104,7 @@
     }
   });
   new MutationObserver(() => {
-    if (!admin()) { pin.value = ''; if (!pending) { delete list.dataset.bindPaused; refresh(); } }
+    if (!admin() && !pending) { delete list.dataset.bindPaused; refresh(); }
     sync();
   }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
   document.addEventListener('noesis:projected', sync);

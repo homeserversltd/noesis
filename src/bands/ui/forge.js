@@ -12,13 +12,15 @@
     const body = { token: input.value };
     input.value = '';
     if (changing) return;
+    const attendanceHeaders = window.noesisAttendanceHeaders();
+    if (!attendanceHeaders) { body.token = ''; feedback.textContent = 'Enter Admin Mode and try again.'; return; }
     changing = true;
     button.disabled = true;
     feedback.textContent = 'Saving your token…';
     try {
       const sending = fetch('/thyrsus/forge-token', {
         method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1' },
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...attendanceHeaders },
         body: JSON.stringify(body),
       });
       body.token = '';
