@@ -74,6 +74,27 @@
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
   const forgeModal = document.querySelector('[data-forge-modal-backdrop]');
+  const adminModal = document.querySelector('[data-admin-modal-backdrop]');
+  const adminForm = adminModal.querySelector('[data-admin-form]');
+  const adminInput = adminForm.querySelector('input[name="pin"]');
+  const adminFeedback = adminForm.querySelector('[data-admin-feedback]');
+  const documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  let attendance = null, adminAttempt = 0, adminBusy = false;
+  const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance });
+  // The separately embedded notification and forge scripts share this page's attendance.
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (url, options) => {
+    if (typeof url === 'string' && (url === '/thyrsus/forge-token' || /^\/notifications\/[^/]+\/(accept|dismiss)$/.test(url)) && options?.method === 'POST' && admin() && attendance) {
+      const headers = new Headers(options.headers);
+      headers.set('x-caduceus-document', documentId);
+      headers.set('x-caduceus-attendance', attendance);
+      return nativeFetch(url, { ...options, headers });
+    }
+    return nativeFetch(url, options);
+  };
+  // Keep the existing notification script's input reference, but retire its prompt.
+  const notificationPin = document.querySelector('[data-notifications-modal-backdrop] input[name="pin"]');
+  if (notificationPin) { notificationPin.value = ''; notificationPin.disabled = true; notificationPin.closest('details').hidden = true; }
   const updatesModal = document.querySelector('[data-updates-modal-backdrop]');
   const updatesList = updatesModal.querySelector('[data-updates-list]');
   const admin = () => app?.dataset.adminMode === 'true';
@@ -115,38 +136,58 @@
     const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
     if (!row || !['run', 'silence', 'unsilence'].includes(action)) return;
     updateBusy = true; const status = row.querySelector('[data-update-feedback]');
-    const body = {}, pin = document.querySelector('input[name="pin"]');
-    if (pin?.value) { body.flags = { exousia: { pin: pin.value } }; pin.value = ''; }
     status.textContent = 'Working…';
     try {
-      const sending = fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-noesis-action': '1' }, body: JSON.stringify(body) });
-      if (body.flags) body.flags.exousia.pin = '';
-      const response = await sending;
+      const response = await fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: actionHeaders(), body: '{}' });
       if (!response.ok) throw new Error('update unavailable');
       const raw = await response.text();
       try { const receipt = JSON.parse(raw); if (receipt.ok === false || receipt.converged === false) throw new Error('update unavailable'); }
       catch (error) { if (!(error instanceof SyntaxError)) throw error; }
       await loadUpdates();
     } catch (_) { status.textContent = 'This update could not be changed. Please try again.'; }
-    finally { if (body.flags) body.flags.exousia.pin = ''; updateBusy = false; }
+    finally { updateBusy = false; }
   }
   function forgeModalOpen(open) {
     forgeModal.classList.toggle('open', open); forgeModal.setAttribute('aria-hidden', String(!open));
     if (open) forgeModal.querySelector('input[name="token"]').focus(); else forgeModal.querySelector('input[name="token"]').value = '';
   }
   function setAdmin(enabled) {
+    if (!enabled) attendance = null;
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
-    if (!enabled) { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); document.querySelectorAll('input[name="pin"]').forEach(input => { input.value = ''; }); }
+    if (!enabled) { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); }
   }
+  function adminModalOpen(open) {
+    if (!open) { adminAttempt++; adminInput.value = ''; }
+    adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
+    if (open) { adminFeedback.textContent = ''; adminInput.focus(); }
+  }
+  window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
+  adminForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (adminBusy) return;
+    adminBusy = true;
+    const attempt = ++adminAttempt, body = { pin: adminInput.value };
+    adminInput.value = '';
+    try {
+      const sending = fetch('/api/v1/attendance/open', { method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-caduceus-document': documentId }, body: JSON.stringify(body) });
+      body.pin = '';
+      const response = await sending, receipt = await response.json();
+      if (attempt !== adminAttempt) return;
+      if (!response.ok) throw new Error(response.status === 401 ? 'refused' : 'unavailable');
+      if (typeof receipt.attendance !== 'string' || !receipt.attendance) throw new Error('unavailable');
+      attendance = receipt.attendance; adminModalOpen(false); setAdmin(true);
+    } catch (error) { if (attempt === adminAttempt) { adminFeedback.textContent = error.message === 'refused' ? 'PIN not accepted' : 'Admin Mode is unavailable. Please try again.'; adminInput.focus(); } }
+    finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
+  });
   let changing = false;
   async function change(slug, method, body) {
     if (!admin() || changing) return;
-    changing = true; const pin = document.querySelector('input[name="pin"]');
-    if (pin?.value) { body.flags = { exousia: { pin: pin.value } }; pin.value = ''; }
+    changing = true;
     feedback.textContent = 'Saving…';
     try {
-      const response = await fetch(`/portals/${encodeURIComponent(slug)}`, { method, headers: { 'content-type': 'application/json', 'x-noesis-action': '1' }, body: JSON.stringify(body) });
+      const response = await fetch(`/portals/${encodeURIComponent(slug)}`, { method, headers: actionHeaders(), body: JSON.stringify(body) });
       const receipt = await response.json();
       if (!response.ok || receipt.ok === false || receipt.converged === false) throw new Error('change unavailable');
       feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.'; modal.hidden = true;
@@ -163,7 +204,8 @@
       type: String(data.get('type') || 'systemd'), port: data.get('port') ? Number(data.get('port')) : null, localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
   function click(event) {
-    if (event.target.closest('[data-admin-button]')) { setAdmin(!admin()); return; }
+    if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else adminModalOpen(true); return; }
+    if (event.target.closest('[data-admin-close]') || event.target === adminModal) { adminModalOpen(false); return; }
     if (event.target.closest('[data-updates-open]')) { if (admin()) updatesOpen(true); return; }
     if (event.target.closest('[data-updates-close]') || event.target === updatesModal) { updatesOpen(false); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
@@ -177,7 +219,7 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); return; }
+    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); forgeModalOpen(false); updatesOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
   });

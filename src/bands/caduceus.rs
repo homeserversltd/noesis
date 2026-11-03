@@ -21,6 +21,7 @@ pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const INTERACTABLES: &str = "/api/v1/interactables";
 pub const GATE: &str = "/api/v1/access/gate";
+pub const EXOUSIA_OPEN: &str = "/api/v1/exousia/open";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
@@ -103,6 +104,9 @@ impl Client {
         // Only source-named Caduceus paths are supplied by the callers. Never a tile URL.
         let url = self.base.join(path).map_err(|_| "caduceus-path-invalid".to_owned())?;
         if url.origin() != self.base.origin() { return Err("caduceus-origin-mismatch".into()); }
+        if path == EXOUSIA_OPEN && (url.scheme() != "http" || !url.host_str().and_then(|host| host.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| ip.is_loopback())) {
+            return Err("caduceus-attendance-loopback-required".into());
+        }
         let mut request = self.http.request(method, url);
         if path == VAULT_UNLOCK { request = request.timeout(Duration::from_secs(600)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {

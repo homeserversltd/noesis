@@ -17,6 +17,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/state", get(state)).route("/events", get(events))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
+        .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
@@ -145,6 +146,46 @@ pub(crate) fn mutation_allowed(headers: &HeaderMap) -> bool {
 }
 fn refusal(status: StatusCode, signal: &str) -> Response {
     (status, Json(json!({"ok":false,"signal":signal}))).into_response()
+}
+async fn attendance_open(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let document = match headers.get("x-caduceus-document").and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 256) {
+        Some(document) => document,
+        None => return refusal(StatusCode::BAD_REQUEST, "noesis-document-required"),
+    };
+    let input: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid"),
+    };
+    let pin = match input.get("pin").and_then(|v| v.as_str()).filter(|v| !v.is_empty() && v.len() <= 512) {
+        Some(pin) => pin,
+        None => return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid"),
+    };
+    let payload = json!({"pin":pin,"documentId":document,"documentIncarnation":document});
+    let started = std::time::Instant::now();
+    let result = machine.client.request(Method::POST, caduceus::EXOUSIA_OPEN, Some(payload.to_string().into_bytes()), &HeaderMap::new()).await;
+    let (status, attendance) = match result {
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, None),
+        Ok(reply) if reply.status == StatusCode::FORBIDDEN || reply.status == StatusCode::UNAUTHORIZED => (StatusCode::UNAUTHORIZED, None),
+        Ok(reply) if !reply.status.is_success() => (StatusCode::BAD_GATEWAY, None),
+        Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
+            Ok(value) if value.get("ok").and_then(|v| v.as_bool()) == Some(false) => (StatusCode::UNAUTHORIZED, None),
+            Ok(value) if value.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
+                let id = value.get("attendance").and_then(|v| v.as_str()).filter(|s| {
+                    *s != pin && s.strip_prefix("attendance-").is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+                }).map(str::to_owned);
+                (if id.is_some() { StatusCode::OK } else { StatusCode::BAD_GATEWAY }, id)
+            }
+            _ => (StatusCode::BAD_GATEWAY, None),
+        },
+    };
+    eprintln!("noesis who=owner verb=POST target=attendance/open outcome={} duration_ms={}",
+        if attendance.is_some() { "accepted" } else if status == StatusCode::UNAUTHORIZED { "refused" } else { "unavailable" }, started.elapsed().as_millis());
+    match attendance {
+        Some(id) => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"attendance":id}))).into_response(),
+        None if status == StatusCode::UNAUTHORIZED => refusal(status, "noesis-attendance-refused"),
+        None => refusal(status, "noesis-attendance-unavailable"),
+    }
 }
 async fn interactables(State(machine): State<Arc<Machine>>) -> Response {
     match machine.client.request(Method::GET, caduceus::INTERACTABLES, None, &HeaderMap::new()).await {

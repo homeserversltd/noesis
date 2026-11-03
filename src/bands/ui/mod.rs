@@ -82,11 +82,21 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                     } }
                                 }
                             }
-                            details class="noesis-authorization" data-admin-only {
-                                summary { "PIN, if required" } label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off"; }
-                            }
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
+                    }
+                }
+                div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" {
+                        h2 id="admin-modal-title" { "Enter Admin Mode" }
+                        div class="modal-body" {
+                            form data-admin-form autocomplete="off" {
+                                label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off" required; }
+                                button type="submit" { "Enter" }
+                                p data-admin-feedback role="status" aria-live="polite" {}
+                            }
+                        }
+                        div class="modal-actions" { button type="button" class="secondary" data-admin-close { "Cancel" } }
                     }
                 }
                 div class="modal-backdrop" data-updates-modal-backdrop aria-hidden="true" {
