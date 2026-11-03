@@ -85,10 +85,10 @@
     const renderRow = row => {
       const sentence = typeof row.slice?.sentence === 'string' && row.slice.sentence ? `<p>${escapeHTML(row.slice.sentence)}</p>` : '';
       const diff = typeof row.diff === 'string' && row.diff ? `<pre class="updates-diff">${row.diff.split('\n').map(line => {
-        const kind = line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
+        const kind = line.startsWith('+++') || line.startsWith('---') ? '' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
         return kind ? `<span class="${kind}">${escapeHTML(line)}</span>` : escapeHTML(line);
       }).join('\n')}</pre>` : '<p>Diff unavailable</p>';
-      const buttons = (row.silenced ? ['unsilence'] : ['run', 'silence']).map(action => `<button type="button" data-update-action="${action}">${action[0].toUpperCase() + action.slice(1)}</button>`).join('');
+      const buttons = (row.silenced ? ['unsilence'] : ['run', 'silence']).map(action => `<button type="button" data-update-action="${action}">${action === 'run' ? 'Yes' : action[0].toUpperCase() + action.slice(1)}</button>`).join('');
       return `<article class="modal-section" data-update-id="${escapeHTML(row.id)}"><p>${escapeHTML(row.target_path)}</p>${sentence}${diff}<div class="modal-actions">${buttons}</div><p data-update-feedback role="status"></p></article>`;
     };
     const pending = rows.filter(row => !row.silenced).map(renderRow).join('');
