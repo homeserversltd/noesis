@@ -145,7 +145,10 @@ impl System {
         let memory = &value["memory"];
         let disk = value["disk"]["usage"].as_array().and_then(|rows| rows.iter().find(|row| row["path"].as_str() == Some("/")));
         let disk_percent = disk.and_then(|d| d["usePercent"].as_f64().or_else(|| d["usePercent"].as_str().and_then(|s| s.trim_end_matches('%').parse().ok())));
-        let uptime = value["uptime"]["seconds"].as_u64().map(|s| format!("{}d {}h {}m", s / 86400, s % 86400 / 3600, s % 3600 / 60));
+        let uptime = value["uptime"]["seconds"].as_f64().filter(|s| s.is_finite() && *s >= 0.0).map(|s| {
+            let s = s.trunc() as u64;
+            format!("{}d {}h {}m", s / 86400, s % 86400 / 3600, s % 3600 / 60)
+        });
         let gpu = value.get("gpu").filter(|v| !v.is_null()).map(|g| Meter::percent(g["utilizationPercent"].as_f64(), g["temperatureCelsius"].as_f64().map(|v| format!("{v:.1} °C"))));
         Self { available: true, cpu: Meter::percent(value["cpu"]["usagePercent"].as_f64(), None),
             ram: sized_meter(memory["usedBytes"].as_u64(), memory["MemTotal"].as_u64(), None),
