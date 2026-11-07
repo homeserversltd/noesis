@@ -165,7 +165,7 @@
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
     if (enabled) loadUpdates();
-    else { updatesGeneration++; panelModal(secretsModal, false); panelModal(updatesModal, false); modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; document.querySelector('[data-dashboard-login] input[name="password"]').value = ''; updatesCount.textContent = '—'; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
+    else { updatesGeneration++; panelModal(secretsModal, false); panelModal(updatesModal, false); modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; document.querySelector('[data-dashboard-login] input[name="password"]').value = ''; document.querySelector('[data-woodpecker-token] input[name="token"]').value = ''; updatesCount.textContent = '—'; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
     resetIdle();
   }
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(name => document.addEventListener(name, resetIdle, { passive: true, capture: true }));

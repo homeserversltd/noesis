@@ -119,6 +119,12 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 (Button::new("Set"))
                                 p data-dashboard-feedback role="status" aria-live="polite" {}
                             }
+                            form data-woodpecker-token method="post" action="/woodpecker/agent-token" autocomplete="off" {
+                                label { "Woodpecker agent token" input class="ui-input" name="token" type="password" maxlength="256" autocomplete="off" required; }
+                                (Button::new("Set"))
+                                p data-bind="woodpecker.summary" role="status" aria-live="polite" { (&state.woodpecker.summary) }
+                                p data-woodpecker-feedback role="status" aria-live="polite" {}
+                            }
                         }
                         div class="modal-actions" { button type="button" class="secondary" data-secrets-close { "Close" } }
                     }

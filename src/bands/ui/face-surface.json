@@ -17,7 +17,9 @@
       "schema",
       "storage/vault/unlock",
       "thyrsus/forge",
-      "thyrsus/forge-token"
+      "thyrsus/forge-token",
+      "woodpecker/agent",
+      "woodpecker/agent-token"
     ],
     "wire_paths": [
       "/api/v1/access/gate",
@@ -38,7 +40,9 @@
       "/api/v1/schema/:id",
       "/api/v1/storage/vault/unlock",
       "/api/v1/thyrsus/forge",
-      "/api/v1/thyrsus/forge-token"
+      "/api/v1/thyrsus/forge-token",
+      "/api/v1/woodpecker/agent",
+      "/api/v1/woodpecker/agent-token"
     ],
     "schema_ids": [
       "caduceus.appliance.stats.sample.v1",
@@ -48,7 +52,9 @@
       "caduceus.notifications.v1",
       "caduceus.portals.v2",
       "caduceus.thyrsus.forge-token.v1",
-      "caduceus.thyrsus.forge.v1"
+      "caduceus.thyrsus.forge.v1",
+      "caduceus.woodpecker.agent-token.v1",
+      "caduceus.woodpecker.agent.v1"
     ]
   }
 }

@@ -5,6 +5,9 @@ use tokio::sync::Semaphore;
 
 pub const ALIVE: &str = "/api/v1/hermes/alive";
 pub const DASHBOARD_LOGIN: &str = "/api/v1/hermes/dashboard-login";
+pub const WOODPECKER_AGENT: &str = "/api/v1/woodpecker/agent";
+pub const WOODPECKER_AGENT_TOKEN: &str = "/api/v1/woodpecker/agent-token";
+pub const WOODPECKER_AGENT_SCHEMA: &str = "caduceus.woodpecker.agent.v1";
 pub const PORTALS: &str = "/api/v1/portals";
 pub const PORTAL_ITEM: &str = "/api/v1/portals/{slug}";
 pub const STATS: &str = "/api/v1/appliance/stats";

@@ -101,6 +101,15 @@ impl Forge {
     }
 }
 #[derive(Clone, Serialize, PartialEq)]
+pub struct Woodpecker {
+    pub token_present: Option<bool>,
+    pub unit_active: Option<bool>,
+    pub summary: String,
+}
+impl Woodpecker {
+    fn unavailable() -> Self { Self { token_present: None, unit_active: None, summary: String::new() } }
+}
+#[derive(Clone, Serialize, PartialEq)]
 pub struct Meter {
     pub label: Option<String>,
     pub width: Option<f64>,
@@ -163,6 +172,7 @@ pub struct Document {
     pub indicators: Vec<Indicator>,
     pub system: System,
     pub forge: Forge,
+    pub woodpecker: Woodpecker,
     pub notifications: crate::notifications::Notifications,
 }
 impl Document {
@@ -171,6 +181,7 @@ impl Document {
             indicators: Vec::new(),
             system: System::unavailable(),
             forge: Forge::unavailable(),
+            woodpecker: Woodpecker::unavailable(),
             notifications: crate::notifications::Notifications::default(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
@@ -185,6 +196,7 @@ pub struct Machine {
     activity: Notify,
     refresh: AtomicBool,
     forge_refresh: AtomicBool,
+    woodpecker_refresh: AtomicBool,
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
     poll: Duration,
@@ -194,12 +206,13 @@ impl Machine {
         let (current, _) = watch::channel(Arc::new(Document::opening()));
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
-            notifications_refresh: AtomicBool::new(false),
+            notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
             forge_token_seat: OnceCell::new(), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub fn refresh_woodpecker(&self) { self.woodpecker_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
         self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
@@ -303,6 +316,22 @@ async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
     result.unwrap_or_else(|_| Forge::unavailable())
 }
 
+async fn woodpecker(client: &Client) -> Woodpecker {
+    let result = async {
+        let value = client.get(caduceus::WOODPECKER_AGENT).await.map_err(|_| "caduceus-woodpecker-unavailable")?;
+        if value.get("schema").is_some_and(|s| s.as_str() != Some(caduceus::WOODPECKER_AGENT_SCHEMA)) {
+            return Err("caduceus-woodpecker-schema-foreign");
+        }
+        let token_present = value.get("token_present").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;
+        let unit_active = value.get("unit_active").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;
+        let summary = match (token_present, unit_active) {
+            (true, true) => "Joined", (true, false) => "Token set; the agent is starting", (false, _) => "Not set",
+        };
+        Ok::<_, &str>(Woodpecker { token_present: Some(token_present), unit_active: Some(unit_active), summary: summary.into() })
+    }.await;
+    result.unwrap_or_else(|_| Woodpecker::unavailable())
+}
+
 pub async fn collect(machine: Arc<Machine>) {
     let mut doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await;
     let mut alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await;
@@ -324,6 +353,12 @@ pub async fn collect(machine: Arc<Machine>) {
             let posture = forge(&machine.client, &forge_seat).await;
             let mut next = (*machine.snapshot()).clone();
             next.forge = posture;
+            machine.publish(next);
+        }
+        if machine.woodpecker_refresh.swap(false, Ordering::SeqCst) {
+            let posture = woodpecker(&machine.client).await;
+            let mut next = (*machine.snapshot()).clone();
+            next.woodpecker = posture;
             machine.publish(next);
         }
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
@@ -353,6 +388,7 @@ pub async fn collect(machine: Arc<Machine>) {
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
                 (next.indicators, next.system) = indicators(&machine.client, &doors_seat, &stats_seat).await;
+                if active { next.woodpecker = woodpecker(&machine.client).await; }
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
             next

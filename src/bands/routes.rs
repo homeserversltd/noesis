@@ -22,11 +22,12 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/hermes/dashboard-login", post(dashboard_login))
+        .route("/woodpecker/agent-token", post(woodpecker_agent_token))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/notifications.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -104,6 +105,7 @@ async fn index(State(machine): State<Arc<Machine>>) -> Response {
     };
     machine.refresh_forge();
     machine.refresh_notifications();
+    machine.refresh_woodpecker();
     page(ui::document(&machine.snapshot(), gate_unavailable), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
@@ -336,5 +338,37 @@ async fn dashboard_login(State(machine): State<Arc<Machine>>, headers: HeaderMap
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"ok":false,"firstMissingSignal":"caduceus-unreachable","restarted":false})),
     };
     eprintln!("noesis who=owner verb=POST target=hermes/dashboard-login outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response()
+}
+
+async fn woodpecker_agent_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return forge_receipt(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required"); }
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-woodpecker-request-invalid"),
+    };
+    let Some(token) = request.get("token").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()) else {
+        return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-woodpecker-token-required");
+    };
+    let started = std::time::Instant::now();
+    let payload = serde_json::to_vec(&json!({"token": token})).expect("JSON token");
+    let result = machine.client.request(Method::POST, caduceus::WOODPECKER_AGENT_TOKEN, Some(payload), &headers).await;
+    let (status, mut receipt) = match result {
+        Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
+            Ok(value) => {
+                let ok = reply.status.is_success() && value.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
+                let signal = value.get("firstMissingSignal").and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.contains(token)).unwrap_or("");
+                (reply.status, json!({"ok":ok,"firstMissingSignal":signal,"restarted":value.get("restarted").and_then(serde_json::Value::as_bool).unwrap_or(false)}))
+            }
+            Err(_) => (StatusCode::BAD_GATEWAY, json!({"ok":false,"firstMissingSignal":"caduceus-woodpecker-reply-invalid","restarted":false})),
+        },
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"ok":false,"firstMissingSignal":"caduceus-unreachable","restarted":false})),
+    };
+    if receipt.get("firstMissingSignal").and_then(serde_json::Value::as_str).is_some_and(|s| s.contains(token)) {
+        receipt["firstMissingSignal"] = json!("");
+    }
+    machine.refresh_woodpecker();
+    eprintln!("noesis who=owner verb=POST target=woodpecker/agent-token outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
     (status, [(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response()
 }

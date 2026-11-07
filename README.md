@@ -30,6 +30,7 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 | Add / remove | `PUT|DELETE /api/v1/portals/{slug}` |
 | Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
 | Hermes dashboard login | `GET|POST /api/v1/hermes/dashboard-login`, `caduceus.hermes.dashboard-login.v1` |
+| Woodpecker agent | `GET /api/v1/woodpecker/agent`, `POST /api/v1/woodpecker/agent-token`, `caduceus.woodpecker.agent.v1`, `caduceus.woodpecker.agent-token.v1` |
 | Namespace inventory | `GET /api/v1/doors` |
 | Public schema seats | `GET /api/v1/schema/:id` |
 
@@ -39,11 +40,11 @@ Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and 
 
 The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
 
-The Admin tab shows a System card with CPU, RAM, root disk, temperature, box uptime when available, and GPU usage when present. Secrets and Updates open as pop-ups from its sub-header. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. The Hermes dashboard password field is write-only and clears on submission and Admin Mode exit; its door reports presence only, not password posture. A successful Set restarts the dashboard and ends its sessions. Secrets never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
+The Admin tab shows a System card with CPU, RAM, root disk, temperature, box uptime when available, and GPU usage when present. Secrets and Updates open as pop-ups from its sub-header. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. The Woodpecker agent row accepts the per-agent token minted in the household Woodpecker; it clears on submission and Admin Mode exit and shows only agent posture. The Hermes dashboard password field is write-only and clears on submission and Admin Mode exit; its door reports presence only, not password posture. A successful Set restarts the dashboard and ends its sessions. Secrets never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
 
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
-HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/thyrsus/forge-token`, `/hermes/dashboard-login`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
+HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/thyrsus/forge-token`, `/hermes/dashboard-login`, `/woodpecker/agent-token`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
 
 ## Release pipeline and the pool-owned edge
 
