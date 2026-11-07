@@ -15,6 +15,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
+        .route("/admin/entry", get(admin_entry))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/api/v1/attendance/open", post(attendance_open))
@@ -34,6 +35,15 @@ async fn stage(machine: &Machine) -> Result<bool, String> {
     let gate = machine.client.get(caduceus::GATE).await?;
     gate.get("vault").and_then(|v| v.get("unlock_required")).and_then(|v| v.as_bool())
         .ok_or_else(|| "caduceus-gate-unavailable".to_owned())
+}
+
+async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
+    let pin_required = machine.client.get(caduceus::GATE).await.ok()
+        .and_then(|gate| gate.get("pin").and_then(|pin| {
+            if pin.get("readable").and_then(|v| v.as_bool()) != Some(true) { return None; }
+            pin.get("pin_required").and_then(|v| v.as_bool())
+        })).unwrap_or(true);
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"pin_required":pin_required}))).into_response()
 }
 
 async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {

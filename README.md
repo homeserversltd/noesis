@@ -20,7 +20,7 @@ Configuration is supplied through the environment, not an appliance file:
 
 ## Page and Caduceus doors
 
-Noesis has no tabs. Its one page is the portal card grid under the top bar, using Coronatio's own library, portal and chrome CSS, copied byte-for-byte from `9bc78c39853f3fae37554269b7e44f11aabd9ca4`. Its catalog supplies the default dark theme. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. xenia-kit `3294ebd9` (0.2.0) supplies the library cards and buttons on Axum 0.8/Maud 0.27. The Crown's specialized PortalCard retains its own markup instead of substituting the kit's generic Card.
+Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallowed for a guest and appears in Admin Mode. The face uses Coronatio's own library, portal and chrome CSS, copied byte-for-byte from `9bc78c39853f3fae37554269b7e44f11aabd9ca4`. Its catalog supplies the default dark theme. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. xenia-kit `3294ebd9` (0.2.0) supplies the library cards and buttons on Axum 0.8/Maud 0.27. The Crown's specialized PortalCard retains its own markup instead of substituting the kit's generic Card.
 
 | Surface | Caduceus HTTP door |
 | --- | --- |
@@ -34,15 +34,15 @@ Noesis has no tabs. Its one page is the portal card grid under the top bar, usin
 
 Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Crown's host-local uptime has no matching Caduceus door, so it is omitted, not replaced by process age. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
 
-Enter Admin Mode exposes Add Portal, Remove and the optional one-action household PIN. This is page-local presentation, not an authority grant. A refresh returns to regular mode; Caduceus alone authorizes changes. Raw mutation bytes and additive fields pass through unchanged. Receipts are not retained in the living document. Noesis never installs or operates a service.
+Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and opens an attendance. Admin Mode exposes Add Portal and Remove, and the Admin tab. This is page-local presentation, not an authority grant. Exit, inactivity or refresh returns to regular mode; Caduceus alone authorizes changes. Raw mutation bytes and additive fields pass through unchanged. Receipts are not retained in the living document. Noesis never installs or operates a service.
 
 The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
 
-In Admin Mode one top-bar indicator shows the household forge posture. Pressing it opens the crown's indicator modal with the password field “Your HomeServer's Forgejo token”. Save sends one transient token, clears on every submit and rereads posture only on page load and Save. Tokens never enter the document, HTML, SSE or logs.
+The Admin tab holds Secrets and Updates. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. Tokens never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
 
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
-HTTP surfaces are `/`, `/health`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>` and `/thyrsus/forge-token` require same-origin JSON intent.
+HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/thyrsus/forge-token`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
 
 ## Release pipeline and the pool-owned edge
 

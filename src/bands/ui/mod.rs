@@ -2,8 +2,7 @@ mod assets;
 use crate::living::{Document, Indicator, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
-// Font Awesome's code-branch glyph, the crown's mark for git.
-const FORGE_ICON: &str = "M7 5a2 2 0 1 0 0 .1zM5 7.8V16.2A3 3 0 1 0 9 16.2V15c0-1.1.9-2 2-2h2a4 4 0 0 0 4-4V7.8a3 3 0 1 0-2 0V9a2 2 0 0 1-2 2h-2c-.7 0-1.4.2-2 .5V7.8a3 3 0 1 0-2 0zM16 4a1 1 0 1 1 0 2 1 1 0 0 1 0-2zM7 17a1 1 0 1 1 0 2 1 1 0 0 1 0-2z";
+
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
     asset(&format!("portals/{filename}")).unwrap_or_else(|| asset("portals/default.png").expect("embedded fallback"))
@@ -56,18 +55,19 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
                         template { (indicator(None)) } @for row in &state.indicators { (indicator(Some(row))) }
                     }
-                        // Admin only: the household Forgejo token drops in from this chip.
-                        button type="button" class=(state.forge.chip_class) data-admin-only data-forge-open data-bind-attr="class:forge.chip_class,title:forge.summary,aria-label:forge.summary" title=(state.forge.summary) aria-label=(state.forge.summary) {
-                            svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(FORGE_ICON) {} }
-                        }
+
                         button type="button" class="indicator notifications-indicator" data-notifications-open data-bind-attr="title:notifications.label,aria-label:notifications.label" title=(state.notifications.label) aria-label=(state.notifications.label) {
                             i class="fas fa-bell" aria-hidden="true" {}
                             span class="ui-badge ui-badge--small ui-badge--secondary" data-bind="notifications.count" data-bind-hide="notifications.empty" hidden[state.notifications.empty] { (state.notifications.count) }
                         }
                     }
-                    div class="header-right" { button type="button" class="admin-button" data-admin-only data-updates-open { "Updates" } button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
+                    div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
                 section class="content noesis-content" {
+                    nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
+                        div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
+                        div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
+                    }
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
                         div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
                             div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
@@ -85,6 +85,17 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
                     }
+                    section class="pane" id="pane-admin" data-pane-panel="admin" aria-label="Admin" data-admin-only {
+                        section { h2 { "Secrets" }
+                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
+                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
+                                (Button::new("Set"))
+                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
+                                p data-forge-feedback role="status" aria-live="polite" {}
+                            }
+                        }
+                        section { h2 { "Updates" } div data-updates-list { "Nothing waiting" } }
+                    }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
                     section class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" {
@@ -99,27 +110,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-admin-close { "Cancel" } }
                     }
                 }
-                div class="modal-backdrop" data-updates-modal-backdrop aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="updates-modal-title" {
-                        h2 id="updates-modal-title" { "Updates" }
-                        div class="modal-body" { div data-updates-list { "Nothing waiting" } }
-                        div class="modal-actions" { button type="button" class="secondary" data-updates-close { "Close" } }
-                    }
-                }
-                div class="modal-backdrop" data-forge-modal-backdrop aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="forge-modal-title" {
-                        h2 id="forge-modal-title" { "Your HomeServer" }
-                        div class="modal-body" {
-                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
-                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
-                                (Button::new("Save"))
-                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
-                                p data-forge-feedback role="status" aria-live="polite" {}
-                            }
-                        }
-                        div class="modal-actions" { button type="button" class="secondary" data-forge-modal-close { "Close" } }
-                    }
-                }
+
                 (crate::notifications::modal(&state.notifications))
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {

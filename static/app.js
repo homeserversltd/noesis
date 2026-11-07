@@ -73,19 +73,20 @@
   // Page-local presentation and explicit intent are not appliance authority.
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
   const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
-  const forgeModal = document.querySelector('[data-forge-modal-backdrop]');
+  const tabBar = document.querySelector('.tab-bar');
+  const tabs = [...tabBar.querySelectorAll('[data-pane]')];
+  const panes = [...document.querySelectorAll('[data-pane-panel]')];
   const adminModal = document.querySelector('[data-admin-modal-backdrop]');
   const adminForm = adminModal.querySelector('[data-admin-form]');
   const adminInput = adminForm.querySelector('input[name="pin"]');
   const adminFeedback = adminForm.querySelector('[data-admin-feedback]');
   const documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   let attendance = null, adminAttempt = 0, adminBusy = false;
-  const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance });
+  const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', ...(attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {}) });
   Object.defineProperty(window, 'noesisAttendanceHeaders', {
-    value: () => attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : null,
+    value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
   });
-  const updatesModal = document.querySelector('[data-updates-modal-backdrop]');
-  const updatesList = updatesModal.querySelector('[data-updates-list]');
+  const updatesList = document.querySelector('[data-updates-list]');
   const admin = () => app?.dataset.adminMode === 'true';
   const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   function renderUpdates(feed) {
@@ -111,13 +112,8 @@
       const response = await fetch('/interactables', { cache: 'no-store' });
       if (!response.ok) throw new Error('updates unavailable');
       const markup = renderUpdates(await response.json());
-      if (admin() && updatesModal.classList.contains('open')) updatesList.innerHTML = markup;
-    } catch (_) { if (admin() && updatesModal.classList.contains('open')) updatesList.textContent = 'Updates unavailable'; }
-  }
-  function updatesOpen(open) {
-    updatesModal.classList.toggle('open', open); updatesModal.setAttribute('aria-hidden', String(!open));
-    if (open) { updatesModal.querySelector('[data-updates-close]').focus(); loadUpdates(); }
-    else updatesList.textContent = 'Nothing waiting';
+      if (admin() && document.getElementById('pane-admin').classList.contains('active')) updatesList.innerHTML = markup;
+    } catch (_) { if (admin() && document.getElementById('pane-admin').classList.contains('active')) updatesList.textContent = 'Updates unavailable'; }
   }
   let updateBusy = false;
   async function updateAction(button) {
@@ -136,22 +132,46 @@
     } catch (_) { status.textContent = 'This update could not be changed. Please try again.'; }
     finally { updateBusy = false; }
   }
-  function forgeModalOpen(open) {
-    forgeModal.classList.toggle('open', open); forgeModal.setAttribute('aria-hidden', String(!open));
-    if (open) forgeModal.querySelector('input[name="token"]').focus(); else forgeModal.querySelector('input[name="token"]').value = '';
+  function selectTab(id) {
+    if (id === 'admin' && !admin()) return;
+    tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
+    panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
+    if (id === 'admin') loadUpdates();
+  }
+  let idleTimer = null;
+  function resetIdle() {
+    clearTimeout(idleTimer);
+    if (admin()) idleTimer = setTimeout(() => setAdmin(false), 15 * 60 * 1000);
   }
   function setAdmin(enabled) {
-    if (!enabled) attendance = null;
+    if (!enabled) { attendance = null; adminAttempt++; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
-    if (!enabled) { modal.hidden = true; forgeModalOpen(false); updatesOpen(false); }
+    tabBar.classList.toggle('hidden', !enabled);
+    if (!enabled) { modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
+    resetIdle();
   }
+  ['pointerdown', 'keydown'].forEach(name => document.addEventListener(name, resetIdle));
   function adminModalOpen(open) {
     if (!open) { adminAttempt++; adminInput.value = ''; }
     adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
     if (open) { adminFeedback.textContent = ''; adminInput.focus(); }
   }
   window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
+  async function enterAdmin() {
+    if (adminBusy) return;
+    adminBusy = true;
+    const attempt = ++adminAttempt;
+    try {
+      const response = await fetch('/admin/entry', { cache: 'no-store' });
+      if (!response.ok) throw new Error('unavailable');
+      const entry = await response.json();
+      if (attempt !== adminAttempt) return;
+      if (entry.pin_required === false) setAdmin(true);
+      else adminModalOpen(true);
+    } catch (_) { if (attempt === adminAttempt) adminModalOpen(true); }
+    finally { adminBusy = false; }
+  }
   adminForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (adminBusy) return;
@@ -193,14 +213,12 @@
       type: String(data.get('type') || 'systemd'), port: data.get('port') ? Number(data.get('port')) : null, localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
   function click(event) {
-    if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else adminModalOpen(true); return; }
+    if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
     if (event.target.closest('[data-admin-close]') || event.target === adminModal) { adminModalOpen(false); return; }
-    if (event.target.closest('[data-updates-open]')) { if (admin()) updatesOpen(true); return; }
-    if (event.target.closest('[data-updates-close]') || event.target === updatesModal) { updatesOpen(false); return; }
+    const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
-    if (event.target.closest('[data-forge-open]')) { if (admin()) forgeModalOpen(true); return; }
-    if (event.target.closest('[data-forge-modal-close]') || event.target === forgeModal) { forgeModalOpen(false); return; }
+
     if (event.target.closest('[data-add-portal-open]')) { if (admin()) { modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
@@ -208,9 +226,9 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); forgeModalOpen(false); updatesOpen(false); return; }
+    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
-    if (event.target.matches('[data-portal-card], [data-add-portal-open]')) { event.preventDefault(); click(event); }
+    if (event.target.matches('[data-portal-card], [data-add-portal-open], .tab-bar [data-pane]')) { event.preventDefault(); click(event); }
   });
   open();
 })();

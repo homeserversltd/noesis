@@ -1,8 +1,9 @@
 /* Noesis composition only. Crown's library, portal and chrome CSS stay unedited. */
 html, body { width: 100%; height: 100%; }
 .app[data-product="HomeSI"] { max-width: 1200px; margin: 0 auto; height: 100dvh; }
-.noesis-content { min-height: 0; overflow: auto; }
-.noesis-content > .pane { height: auto; min-height: 100%; overflow: visible; }
+.noesis-content { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.noesis-content > .pane { height: auto; flex: 1; overflow: visible; }
+.noesis-content form label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
 [hidden] { display: none !important; }
 .app[data-admin-mode="false"] [data-admin-only] { display: none !important; }
 .portal-element { position: relative; }
