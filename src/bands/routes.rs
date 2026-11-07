@@ -21,6 +21,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/{kind}", get(memory_read))
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
+        .route("/wifi/radio", get(wifi_read).post(wifi_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
@@ -30,7 +31,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/memory.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -233,6 +234,19 @@ async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<Strin
 async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_EDITION, Some(body.to_vec()), &headers).await
+}
+async fn wifi_read(State(machine): State<Arc<Machine>>) -> Response {
+    wifi_proxy(&machine, Method::GET, None, &HeaderMap::new()).await
+}
+async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    wifi_proxy(&machine, Method::POST, Some(body.to_vec()), &headers).await
+}
+async fn wifi_proxy(machine: &Machine, method: Method, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
+    match machine.client.request(method, caduceus::WIFI_RADIO, body, headers).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "wifi-unavailable"),
+    }
 }
 async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }

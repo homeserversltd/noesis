@@ -91,6 +91,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             button type="button" data-secrets-open { "Secrets" }
                             button type="button" data-updates-open { "Updates · " span data-updates-count { "—" } }
                             button type="button" data-memory-open { "Memory" }
+                            button type="button" data-wifi-open hidden { "Wi-Fi" }
                         }
                         div class="stat-element" {
                             div class="stat-header" { h3 class="stat-title" { "System" } }
@@ -142,6 +143,16 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         h2 { "Memory" }
                         div class="modal-body" { div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }
                         div class="modal-actions" { button type="button" class="secondary" data-memory-close { "Close" } }
+                    }
+                }
+                div class="modal-backdrop" data-wifi-modal aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-label="Wi-Fi" {
+                        h2 { "Wi-Fi" }
+                        div class="modal-body" {
+                            label { input type="checkbox" role="switch" data-wifi-switch disabled; " Wi-Fi radio" }
+                            p data-wifi-feedback role="status" aria-live="polite" {}
+                        }
+                        div class="modal-actions" { button type="button" class="secondary" data-wifi-close { "Close" } }
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {

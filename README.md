@@ -31,6 +31,7 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 | Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
 | Hermes dashboard login | `GET|POST /api/v1/hermes/dashboard-login`, `caduceus.hermes.dashboard-login.v1` |
 | Woodpecker agent | `GET /api/v1/woodpecker/agent`, `POST /api/v1/woodpecker/agent-token`, `caduceus.woodpecker.agent.v1`, `caduceus.woodpecker.agent-token.v1` |
+| Wi-Fi radio | `GET|POST /api/v1/network/device/wifi/radio` |
 | Namespace inventory | `GET /api/v1/doors` |
 | Public schema seats | `GET /api/v1/schema/:id` |
 
@@ -43,6 +44,8 @@ The Manual is this box's own self-hosted mkdocs, reached as one portal card like
 The Admin tab shows a System card with CPU, RAM, root disk, temperature, box uptime when available, and GPU usage when present. Secrets and Updates open as pop-ups from its sub-header. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. The Woodpecker agent row accepts the per-agent token minted in the household Woodpecker; it clears on submission and Admin Mode exit and shows only agent posture. The Hermes dashboard password field is write-only and clears on submission and Admin Mode exit; its door reports presence only, not password posture. A successful Set restarts the dashboard and ends its sessions. Secrets never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
 
 Memory opens a GPU card and model shelf. It reads Caduceus local-ai card, library and memory plus the local_ai config; only an owner's explicit press sends a slot or edition PUT. A box without a GPU still shows its shelf but cannot slot or eject models. Memory Max is offered only on supported cards.
+
+Wi-Fi appears last in the Admin sub-header only when Caduceus reports a radio present. Its pop-up offers only the radio switch; opening or closing it never changes the radio. An explicit toggle sends the requested state and reads it again.
 
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
