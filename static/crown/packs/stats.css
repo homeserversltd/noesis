@@ -1,0 +1,169 @@
+.stat-element {
+  position: relative;
+  padding: 8px;
+  border-radius: 8px;
+  background-color: var(--background);
+  transition: all 0.2s ease-out;
+  box-shadow: 0 2px 4px var(--primary), 0 2px 4px var(--border);
+}
+
+
+.stat-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stat-content h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 1.2rem;
+}
+.stat-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.stat-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 500;
+  flex-grow: 1;
+  text-align: center;
+}
+.memory-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.memory-current {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.memory-current:last-child {
+  border-bottom: none;
+}
+
+.memory-label {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text);
+  margin-bottom: -4px;
+}
+
+.memory-bar {
+  width: 100%;
+  height: 24px;
+  background-color: var(--hiddenTabBackground);
+  border-radius: 12px;
+  overflow: hidden;
+  position: relative;
+}
+
+.memory-bar-fill {
+  height: 100%;
+  background-color: var(--secondary);
+  border-radius: 12px;
+  transition: width 0.3s ease-out;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+}
+
+.memory-bar-fill-swap {
+  background-color: var(--accent);
+}
+
+.memory-text {
+  color: var(--background);
+  font-size: 0.85rem;
+  font-weight: 500;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.memory-details {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  color: var(--text);
+  padding: 0 4px;
+}
+.stat-element {
+  padding: 8px;
+}
+
+.stat-title {
+  font-size: 0.9rem;
+}
+.disk-usage-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px;
+}
+
+.disk-usage-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Remove border from last item */
+.disk-usage-item:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.disk-usage-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0 4px;
+  margin-bottom: 4px;
+}
+
+.disk-device {
+  font-weight: 500;
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.disk-mountpoint {
+  font-style: italic;
+  color: var(--hiddenTabText);
+  font-size: 0.85rem;
+}
+
+.disk-usage-bar {
+  width: 100%;
+  height: 24px;
+  background-color: var(--hiddenTabBackground);
+  border-radius: 12px;
+  overflow: hidden;
+  position: relative;
+}
+
+.disk-usage-fill {
+  height: 100%;
+  background-color: var(--secondary);
+  border-radius: 12px;
+  transition: width 0.3s ease-out;
+  min-width: 40px;
+}
+
+.disk-usage-details {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text);
+  padding: 4px 8px;
+}

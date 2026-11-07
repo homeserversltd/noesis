@@ -24,6 +24,10 @@
         return;
       }
       if (node.hasAttribute?.('data-bind')) node.textContent = text(resolve(state, node.dataset.bind));
+      if (node.hasAttribute?.('data-bind-width')) {
+        const width = resolve(state, node.dataset.bindWidth);
+        node.style.width = typeof width === 'number' && Number.isFinite(width) ? `${Math.max(0, Math.min(100, width))}%` : '0%';
+      }
       if (node.hasAttribute?.('data-bind-src')) node.setAttribute('src', safeURL(resolve(state, node.dataset.bindSrc)));
       if (node.hasAttribute?.('data-bind-url')) node.setAttribute('href', safeURL(resolve(state, node.dataset.bindUrl)));
       if (node.hasAttribute?.('data-bind-show')) node.hidden = !resolve(state, node.dataset.bindShow);
@@ -87,6 +91,13 @@
     value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
   });
   const updatesList = document.querySelector('[data-updates-list]');
+  const updatesCount = document.querySelector('[data-updates-count]');
+  const secretsModal = document.querySelector('[data-secrets-modal]');
+  const updatesModal = document.querySelector('[data-updates-modal]');
+  function panelModal(panel, open) {
+    panel.classList.toggle('open', open); panel.setAttribute('aria-hidden', String(!open));
+  }
+  let updatesGeneration = 0;
   const admin = () => app?.dataset.adminMode === 'true';
   const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   function renderUpdates(feed) {
@@ -107,13 +118,18 @@
     return pending + (silenced ? `<h3>Silenced</h3>${silenced}` : '');
   }
   async function loadUpdates() {
+    const generation = ++updatesGeneration;
     updatesList.textContent = 'Loading…';
     try {
       const response = await fetch('/interactables', { cache: 'no-store' });
       if (!response.ok) throw new Error('updates unavailable');
-      const markup = renderUpdates(await response.json());
-      if (admin() && document.getElementById('pane-admin').classList.contains('active')) updatesList.innerHTML = markup;
-    } catch (_) { if (admin() && document.getElementById('pane-admin').classList.contains('active')) updatesList.textContent = 'Updates unavailable'; }
+      const feed = await response.json();
+      const markup = renderUpdates(feed);
+      if (admin() && generation === updatesGeneration) {
+        updatesCount.textContent = String(feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path).length);
+        updatesList.innerHTML = markup;
+      }
+    } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
   }
   let updateBusy = false;
   async function updateAction(button) {
@@ -136,7 +152,7 @@
     if (id === 'admin' && !admin()) return;
     tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
     panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
-    if (id === 'admin') loadUpdates();
+
   }
   let idleTimer = null;
   function resetIdle() {
@@ -148,7 +164,8 @@
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
-    if (!enabled) { modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
+    if (enabled) loadUpdates();
+    else { updatesGeneration++; panelModal(secretsModal, false); panelModal(updatesModal, false); modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; updatesCount.textContent = '—'; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
     resetIdle();
   }
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(name => document.addEventListener(name, resetIdle, { passive: true, capture: true }));
@@ -215,6 +232,10 @@
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
     if (event.target.closest('[data-admin-close]') || event.target === adminModal) { adminModalOpen(false); return; }
+    if (event.target.closest('[data-secrets-open]')) { if (admin()) panelModal(secretsModal, true); return; }
+    if (event.target.closest('[data-updates-open]')) { if (admin()) { panelModal(updatesModal, true); loadUpdates(); } return; }
+    if (event.target.closest('[data-secrets-close]') || event.target === secretsModal) { panelModal(secretsModal, false); return; }
+    if (event.target.closest('[data-updates-close]') || event.target === updatesModal) { panelModal(updatesModal, false); return; }
     const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
@@ -226,7 +247,7 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); return; }
+    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); panelModal(secretsModal, false); panelModal(updatesModal, false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open], .tab-bar [data-pane]')) { event.preventDefault(); click(event); }
   });

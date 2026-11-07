@@ -38,7 +38,7 @@ Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and 
 
 The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
 
-The Admin tab holds Secrets and Updates. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. Tokens never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
+The Admin tab shows a System card with CPU, RAM, root disk, temperature, box uptime when available, and GPU usage when present. Secrets and Updates open as pop-ups from its sub-header. Secrets shows forge posture and a write-only token field; Set sends one transient token, clears on submit and rereads posture. Tokens never enter the document, HTML, SSE or logs. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
 
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 

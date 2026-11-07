@@ -29,6 +29,7 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
         "crown/library/_toggle.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_toggle.css"))),
         "crown/library/_visibility-toggle.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_visibility-toggle.css"))),
         "crown/packs/portals.css" => Some(("text/css", include_bytes!("../../../static/crown/packs/portals.css"))),
+        "crown/packs/stats.css" => Some(("text/css", include_bytes!("../../../static/crown/packs/stats.css"))),
         "crown/shell/base-and-chrome.css" => Some(("text/css", include_bytes!("../../../static/crown/shell/base-and-chrome.css"))),
         "crown/shell/document-2-css.css" => Some(("text/css", include_bytes!("../../../static/crown/shell/document-2-css.css"))),
         "crown/theme.css" => Some(("text/css", include_bytes!("../../../static/crown/theme.css"))),

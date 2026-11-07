@@ -1,5 +1,5 @@
 mod assets;
-use crate::living::{Document, Indicator, Portal};
+use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
 
@@ -35,6 +35,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
             @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/library/{sheet}")); }
             link rel="stylesheet" href="/static/crown/packs/portals.css";
+            link rel="stylesheet" href="/static/crown/packs/stats.css";
             link rel="stylesheet" href="/static/crown/shell/document-2-css.css";
             link rel="stylesheet" href="/static/crown/vendor/fontawesome/css/all.min.css";
             link rel="stylesheet" href="/static/app.css";
@@ -86,7 +87,27 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         }
                     }
                     section class="pane" id="pane-admin" data-pane-panel="admin" aria-label="Admin" data-admin-only {
-                        section { h2 { "Secrets" }
+                        div class="admin-subheader" {
+                            button type="button" data-secrets-open { "Secrets" }
+                            button type="button" data-updates-open { "Updates · " span data-updates-count { "—" } }
+                        }
+                        div class="stat-element" {
+                            div class="stat-header" { h3 class="stat-title" { "System" } }
+                            div class="stat-content" { div class="memory-stats" {
+                                (system_meter("CPU", "cpu", Some(&state.system.cpu)))
+                                (system_meter("RAM", "ram", Some(&state.system.ram)))
+                                (system_meter("Disk /", "disk", Some(&state.system.disk)))
+                                div data-bind-show="system.gpu" hidden[state.system.gpu.is_none()] { (system_meter("GPU", "gpu", state.system.gpu.as_ref())) }
+                                div class="memory-details" { span { "Temperature" } span data-bind="system.temperature" { (state.system.temperature.as_deref().unwrap_or("—")) } }
+                                div class="memory-details" { span { "Uptime" } span data-bind="system.uptime" { (state.system.uptime.as_deref().unwrap_or("—")) } }
+                            } }
+                        }
+                    }
+                }
+                div class="modal-backdrop" data-secrets-modal aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-label="Secrets" {
+                        h2 { "Secrets" }
+                        div class="modal-body" {
                             form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
                                 label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
                                 (Button::new("Set"))
@@ -94,7 +115,14 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 p data-forge-feedback role="status" aria-live="polite" {}
                             }
                         }
-                        section { h2 { "Updates" } div data-updates-list { "Nothing waiting" } }
+                        div class="modal-actions" { button type="button" class="secondary" data-secrets-close { "Close" } }
+                    }
+                }
+                div class="modal-backdrop" data-updates-modal aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-label="Updates" {
+                        h2 { "Updates" }
+                        div class="modal-body" { div data-updates-list { "Nothing waiting" } }
+                        div class="modal-actions" { button type="button" class="secondary" data-updates-close { "Close" } }
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
@@ -133,6 +161,17 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 noscript { p { "This page shows the current state. Live updates and changes need JavaScript." } }
             }
         }
+    } }
+}
+fn system_meter(title: &str, path: &str, meter: Option<&Meter>) -> Markup {
+    html! { div class="memory-current" {
+        div class="memory-label" { (title) }
+        div class="memory-bar ui-progress-bar__container" {
+            div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" data-bind-width=(format!("system.{path}.width")) {
+                span class="memory-text ui-progress-bar__text" data-bind=(format!("system.{path}.label")) { (meter.and_then(|m| m.label.as_deref()).unwrap_or("—")) }
+            }
+        }
+        div class="memory-details" data-bind=(format!("system.{path}.details")) { (meter.and_then(|m| m.details.as_deref()).unwrap_or("—")) }
     } }
 }
 fn portal(value: Option<&Portal>) -> Markup {

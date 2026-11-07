@@ -101,10 +101,64 @@ impl Forge {
     }
 }
 #[derive(Clone, Serialize, PartialEq)]
+pub struct Meter {
+    pub label: Option<String>,
+    pub width: Option<f64>,
+    pub details: Option<String>,
+}
+impl Meter {
+    fn unavailable() -> Self { Self { label: None, width: None, details: None } }
+    fn percent(value: Option<f64>, details: Option<String>) -> Self {
+        let value = value.filter(|v| v.is_finite());
+        Self { label: value.map(|v| format!("{v:.0}%")), width: value.map(|v| v.clamp(0.0, 100.0)), details }
+    }
+}
+#[derive(Clone, Serialize, PartialEq)]
+pub struct System {
+    pub available: bool,
+    pub cpu: Meter,
+    pub ram: Meter,
+    pub disk: Meter,
+    pub temperature: Option<String>,
+    pub uptime: Option<String>,
+    pub gpu: Option<Meter>,
+}
+fn bytes_label(bytes: u64) -> String {
+    let mut value = bytes as f64;
+    let mut unit = "B";
+    for next in ["KiB", "MiB", "GiB", "TiB"] {
+        if value < 1024.0 { break; }
+        value /= 1024.0; unit = next;
+    }
+    format!("{value:.1} {unit}")
+}
+fn sized_meter(used: Option<u64>, total: Option<u64>, percent: Option<f64>) -> Meter {
+    let details = used.zip(total).map(|(u, t)| format!("{} / {}", bytes_label(u), bytes_label(t)));
+    let percent = percent.or_else(|| used.zip(total).filter(|(_, t)| *t > 0).map(|(u, t)| u as f64 * 100.0 / t as f64));
+    Meter::percent(percent, details)
+}
+impl System {
+    fn unavailable() -> Self {
+        Self { available: false, cpu: Meter::unavailable(), ram: Meter::unavailable(), disk: Meter::unavailable(), temperature: None, uptime: None, gpu: None }
+    }
+    fn from_sample(value: &Value) -> Self {
+        let memory = &value["memory"];
+        let disk = value["disk"]["usage"].as_array().and_then(|rows| rows.iter().find(|row| row["path"].as_str() == Some("/")));
+        let disk_percent = disk.and_then(|d| d["usePercent"].as_f64().or_else(|| d["usePercent"].as_str().and_then(|s| s.trim_end_matches('%').parse().ok())));
+        let uptime = value["uptime"]["seconds"].as_u64().map(|s| format!("{}d {}h {}m", s / 86400, s % 86400 / 3600, s % 3600 / 60));
+        let gpu = value.get("gpu").filter(|v| !v.is_null()).map(|g| Meter::percent(g["utilizationPercent"].as_f64(), g["temperatureCelsius"].as_f64().map(|v| format!("{v:.1} °C"))));
+        Self { available: true, cpu: Meter::percent(value["cpu"]["usagePercent"].as_f64(), None),
+            ram: sized_meter(memory["usedBytes"].as_u64(), memory["MemTotal"].as_u64(), None),
+            disk: sized_meter(disk.and_then(|d| d["usedBytes"].as_u64()), disk.and_then(|d| d["totalBytes"].as_u64()), disk_percent),
+            temperature: value["temperature"]["celsius"].as_f64().map(|v| format!("{v:.1} °C")), uptime, gpu }
+    }
+}
+#[derive(Clone, Serialize, PartialEq)]
 pub struct Document {
     pub alive: Alive,
     pub portals: Section<Portal>,
     pub indicators: Vec<Indicator>,
+    pub system: System,
     pub forge: Forge,
     pub notifications: crate::notifications::Notifications,
 }
@@ -112,6 +166,7 @@ impl Document {
     fn opening() -> Self {
         Self {
             indicators: Vec::new(),
+            system: System::unavailable(),
             forge: Forge::unavailable(),
             notifications: crate::notifications::Notifications::default(),
             alive: Alive::unavailable("waiting-for-viewer"),
@@ -176,13 +231,13 @@ async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     }.await;
     result.unwrap_or_else(Alive::unavailable)
 }
-async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> Vec<Indicator> {
+async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
     let result = async {
         let doors = client.get(caduceus::DOORS).await?;
         accept(doors_seat, &doors)?;
         let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
             .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
-        if !present { return Ok::<_, String>(Vec::new()); }
+        if !present { return Ok::<_, String>((Vec::new(), System::unavailable())); }
         let value = client.get(caduceus::STATS).await?;
         accept(stats_seat, &value)?;
         let mut rows = Vec::new();
@@ -206,9 +261,9 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
                 label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {status}") },
                 icon_path: icon.into(), is_power, reading });
         }
-        Ok(rows)
+        Ok((rows, System::from_sample(&value)))
     }.await;
-    result.unwrap_or_default()
+    result.unwrap_or_else(|_| (Vec::new(), System::unavailable()))
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
@@ -294,7 +349,7 @@ pub async fn collect(machine: Arc<Machine>) {
             }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
-                next.indicators = indicators(&machine.client, &doors_seat, &stats_seat).await;
+                (next.indicators, next.system) = indicators(&machine.client, &doors_seat, &stats_seat).await;
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
             next
