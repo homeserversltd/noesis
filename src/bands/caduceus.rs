@@ -27,6 +27,12 @@ pub const INTERACTABLES: &str = "/api/v1/interactables";
 pub const GATE: &str = "/api/v1/access/gate";
 pub const EXOUSIA_OPEN: &str = "/api/v1/exousia/open";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
+pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
+pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
+pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
+pub const LOCAL_AI_CONFIG: &str = "/api/v1/config/get?path=local_ai";
+pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
+pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]

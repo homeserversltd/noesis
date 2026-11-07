@@ -15,3 +15,9 @@ html, body { width: 100%; height: 100%; }
 .updates-diff .added { color: var(--success); }
 .updates-diff .removed { color: var(--error); }
 .admin-subheader { display: flex; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
+.memory-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr)); gap: .3rem; margin: 1rem 0; }
+.memory-block { display: flex; min-height: 3rem; border: 1px solid var(--text-muted); text-align: center; }
+.memory-block span { flex: 1; overflow: hidden; padding: .5rem .1rem; font-size: .7rem; }
+.memory-brain { background: #47538a; } .memory-embed { background: #386657; } .memory-ear { background: #795137; }
+.memory-legend, .memory-save { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.memory-legend button, .memory-save button { margin-left: auto; }

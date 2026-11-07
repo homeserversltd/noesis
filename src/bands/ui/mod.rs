@@ -90,6 +90,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="admin-subheader" {
                             button type="button" data-secrets-open { "Secrets" }
                             button type="button" data-updates-open { "Updates · " span data-updates-count { "—" } }
+                            button type="button" data-memory-open { "Memory" }
                         }
                         div class="stat-element" {
                             div class="stat-header" { h3 class="stat-title" { "System" } }
@@ -134,6 +135,13 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         h2 { "Updates" }
                         div class="modal-body" { div data-updates-list { "Nothing waiting" } }
                         div class="modal-actions" { button type="button" class="secondary" data-updates-close { "Close" } }
+                    }
+                }
+                div class="modal-backdrop" data-memory-modal aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-label="Memory" {
+                        h2 { "Memory" }
+                        div class="modal-body" { div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }
+                        div class="modal-actions" { button type="button" class="secondary" data-memory-close { "Close" } }
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {

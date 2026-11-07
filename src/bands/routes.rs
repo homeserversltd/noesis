@@ -18,6 +18,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/admin/entry", get(admin_entry))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
+        .route("/memory/{kind}", get(memory_read))
+        .route("/memory/slot/{slot}", put(memory_slot))
+        .route("/memory/edition", put(memory_edition))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
@@ -27,7 +30,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/memory.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -205,6 +208,31 @@ async fn interactables(State(machine): State<Arc<Machine>>) -> Response {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable"),
     }
+}
+async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
+    match machine.client.request(method, path, body, headers).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "memory-unavailable"),
+    }
+}
+async fn memory_read(State(machine): State<Arc<Machine>>, Path(kind): Path<String>) -> Response {
+    let path = match kind.as_str() {
+        "card" => caduceus::LOCAL_AI_CARD,
+        "library" => caduceus::LOCAL_AI_LIBRARY,
+        "memory" => caduceus::LOCAL_AI_MEMORY,
+        "config" => caduceus::LOCAL_AI_CONFIG,
+        _ => return refusal(StatusCode::NOT_FOUND, "memory-read-unavailable"),
+    };
+    memory_proxy(&machine, Method::GET, path, None, &HeaderMap::new()).await
+}
+async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if !matches!(slot.as_str(), "brain" | "embed" | "ear") { return refusal(StatusCode::NOT_FOUND, "memory-slot-unavailable"); }
+    memory_proxy(&machine, Method::PUT, &format!("{}/{slot}", caduceus::LOCAL_AI_SLOT), Some(body.to_vec()), &headers).await
+}
+async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_EDITION, Some(body.to_vec()), &headers).await
 }
 async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
