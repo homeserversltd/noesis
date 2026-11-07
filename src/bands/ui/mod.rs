@@ -114,6 +114,11 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
                                 p data-forge-feedback role="status" aria-live="polite" {}
                             }
+                            form data-dashboard-login method="post" action="/hermes/dashboard-login" {
+                                label { "Hermes dashboard password" input class="ui-input" name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required; }
+                                (Button::new("Set"))
+                                p data-dashboard-feedback role="status" aria-live="polite" {}
+                            }
                         }
                         div class="modal-actions" { button type="button" class="secondary" data-secrets-close { "Close" } }
                     }

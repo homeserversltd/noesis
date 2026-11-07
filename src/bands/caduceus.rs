@@ -4,6 +4,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
 
 pub const ALIVE: &str = "/api/v1/hermes/alive";
+pub const DASHBOARD_LOGIN: &str = "/api/v1/hermes/dashboard-login";
 pub const PORTALS: &str = "/api/v1/portals";
 pub const PORTAL_ITEM: &str = "/api/v1/portals/{slug}";
 pub const STATS: &str = "/api/v1/appliance/stats";
