@@ -151,7 +151,7 @@
     if (!enabled) { modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
     resetIdle();
   }
-  ['pointerdown', 'keydown'].forEach(name => document.addEventListener(name, resetIdle));
+  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(name => document.addEventListener(name, resetIdle, { passive: true, capture: true }));
   function adminModalOpen(open) {
     if (!open) { adminAttempt++; adminInput.value = ''; }
     adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
