@@ -1,6 +1,6 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
-use maud::{html, Markup, PreEscaped, Render, DOCTYPE};
+use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
 use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
@@ -185,8 +185,6 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let silenced_frame = UpdateCards { label: "Updates".into(), cards: vec![silenced.clone()] };
     let bars = UsageBars { label: "GPU memory".into(), bars: vec![] };
     let slot_bar = UsageBar { detail: Some(String::new()), action: Some(Button::new("Eject")), ..Default::default() };
-    // UsageBarSeats does not yet expose its action button; add only the fixed seat to the kit render.
-    let slot_bar = PreEscaped(slot_bar.render().into_string().replacen("<button ", "<button data-memory-eject ", 1));
     let used_bar = UsageBar { state: UsageBarState::Total, ..Default::default() };
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };

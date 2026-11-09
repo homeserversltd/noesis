@@ -101,9 +101,10 @@
   const updatesEmpty = document.querySelector('[data-updates-empty]');
   let updatesGeneration = 0;
   const admin = () => app?.dataset.adminMode === 'true';
+  const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   function renderUpdates(feed) {
     if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
-    const rows = feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id);
+    const rows = feed.interactables.filter(isUpdateFile);
     if (!rows.length) return null;
     const frame = document.querySelector('[data-updates-frame]').content.firstElementChild.cloneNode(true);
     const waiting = frame.querySelector('.ui-update-cards__list');
@@ -127,7 +128,10 @@
       else sentence.remove();
       if (hasDiff) {
         const pre = card.querySelector('.ui-update-card__diff');
-        row.diff.split('\n').forEach((line, index) => {
+        const lines = row.diff.split('\n');
+        if (row.diff.endsWith('\n')) lines.pop();
+        lines.forEach((raw, index) => {
+          const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
           if (index) pre.append(document.createTextNode('\n'));
           const kind = line.startsWith('+++') || line.startsWith('---') ? 'context' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'context';
           const span = document.createElement('span');
@@ -149,7 +153,7 @@
       const feed = await response.json();
       const markup = renderUpdates(feed);
       if (admin() && generation === updatesGeneration) {
-        updatesCount.textContent = String(feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path).length);
+        updatesCount.textContent = String(feed.interactables.filter(row => isUpdateFile(row) && !row.silenced).length);
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
         else updatesList.replaceChildren(markup);
       }
