@@ -2,7 +2,7 @@ mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
-use xenia_kit::composite::{EmptyState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch};
+use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch};
 use xenia_kit::fragment::DataSeat;
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
@@ -134,12 +134,12 @@ fn data(name: &str, value: String) -> DataSeat { DataSeat::new(name, Some(value)
 fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> StatTile {
     let mut tile = StatTile::new(title, meter.and_then(|m| m.label.as_deref()).unwrap_or("—"));
     tile.percent = Some(meter.and_then(|m| m.width).unwrap_or(0.0).clamp(0.0, 100.0) as u8);
-    tile.detail = Some(meter.and_then(|m| m.details.as_deref()).unwrap_or("—").into());
+    tile.detail = meter.and_then(|m| m.details.clone());
     tile.seats = StatTileSeats {
         tile: if gpu { vec![data("data-bind-show", "system.gpu".into())] } else { vec![] },
         reading: vec![data("data-bind", format!("system.{path}.label"))],
         meter: vec![data("data-bind-attr", format!("value:system.{path}.width"))],
-        detail: vec![data("data-bind", format!("system.{path}.details"))],
+        detail: vec![data("data-bind", format!("system.{path}.details")), data("data-bind-show", format!("system.{path}.details"))],
     };
     if meter.and_then(|m| m.width).is_none() { tile.seats.meter.push(data("data-initial-hidden", "true".into())); }
     tile
@@ -156,20 +156,25 @@ fn admin_tabs(state: &Document) -> SubTabs {
         system_tile("RAM", "ram", Some(&state.system.ram), false),
         system_tile("Disk /", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
     ] };
-    let secrets = html! {
-        form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
-            label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
-            (Button::new("Set")) p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) } p data-forge-feedback role="status" aria-live="polite" {}
-        }
-        form data-dashboard-login method="post" action="/hermes/dashboard-login" {
-            label { "Hermes dashboard password" input class="ui-input" name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required; }
-            (Button::new("Set")) p data-dashboard-feedback role="status" aria-live="polite" {}
-        }
-        form data-woodpecker-token method="post" action="/woodpecker/agent-token" autocomplete="off" {
-            label { "Woodpecker agent token" input class="ui-input" name="token" type="password" maxlength="256" autocomplete="off" required; }
-            (Button::new("Set")) p data-bind="woodpecker.summary" role="status" aria-live="polite" { (&state.woodpecker.summary) } p data-woodpecker-feedback role="status" aria-live="polite" {}
-        }
+    let marker = |name: &str| DataSeat::new(name, None).expect("static data seat");
+    let row = |label: &str, action: &str, name: &str, min, max, new_password, form_seats, status, status_seats, feedback, good| SettingRow {
+        label: label.into(), status, state: if good { SettingState::Ok } else { SettingState::Unset },
+        field: Some(SettingField { name: name.into(), minlength: min, maxlength: max, new_password }),
+        action: Some(Button::new("Set")), form: Some(SettingForm { action: action.into(), seats: form_seats }),
+        seats: SettingRowSeats { status: status_seats, feedback: vec![marker(feedback)] },
     };
+    let secrets = SettingRows { label: "Secrets".into(), rows: vec![
+        row("Your HomeServer's Forgejo token", "/thyrsus/forge-token", "token", None, None, false,
+            vec![marker("data-forge-token"), data("data-bind-attr", "data-token-present:forge.token_present,data-reachable:forge.reachable".into())],
+            Some(state.forge.summary.clone()), vec![data("data-bind", "forge.summary".into())], "data-forge-feedback",
+            state.forge.token_present == Some(true) && state.forge.reachable == Some(true)),
+        row("Hermes dashboard password", "/hermes/dashboard-login", "password", Some(12), Some(256), true,
+            vec![marker("data-dashboard-login")], None, vec![], "data-dashboard-feedback", false),
+        row("Woodpecker agent token", "/woodpecker/agent-token", "token", None, Some(256), false,
+            vec![marker("data-woodpecker-token"), data("data-bind-attr", "data-token-present:woodpecker.token_present,data-unit-active:woodpecker.unit_active".into())],
+            Some(state.woodpecker.summary.clone()), vec![data("data-bind", "woodpecker.summary".into())], "data-woodpecker-feedback",
+            state.woodpecker.token_present == Some(true) && state.woodpecker.unit_active == Some(true)),
+    ] };
     let empty_updates = EmptyState { title: "Nothing waiting".into(), why: Some("There are no updates waiting for your decision.".into()), next: Some("Check back later for updates.".into()), ..Default::default() };
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
@@ -179,7 +184,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let mut wifi = tab("wifi", "Wi-Fi", html! { (switch) p data-wifi-feedback role="status" aria-live="polite" {} });
     wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
-        tab("system", "System", html! { (system) }), tab("secrets", "Secrets", secrets), updates,
+        tab("system", "System", html! { (system) }), tab("secrets", "Secrets", html! { (secrets) }), updates,
         tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }
@@ -204,7 +209,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 }
 
 const LIBRARY: &[&str] = &[
-    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css",
+    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_button.css",

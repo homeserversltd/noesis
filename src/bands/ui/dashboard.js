@@ -19,8 +19,10 @@
     input.value = '';
     if (changing) { body.password = ''; return; }
     const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!attendanceHeaders) { body.password = ''; feedback.textContent = 'Enter Admin Mode and try again.'; return; }
+    if (!attendanceHeaders) { body.password = ''; form.dataset.state = 'error'; feedback.textContent = 'Enter Admin Mode and try again.'; return; }
     changing = true;
+    const posture = form.dataset.state === 'ok' ? 'ok' : 'unset';
+    form.dataset.state = 'saving';
     button.disabled = true;
     feedback.textContent = 'Setting your password…';
     try {
@@ -32,9 +34,11 @@
       body.password = '';
       const response = await sending;
       const receipt = await response.json();
+      form.dataset.state = response.ok && receipt.ok === true && receipt.restarted === true ? posture : 'error';
       feedback.textContent = response.ok && receipt.ok === true && receipt.restarted === true
         ? 'Password set. The dashboard restarted; sign in again.' : refusal(receipt.firstMissingSignal, response.status);
     } catch (_) {
+      form.dataset.state = 'error';
       feedback.textContent = 'Your password could not be set. Please try again.';
     } finally {
       body.password = '';
