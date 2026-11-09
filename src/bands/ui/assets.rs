@@ -1,5 +1,9 @@
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     match path {
+        "crown/library/_stat-tile.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_stat-tile.css"))),
+        "crown/library/_sub-tabs.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_sub-tabs.css"))),
+        "crown/library/_switch.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_switch.css"))),
+        "crown/library/_empty-state.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_empty-state.css"))),
         "crown/library/_badge.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_badge.css"))),
         "crown/library/_breadcrumbs.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_breadcrumbs.css"))),
         "crown/library/_button.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_button.css"))),

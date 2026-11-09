@@ -2,6 +2,8 @@ mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
+use xenia_kit::composite::{EmptyState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch};
+use xenia_kit::fragment::DataSeat;
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
@@ -87,72 +89,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         }
                     }
                     section class="pane" id="pane-admin" data-pane-panel="admin" aria-label="Admin" data-admin-only {
-                        div class="admin-subheader" {
-                            button type="button" data-secrets-open { "Secrets" }
-                            button type="button" data-updates-open { "Updates · " span data-updates-count { "—" } }
-                            button type="button" data-memory-open { "Memory" }
-                            button type="button" data-wifi-open hidden { "Wi-Fi" }
-                        }
-                        div class="stat-element" {
-                            div class="stat-header" { h3 class="stat-title" { "System" } }
-                            div class="stat-content" { div class="memory-stats" {
-                                (system_meter("CPU", "cpu", Some(&state.system.cpu)))
-                                (system_meter("RAM", "ram", Some(&state.system.ram)))
-                                (system_meter("Disk /", "disk", Some(&state.system.disk)))
-                                div data-bind-show="system.gpu" hidden[state.system.gpu.is_none()] { (system_meter("GPU", "gpu", state.system.gpu.as_ref())) }
-                                div class="memory-details" { span { "Temperature" } span data-bind="system.temperature" { (state.system.temperature.as_deref().unwrap_or("—")) } }
-                                div class="memory-details" { span { "Uptime" } span data-bind="system.uptime" { (state.system.uptime.as_deref().unwrap_or("—")) } }
-                            } }
-                        }
-                    }
-                }
-                div class="modal-backdrop" data-secrets-modal aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-label="Secrets" {
-                        h2 { "Secrets" }
-                        div class="modal-body" {
-                            form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
-                                label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
-                                (Button::new("Set"))
-                                p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) }
-                                p data-forge-feedback role="status" aria-live="polite" {}
-                            }
-                            form data-dashboard-login method="post" action="/hermes/dashboard-login" {
-                                label { "Hermes dashboard password" input class="ui-input" name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required; }
-                                (Button::new("Set"))
-                                p data-dashboard-feedback role="status" aria-live="polite" {}
-                            }
-                            form data-woodpecker-token method="post" action="/woodpecker/agent-token" autocomplete="off" {
-                                label { "Woodpecker agent token" input class="ui-input" name="token" type="password" maxlength="256" autocomplete="off" required; }
-                                (Button::new("Set"))
-                                p data-bind="woodpecker.summary" role="status" aria-live="polite" { (&state.woodpecker.summary) }
-                                p data-woodpecker-feedback role="status" aria-live="polite" {}
-                            }
-                        }
-                        div class="modal-actions" { button type="button" class="secondary" data-secrets-close { "Close" } }
-                    }
-                }
-                div class="modal-backdrop" data-updates-modal aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-label="Updates" {
-                        h2 { "Updates" }
-                        div class="modal-body" { div data-updates-list { "Nothing waiting" } }
-                        div class="modal-actions" { button type="button" class="secondary" data-updates-close { "Close" } }
-                    }
-                }
-                div class="modal-backdrop" data-memory-modal aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-label="Memory" {
-                        h2 { "Memory" }
-                        div class="modal-body" { div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }
-                        div class="modal-actions" { button type="button" class="secondary" data-memory-close { "Close" } }
-                    }
-                }
-                div class="modal-backdrop" data-wifi-modal aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-label="Wi-Fi" {
-                        h2 { "Wi-Fi" }
-                        div class="modal-body" {
-                            label { input type="checkbox" role="switch" data-wifi-switch disabled; " Wi-Fi radio" }
-                            p data-wifi-feedback role="status" aria-live="polite" {}
-                        }
-                        div class="modal-actions" { button type="button" class="secondary" data-wifi-close { "Close" } }
+                        (admin_tabs(state))
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
@@ -193,16 +130,57 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
         }
     } }
 }
-fn system_meter(title: &str, path: &str, meter: Option<&Meter>) -> Markup {
-    html! { div class="memory-current" {
-        div class="memory-label" { (title) }
-        div class="memory-bar ui-progress-bar__container" {
-            div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" data-bind-width=(format!("system.{path}.width")) {
-                span class="memory-text ui-progress-bar__text" data-bind=(format!("system.{path}.label")) { (meter.and_then(|m| m.label.as_deref()).unwrap_or("—")) }
-            }
+fn data(name: &str, value: String) -> DataSeat { DataSeat::new(name, Some(value)).expect("static data seat") }
+fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> StatTile {
+    let mut tile = StatTile::new(title, meter.and_then(|m| m.label.as_deref()).unwrap_or("—"));
+    tile.percent = Some(meter.and_then(|m| m.width).unwrap_or(0.0).clamp(0.0, 100.0) as u8);
+    tile.detail = Some(meter.and_then(|m| m.details.as_deref()).unwrap_or("—").into());
+    tile.seats = StatTileSeats {
+        tile: if gpu { vec![data("data-bind-show", "system.gpu".into())] } else { vec![] },
+        reading: vec![data("data-bind", format!("system.{path}.label"))],
+        meter: vec![data("data-bind-attr", format!("value:system.{path}.width"))],
+        detail: vec![data("data-bind", format!("system.{path}.details"))],
+    };
+    tile
+}
+fn admin_tabs(state: &Document) -> SubTabs {
+    let mut temperature = StatTile::new("Temperature", state.system.temperature.as_deref().unwrap_or("—"));
+    temperature.seats.reading.push(data("data-bind", "system.temperature".into()));
+    let mut uptime = StatTile::new("Uptime", state.system.uptime.as_deref().unwrap_or("—"));
+    uptime.seats.reading.push(data("data-bind", "system.uptime".into()));
+    let mut gpu = system_tile("GPU", "gpu", state.system.gpu.as_ref(), true);
+    if state.system.gpu.is_none() { gpu.seats.tile.push(data("data-initial-hidden", "true".into())); }
+    let system = StatTiles { label: "System".into(), tiles: vec![
+        system_tile("CPU", "cpu", Some(&state.system.cpu), false),
+        system_tile("RAM", "ram", Some(&state.system.ram), false),
+        system_tile("Disk /", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
+    ] };
+    let secrets = html! {
+        form data-forge-token method="post" action="/thyrsus/forge-token" autocomplete="off" {
+            label { "Your HomeServer's Forgejo token" input class="ui-input" name="token" type="password" autocomplete="off" required; }
+            (Button::new("Set")) p data-bind="forge.summary" role="status" aria-live="polite" { (&state.forge.summary) } p data-forge-feedback role="status" aria-live="polite" {}
         }
-        div class="memory-details" data-bind=(format!("system.{path}.details")) { (meter.and_then(|m| m.details.as_deref()).unwrap_or("—")) }
-    } }
+        form data-dashboard-login method="post" action="/hermes/dashboard-login" {
+            label { "Hermes dashboard password" input class="ui-input" name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password" required; }
+            (Button::new("Set")) p data-dashboard-feedback role="status" aria-live="polite" {}
+        }
+        form data-woodpecker-token method="post" action="/woodpecker/agent-token" autocomplete="off" {
+            label { "Woodpecker agent token" input class="ui-input" name="token" type="password" maxlength="256" autocomplete="off" required; }
+            (Button::new("Set")) p data-bind="woodpecker.summary" role="status" aria-live="polite" { (&state.woodpecker.summary) } p data-woodpecker-feedback role="status" aria-live="polite" {}
+        }
+    };
+    let empty_updates = EmptyState { title: "Nothing waiting".into(), why: Some("There are no updates waiting for your decision.".into()), next: Some("Check back later for updates.".into()), ..Default::default() };
+    let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
+    let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
+    let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
+    let mut updates = tab("updates", "Updates", html! { template data-updates-empty { (empty_updates.clone()) } div data-updates-list { (empty_updates) } });
+    updates.count = Some("—".into());
+    let mut wifi = tab("wifi", "Wi-Fi", html! { (switch) p data-wifi-feedback role="status" aria-live="polite" {} });
+    wifi.hidden = true;
+    SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
+        tab("system", "System", html! { (system) }), tab("secrets", "Secrets", secrets), updates,
+        tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
+    ] }
 }
 fn portal(value: Option<&Portal>) -> Markup {
     let name = value.map(|p| p.entry.name.as_str()).unwrap_or("");
@@ -225,6 +203,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 }
 
 const LIBRARY: &[&str] = &[
+    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_button.css",

@@ -30,7 +30,7 @@
       }
       if (node.hasAttribute?.('data-bind-src')) node.setAttribute('src', safeURL(resolve(state, node.dataset.bindSrc)));
       if (node.hasAttribute?.('data-bind-url')) node.setAttribute('href', safeURL(resolve(state, node.dataset.bindUrl)));
-      if (node.hasAttribute?.('data-bind-show')) node.hidden = !resolve(state, node.dataset.bindShow);
+      if (node.hasAttribute?.('data-bind-show')) { node.hidden = !resolve(state, node.dataset.bindShow); node.removeAttribute('data-initial-hidden'); }
       if (node.hasAttribute?.('data-bind-hide')) node.hidden = !!resolve(state, node.dataset.bindHide);
       if (node.hasAttribute?.('data-bind-class')) node.setAttribute('data-state', text(resolve(state, node.dataset.bindClass)));
       if (node.hasAttribute?.('data-bind-attr')) node.dataset.bindAttr.split(',').forEach(binding => {
@@ -59,7 +59,12 @@
     try {
       const response = await fetch('/state', { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('state unavailable');
-      project(document, await response.json()); document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
+      project(document, await response.json());
+      document.querySelectorAll('[data-stat-tile]').forEach(tile => {
+        const meter = tile.querySelector('meter');
+        tile.dataset.state = meter && meter.value >= meter.high ? 'warning' : 'normal';
+      });
+      document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
     } catch (_) { if (!document.hidden) connection.textContent = 'Live updates are not available yet'; }
     finally { clearTimeout(timeout); pulling = false; if (again && !document.hidden) { again = false; pull(); } }
   }
@@ -91,19 +96,15 @@
     value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
   });
   const updatesList = document.querySelector('[data-updates-list]');
-  const updatesCount = document.querySelector('[data-updates-count]');
-  const secretsModal = document.querySelector('[data-secrets-modal]');
-  const updatesModal = document.querySelector('[data-updates-modal]');
-  function panelModal(panel, open) {
-    panel.classList.toggle('open', open); panel.setAttribute('aria-hidden', String(!open));
-  }
+  const updatesCount = document.querySelector('[data-tab-scope="admin"] [data-tab-id="updates"] .ui-badge');
+  const updatesEmpty = document.querySelector('[data-updates-empty]');
   let updatesGeneration = 0;
   const admin = () => app?.dataset.adminMode === 'true';
   const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   function renderUpdates(feed) {
     if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
     const rows = feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id);
-    if (!rows.length) return 'Nothing waiting';
+    if (!rows.length) return null;
     const renderRow = row => {
       const sentence = typeof row.slice?.sentence === 'string' && row.slice.sentence ? `<p>${escapeHTML(row.slice.sentence)}</p>` : '';
       const diff = typeof row.diff === 'string' && row.diff ? `<pre class="updates-diff">${row.diff.split('\n').map(line => {
@@ -127,7 +128,8 @@
       const markup = renderUpdates(feed);
       if (admin() && generation === updatesGeneration) {
         updatesCount.textContent = String(feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path).length);
-        updatesList.innerHTML = markup;
+        if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
+        else updatesList.innerHTML = markup;
       }
     } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
   }
@@ -154,6 +156,21 @@
     panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
 
   }
+  function selectScopedTab(button) {
+    const scope = button?.closest('[data-tab-scope]');
+    if (!scope || button.hidden) return;
+    const id = button.dataset.tabId;
+    scope.querySelectorAll('[data-tab-id]').forEach(tab => {
+      if (tab.closest('[data-tab-scope]') !== scope) return;
+      const active = tab === button;
+      tab.classList.toggle('active', active); tab.classList.toggle('ui-tab--active', active);
+      tab.setAttribute('aria-selected', String(active));
+    });
+    scope.querySelectorAll('[data-tab-panel]').forEach(panel => {
+      if (panel.closest('[data-tab-scope]') === scope) panel.classList.toggle('active', panel.dataset.tabPanel === id);
+    });
+    document.dispatchEvent(new CustomEvent('noesis:subtab', {detail: {scope: scope.dataset.tabScope, id}}));
+  }
   let idleTimer = null;
   function resetIdle() {
     clearTimeout(idleTimer);
@@ -165,7 +182,12 @@
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
     if (enabled) loadUpdates();
-    else { updatesGeneration++; panelModal(secretsModal, false); panelModal(updatesModal, false); modal.hidden = true; document.querySelector('[data-forge-token] input[name="token"]').value = ''; document.querySelector('[data-dashboard-login] input[name="password"]').value = ''; document.querySelector('[data-woodpecker-token] input[name="token"]').value = ''; updatesCount.textContent = '—'; updatesList.textContent = 'Nothing waiting'; selectTab('portals'); }
+    else {
+      updatesGeneration++; modal.hidden = true;
+      document.querySelectorAll('[data-forge-token] input, [data-dashboard-login] input, [data-woodpecker-token] input').forEach(input => { input.value = ''; });
+      updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
+      selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
+    }
     resetIdle();
   }
   ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(name => document.addEventListener(name, resetIdle, { passive: true, capture: true }));
@@ -232,10 +254,8 @@
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
     if (event.target.closest('[data-admin-close]') || event.target === adminModal) { adminModalOpen(false); return; }
-    if (event.target.closest('[data-secrets-open]')) { if (admin()) panelModal(secretsModal, true); return; }
-    if (event.target.closest('[data-updates-open]')) { if (admin()) { panelModal(updatesModal, true); loadUpdates(); } return; }
-    if (event.target.closest('[data-secrets-close]') || event.target === secretsModal) { panelModal(secretsModal, false); return; }
-    if (event.target.closest('[data-updates-close]') || event.target === updatesModal) { panelModal(updatesModal, false); return; }
+    const subtab = event.target.closest('[data-tab-id]');
+    if (subtab && subtab.closest('[data-tab-scope]')) { if (admin()) selectScopedTab(subtab); return; }
     const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
@@ -247,7 +267,7 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); panelModal(secretsModal, false); panelModal(updatesModal, false); return; }
+    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open], .tab-bar [data-pane]')) { event.preventDefault(); click(event); }
   });

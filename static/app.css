@@ -1,5 +1,7 @@
 /* Noesis composition only. Crown's library, portal and chrome CSS stay unedited. */
 html, body { width: 100%; height: 100%; }
+:root { --spacing-sm: .5rem; --spacing: 1rem; --content-padding: 1rem; }
+[data-initial-hidden] { display: none !important; }
 .app[data-product="HomeSI"] { max-width: 1200px; margin: 0 auto; height: 100dvh; }
 .noesis-content { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .noesis-content > .pane { height: auto; flex: 1; overflow: visible; }

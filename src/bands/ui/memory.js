@@ -1,17 +1,18 @@
 (() => {
   'use strict';
-  const modal = document.querySelector('[data-memory-modal]');
-  const content = modal.querySelector('[data-memory-content]');
-  const feedback = modal.querySelector('[data-memory-feedback]');
+  const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="memory"]');
+  const content = panel.querySelector('[data-memory-content]');
+  const feedback = panel.querySelector('[data-memory-feedback]');
+  const empty = panel.querySelector('[data-memory-empty]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear' };
   const slots = ['brain', 'embed', 'ear'];
   const gib = 1073741824;
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const name = file => String(file || '').replace(/\.gguf$/i, '');
-  const active = () => app.dataset.adminMode === 'true' && modal.classList.contains('open');
+  const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false;
-  function close() { generation++; current = null; modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true'); }
+  function close() { generation++; current = null; }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     const s = value?.error || value?.signal || value?.firstMissingSignal;
     if (!s || s === 'none') return fallback;
@@ -29,7 +30,7 @@
     const { card: cr, library: lr, memory: mr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
     const noGpu = !cr.ok && cr.value?.firstMissingSignal === 'local-ai-no-gpu';
-    let out = card ? `<p>${esc(card.gpu?.name || 'GPU')} · ${esc((Number(card.gpu?.bytes) / gib).toFixed(1))} GiB</p>` : `<p>${esc(noGpu ? 'No GPU on this box' : sentence(cr.value))}</p>`;
+    let out = card ? `<p>${esc(card.gpu?.name || 'GPU')} · ${esc((Number(card.gpu?.bytes) / gib).toFixed(1))} GiB</p>` : noGpu ? '' : `<p>${esc(sentence(cr.value))}</p>`;
     if (card) {
       const count = Math.max(0, Math.floor(Number(card.total_blocks) || 0));
       const halves = [];
@@ -74,6 +75,7 @@
       return `<div class="memory-save"><span>${esc(save.file)} · ${esc(save.role)} · ${esc(save.blocks)} blocks</span><button type="button" data-memory-save="${index}" ${allowed ? '' : 'disabled'}>Slot in</button></div>`;
     }).join('');
     content.innerHTML = out;
+    if (noGpu) content.prepend(empty.content.cloneNode(true));
     const used = content.querySelector('[data-memory-used]');
     if (used) used.style.width = `${used.dataset.memoryUsed}%`;
   }
@@ -103,11 +105,7 @@
     busy = false;
   }
   document.addEventListener('click', event => {
-    if (event.target.closest('[data-memory-open]')) {
-      if (app.dataset.adminMode !== 'true') return;
-      modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false'); feedback.textContent = ''; content.textContent = 'Loading…'; refresh();
-    } else if (event.target.closest('[data-memory-close]') || event.target === modal) close();
-    else {
+    {
       const eject = event.target.closest('[data-memory-eject]');
       const save = event.target.closest('[data-memory-save]');
       if (eject && !eject.disabled) change(`/memory/slot/${eject.dataset.memoryEject}`, {model:null});
@@ -117,10 +115,14 @@
       }
     }
   });
-  modal.addEventListener('change', event => {
+  panel.addEventListener('change', event => {
     if (event.target.matches('[data-memory-edition]')) change('/memory/edition', {edition:event.target.checked ? 'memory' : null});
   });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') close(); });
+  document.addEventListener('noesis:subtab', event => {
+    if (event.detail.scope !== 'admin') return;
+    if (event.detail.id === 'memory' && active()) { feedback.textContent = ''; content.textContent = 'Loading…'; refresh(); }
+    else close();
+  });
   new MutationObserver(() => { if (app.dataset.adminMode !== 'true') close(); }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
   window.addEventListener('pagehide', close);
 })();
