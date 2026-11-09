@@ -247,7 +247,18 @@ async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     }.await;
     result.unwrap_or_else(Alive::unavailable)
 }
-async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
+/// A block that says its service is not on this box draws no chip
+/// (pali:si-homesi-website-portals-and-hermes-count-20261024 TopBarChips).
+fn on_this_box(key: &str, block: &Value) -> bool {
+    match key {
+        "tailscale" => block.get("status").and_then(Value::as_str) != Some("absent"),
+        "vpn" => block.get("firstMissingSignal").and_then(Value::as_str)
+            != Some("caduceus-stats-vpn-profile-not-homeserver"),
+        _ => true,
+    }
+}
+/// A failed read keeps the chips last seen (honest staleness); only the System card goes unavailable.
+async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> Result<(Vec<Indicator>, System), String> {
     let result = async {
         let doors = client.get(caduceus::DOORS).await?;
         accept(doors_seat, &doors)?;
@@ -265,21 +276,29 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
             ("power", "power-meter", "Power", "status", "M13 2 4 14h7l-1 8 10-13h-7l1-7z"),
         ] {
             let Some(block) = value.get(key).filter(|v| !v.is_null()) else { continue; };
-            let status = match block.get(field).and_then(Value::as_str) {
-                Some("Running" | "running" | "up" | "connected" | "online") => "connected",
-                Some("Stopped" | "stopped" | "down" | "disconnected" | "offline") => "disconnected",
-                Some("partial") => "partial", _ => "unknown",
-            };
+            if !on_this_box(key, block) { continue; }
             let is_power = key == "power";
-            let reading = block.get("watts").filter(|v| v.is_number()).map(Value::to_string).unwrap_or_else(|| "—".into());
+            let watts = block.get("watts").and_then(Value::as_f64).filter(|w| w.is_finite());
+            let reading = watts.map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
+            // The crown CSS colours only ok | warn | error; a chip with no reading stays quiet.
+            let (class, word) = if is_power {
+                if watts.is_some() { ("ok ", "measured") } else { ("", "no reading") }
+            } else {
+                match block.get(field).and_then(Value::as_str) {
+                    Some("Running" | "running" | "up" | "connected" | "online") => ("ok ", "connected"),
+                    Some("partial" | "needs-login") => ("warn ", "partial"),
+                    Some("Stopped" | "stopped" | "down" | "disconnected" | "offline") => ("error ", "disconnected"),
+                    _ => ("", "no reading"),
+                }
+            };
             let suffix = if is_power { "power" } else { id };
-            rows.push(Indicator { id: id.into(), class_name: format!("indicator {status} {suffix}-indicator"),
-                label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {status}") },
+            rows.push(Indicator { id: id.into(), class_name: format!("indicator {class}{suffix}-indicator"),
+                label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {word}") },
                 icon_path: icon.into(), is_power, reading });
         }
         Ok((rows, System::from_sample(&value)))
     }.await;
-    result.unwrap_or_else(|_| (Vec::new(), System::unavailable()))
+    result
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
@@ -387,7 +406,10 @@ pub async fn collect(machine: Arc<Machine>) {
             }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
-                (next.indicators, next.system) = indicators(&machine.client, &doors_seat, &stats_seat).await;
+                match indicators(&machine.client, &doors_seat, &stats_seat).await {
+                    Ok((rows, system)) => (next.indicators, next.system) = (rows, system),
+                    Err(_) => next.system = System::unavailable(),
+                }
                 if active { next.woodpecker = woodpecker(&machine.client).await; }
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
