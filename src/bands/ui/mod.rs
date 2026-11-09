@@ -1,8 +1,8 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
-use maud::{html, Markup, DOCTYPE};
+use maud::{html, Markup, PreEscaped, Render, DOCTYPE};
 use xenia_kit::ux::Button;
-use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch};
+use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
@@ -133,7 +133,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
 fn data(name: &str, value: String) -> DataSeat { DataSeat::new(name, Some(value)).expect("static data seat") }
 fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> StatTile {
     let mut tile = StatTile::new(title, meter.and_then(|m| m.label.as_deref()).unwrap_or("—"));
-    tile.percent = Some(meter.and_then(|m| m.width).unwrap_or(0.0).clamp(0.0, 100.0) as u8);
+    tile.percent = meter.and_then(|m| m.width).map(|width| width.clamp(0.0, 100.0) as u8);
     tile.detail = meter.and_then(|m| m.details.clone());
     tile.seats = StatTileSeats {
         tile: if gpu { vec![data("data-bind-show", "system.gpu".into())] } else { vec![] },
@@ -176,16 +176,28 @@ fn admin_tabs(state: &Document) -> SubTabs {
             state.woodpecker.token_present == Some(true) && state.woodpecker.unit_active == Some(true)),
     ] };
     let empty_updates = EmptyState { title: "Nothing waiting".into(), why: Some("There are no updates waiting for your decision.".into()), next: Some("Check back later for updates.".into()), ..Default::default() };
+    let update_card = |silenced, diff| UpdateCard { silenced, diff, sentence: Some(String::new()), seats: UpdateCardSeats { feedback: vec![marker("data-update-feedback")], ..Default::default() }, ..Default::default() };
+    let waiting = update_card(false, Some(String::new()));
+    let silenced = update_card(true, Some(String::new()));
+    let no_diff = update_card(false, None);
+    let silenced_no_diff = update_card(true, None);
+    let update_frame = UpdateCards { label: "Updates".into(), cards: vec![] };
+    let silenced_frame = UpdateCards { label: "Updates".into(), cards: vec![silenced.clone()] };
+    let bars = UsageBars { label: "GPU memory".into(), bars: vec![] };
+    let slot_bar = UsageBar { detail: Some(String::new()), action: Some(Button::new("Eject")), ..Default::default() };
+    // UsageBarSeats does not yet expose its action button; add only the fixed seat to the kit render.
+    let slot_bar = PreEscaped(slot_bar.render().into_string().replacen("<button ", "<button data-memory-eject ", 1));
+    let used_bar = UsageBar { state: UsageBarState::Total, ..Default::default() };
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
-    let mut updates = tab("updates", "Updates", html! { template data-updates-empty { (empty_updates.clone()) } div data-updates-list { (empty_updates) } });
+    let mut updates = tab("updates", "Updates", html! { template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) } });
     updates.count = Some("—".into());
     let mut wifi = tab("wifi", "Wi-Fi", html! { (switch) p data-wifi-feedback role="status" aria-live="polite" {} });
     wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! { (system) }), tab("secrets", "Secrets", html! { (secrets) }), updates,
-        tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
+        tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }
 fn portal(value: Option<&Portal>) -> Markup {
@@ -209,7 +221,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 }
 
 const LIBRARY: &[&str] = &[
-    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css",
+    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css", "_usage-bar.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_button.css",

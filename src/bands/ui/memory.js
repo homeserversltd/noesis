@@ -8,7 +8,7 @@
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear' };
   const slots = ['brain', 'embed', 'ear'];
   const gib = 1073741824;
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false;
@@ -30,54 +30,68 @@
     const { card: cr, library: lr, memory: mr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
     const noGpu = !cr.ok && cr.value?.firstMissingSignal === 'local-ai-no-gpu';
-    let out = card ? `<p>${esc(card.gpu?.name || 'GPU')} · ${esc((Number(card.gpu?.bytes) / gib).toFixed(1))} GiB</p>` : noGpu ? '' : `<p>${esc(sentence(cr.value))}</p>`;
+    const fragment = document.createDocumentFragment();
+    const element = (tag, text) => { const node = document.createElement(tag); node.textContent = text; return node; };
+    const clone = selector => panel.querySelector(selector).content.firstElementChild.cloneNode(true);
+    if (card) fragment.append(element('p', `${card.gpu?.name || 'GPU'} · ${(Number(card.gpu?.bytes) / gib).toFixed(1)} GiB`));
+    else if (noGpu) fragment.append(empty.content.cloneNode(true));
+    else fragment.append(element('p', sentence(cr.value)));
+    const count = card ? Math.max(0, Math.floor(Number(card.total_blocks) || 0)) : 0;
+    const maximum = Math.max(1, count);
+    const bars = clone('[data-memory-bars]');
+    slots.forEach(slot => {
+      const record = card?.slots?.[slot];
+      const model = slotModel(card, conf.value, slot);
+      const blockReading = record?.blocks;
+      const blocks = !model ? 0 : blockReading != null && Number.isFinite(Number(blockReading)) ? Math.max(0, Math.floor(Number(blockReading))) : null;
+      const save = library.find(x => x.file === model);
+      const held = save ? (Number(save.file_bytes) + Number(record?.ctx ?? save.ctx ?? 0) * Number(record?.kv_bytes_per_ctx ?? save.kv_bytes_per_ctx ?? 0)) / gib : NaN;
+      const port = conf.value?.value?.slots?.[slot]?.port;
+      const bar = clone('[data-memory-slot]');
+      bar.dataset.state = model ? 'filled' : 'empty';
+      bar.querySelector('.ui-usage-bar__tag').textContent = slot.toUpperCase();
+      bar.querySelector('.ui-usage-bar__name').textContent = model ? name(model) : 'Empty';
+      bar.querySelector('.ui-usage-bar__reading').textContent = `${blocks ?? '—'} of ${count} blocks`;
+      const meter = bar.querySelector('meter'); meter.max = maximum; meter.setAttribute('aria-label', slot.toUpperCase());
+      if (blocks == null) { meter.removeAttribute('value'); meter.hidden = true; } else meter.value = blocks;
+      const detail = bar.querySelector('.ui-usage-bar__detail');
+      if (model) detail.textContent = `${Number.isFinite(held) ? held.toFixed(1) : '—'} GiB · ${blocks ?? '—'} blocks${port ? ` · :${port}` : ''}`;
+      else detail.remove();
+      const eject = bar.querySelector('button'); eject.dataset.memoryEject = slot; eject.disabled = !card || !model;
+      bars.append(bar);
+    });
     if (card) {
-      const count = Math.max(0, Math.floor(Number(card.total_blocks) || 0));
-      const halves = [];
-      slots.forEach(slot => {
-        const record = card.slots?.[slot];
-        if (!record?.model) return;
-        const save = library.find(x => x.file === record.model);
-        const blocks = Math.max(0, Math.floor(Number(record.blocks) || 0));
-        const held = save ? (Number(save.file_bytes) + Number(record.ctx ?? save.ctx ?? 0) * Number(record.kv_bytes_per_ctx ?? save.kv_bytes_per_ctx ?? 0)) / gib : NaN;
-        const halfCount = Number.isFinite(held) && held > 0 ? Math.min(blocks * 2, Math.ceil(held * 2)) : blocks * 2;
-        for (let i = 0; i < halfCount; i++) halves.push(slot);
-      });
-      while (halves.length < count * 2) halves.push('free');
-      const part = slot => `<span class="memory-${esc(slot)}">${esc(slot.toUpperCase())}</span>`;
-      out += `<div class="memory-grid" aria-label="GPU memory blocks">${Array.from({length: count}, (_, i) => `<div class="memory-block">${halves[i * 2] === halves[i * 2 + 1] ? part(halves[i * 2]) : part(halves[i * 2]) + part(halves[i * 2 + 1])}</div>`).join('')}</div>`;
       const used = Math.max(0, count - Number(card.free_blocks || 0));
       const percent = count ? Math.min(100, used / count * 100) : 0;
-      out += `<div class="memory-current"><div class="memory-label">USED</div><div class="memory-bar ui-progress-bar__container"><div class="memory-bar-fill ui-progress-bar__fill ui-progress-bar__fill--memory" data-memory-used="${percent}"><span class="memory-text ui-progress-bar__text">${esc(used)} / ${esc(count)} GiB · ${esc(Math.round(percent))}%</span></div></div></div>`;
+      const bar = clone('[data-memory-used]');
+      bar.querySelector('.ui-usage-bar__tag').textContent = 'USED';
+      bar.querySelector('.ui-usage-bar__reading').textContent = `${used} of ${count} · ${Math.round(percent)}%`;
+      const meter = bar.querySelector('meter'); meter.max = maximum; meter.value = used; meter.setAttribute('aria-label', 'USED');
+      bars.append(bar);
     }
-    out += '<div aria-label="Slots">' + slots.map(slot => {
-      const model = slotModel(card, conf.value, slot), record = card?.slots?.[slot];
-      const port = conf.value?.value?.slots?.[slot]?.port;
-      const description = model ? `${name(model)} · ${record?.blocks ?? '—'} blocks${port ? ` · :${port}` : ''}` : 'Empty';
-      return `<div class="memory-legend"><span class="memory-${slot}">${slot.toUpperCase()}</span><span>${esc(description)}</span><button type="button" data-memory-eject="${slot}" ${!card || !model ? 'disabled' : ''}>Eject</button></div>`;
-    }).join('') + '</div>';
+    fragment.append(bars);
     if (mr.ok) {
       const reason = mr.value.reason;
-      if (reason && reason !== 'none') out += `<p>${esc(sentence({signal:reason}))}</p>`;
+      if (reason && reason !== 'none') fragment.append(element('p', sentence({signal:reason})));
       if (card && Number(card.gpu?.bytes) >= 12 * gib) {
-        const checked = mr.value.edition === 'memory';
-        out += `<label><input type="checkbox" data-memory-edition ${checked ? 'checked' : ''}> Memory Max</label>`;
+        const label = document.createElement('label'), input = document.createElement('input');
+        input.type = 'checkbox'; input.dataset.memoryEdition = ''; input.checked = mr.value.edition === 'memory';
+        label.append(input, document.createTextNode(' Memory Max')); fragment.append(label);
       }
-    } else out += `<p>${esc(sentence(mr.value))}</p>`;
-    out += '<h3>Model shelf</h3>';
-    if (!lr.ok) out += `<p>${esc(sentence(lr.value))}</p>`;
-    else if (!library.length) out += '<p>No models on the shelf.</p>';
-    else out += library.map((save, index) => {
+    } else fragment.append(element('p', sentence(mr.value)));
+    fragment.append(element('h3', 'Model shelf'));
+    if (!lr.ok) fragment.append(element('p', sentence(lr.value)));
+    else if (!library.length) fragment.append(element('p', 'No models on the shelf.'));
+    else library.forEach((save, index) => {
       const slot = roles[save.role], old = card?.slots?.[slot];
       const free = Number(card?.free_blocks), needed = Number(save.blocks), reclaim = Number(old?.blocks || 0);
       const fits = card && slot && Number.isFinite(free) && Number.isFinite(needed) && needed <= free + reclaim;
       const allowed = fits && save.selectable !== false && old?.model !== save.file;
-      return `<div class="memory-save"><span>${esc(save.file)} · ${esc(save.role)} · ${esc(save.blocks)} blocks</span><button type="button" data-memory-save="${index}" ${allowed ? '' : 'disabled'}>Slot in</button></div>`;
-    }).join('');
-    content.innerHTML = out;
-    if (noGpu) content.prepend(empty.content.cloneNode(true));
-    const used = content.querySelector('[data-memory-used]');
-    if (used) used.style.width = `${used.dataset.memoryUsed}%`;
+      const row = document.createElement('div'); row.className = 'memory-save';
+      const button = element('button', 'Slot in'); button.type = 'button'; button.dataset.memorySave = index; button.disabled = !allowed;
+      row.append(element('span', `${save.file} · ${save.role} · ${save.blocks} blocks`), button); fragment.append(row);
+    });
+    content.replaceChildren(fragment);
   }
   async function refresh() {
     current = null;

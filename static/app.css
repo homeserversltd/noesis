@@ -1,25 +1,17 @@
 /* Noesis composition only. Crown's library, portal and chrome CSS stay unedited. */
 html, body { width: 100%; height: 100%; }
-:root { --spacing-sm: .5rem; --spacing: 1rem; --content-padding: 1rem; }
 [data-initial-hidden] { display: none !important; }
 .app[data-product="HomeSI"] { max-width: 1200px; margin: 0 auto; height: 100dvh; }
 .noesis-content { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
 .noesis-content > .pane { height: auto; flex: 1; overflow: visible; }
-.noesis-content form label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
+.noesis-content form label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 [hidden] { display: none !important; }
 .app[data-admin-mode="false"] [data-admin-only] { display: none !important; }
 .portal-element { position: relative; }
-.modal-body form label, .noesis-authorization label { display: flex; flex-direction: column; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
-.noesis-feedback, .noesis-authorization { margin-top: var(--spacing); }
-.noesis-connection { padding: var(--spacing-sm) var(--content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
-.portal-empty { text-align: left; padding: var(--card-padding); }
-.updates-diff { overflow: auto; white-space: pre; font-family: monospace; }
-.updates-diff .added { color: var(--success); }
-.updates-diff .removed { color: var(--error); }
-.admin-subheader { display: flex; gap: var(--spacing-sm); margin-bottom: var(--spacing); }
-.memory-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr)); gap: .3rem; margin: 1rem 0; }
-.memory-block { display: flex; min-height: 3rem; border: 1px solid var(--text-muted); text-align: center; }
-.memory-block span { flex: 1; overflow: hidden; padding: .5rem .1rem; font-size: .7rem; }
-.memory-brain { background: #47538a; } .memory-embed { background: #386657; } .memory-ear { background: #795137; }
-.memory-legend, .memory-save { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
-.memory-legend button, .memory-save button { margin-left: auto; }
+.modal-body form label, .noesis-authorization label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
+.noesis-feedback, .noesis-authorization { margin-top: var(--theme-spacing-md); }
+.noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
+.portal-empty { text-align: left; padding: var(--theme-card-padding); }
+.admin-subheader { display: flex; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
+.memory-save { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.memory-save button { margin-left: auto; }

@@ -101,23 +101,44 @@
   const updatesEmpty = document.querySelector('[data-updates-empty]');
   let updatesGeneration = 0;
   const admin = () => app?.dataset.adminMode === 'true';
-  const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
   function renderUpdates(feed) {
     if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
     const rows = feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id);
     if (!rows.length) return null;
-    const renderRow = row => {
-      const sentence = typeof row.slice?.sentence === 'string' && row.slice.sentence ? `<p>${escapeHTML(row.slice.sentence)}</p>` : '';
-      const diff = typeof row.diff === 'string' && row.diff ? `<pre class="updates-diff">${row.diff.split('\n').map(line => {
-        const kind = line.startsWith('+++') || line.startsWith('---') ? '' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : '';
-        return kind ? `<span class="${kind}">${escapeHTML(line)}</span>` : escapeHTML(line);
-      }).join('\n')}</pre>` : '<p>Diff unavailable</p>';
-      const buttons = (row.silenced ? ['unsilence'] : ['run', 'silence']).map(action => `<button type="button" data-update-action="${action}">${action === 'run' ? 'Yes' : action[0].toUpperCase() + action.slice(1)}</button>`).join('');
-      return `<article class="modal-section" data-update-id="${escapeHTML(row.id)}"><p>${escapeHTML(row.target_path)}</p>${sentence}${diff}<div class="modal-actions">${buttons}</div><p data-update-feedback role="status"></p></article>`;
-    };
-    const pending = rows.filter(row => !row.silenced).map(renderRow).join('');
-    const silenced = rows.filter(row => row.silenced).map(renderRow).join('');
-    return pending + (silenced ? `<h3>Silenced</h3>${silenced}` : '');
+    const frame = document.querySelector('[data-updates-frame]').content.firstElementChild.cloneNode(true);
+    const waiting = frame.querySelector('.ui-update-cards__list');
+    const silencedRows = rows.filter(row => row.silenced);
+    let silenced;
+    if (silencedRows.length) {
+      const mold = document.querySelector('[data-updates-silenced-frame]').content.firstElementChild;
+      frame.append(mold.querySelector('.ui-update-cards__group').cloneNode(true));
+      silenced = mold.querySelector('.ui-update-cards__list--silenced').cloneNode(false);
+      frame.append(silenced);
+    }
+    if (!rows.some(row => !row.silenced)) waiting.before(updatesEmpty.content.cloneNode(true));
+    rows.forEach(row => {
+      const hasDiff = typeof row.diff === 'string' && !!row.diff;
+      const key = row.silenced ? (hasDiff ? 'silenced' : 'silenced-no-diff') : (hasDiff ? 'waiting' : 'no-diff');
+      const card = document.querySelector(`[data-update-${key}]`).content.firstElementChild.cloneNode(true);
+      card.dataset.updateId = row.id;
+      card.querySelector('.ui-update-card__path').textContent = row.target_path;
+      const sentence = card.querySelector('.ui-update-card__sentence');
+      if (typeof row.slice?.sentence === 'string' && row.slice.sentence) sentence.textContent = row.slice.sentence;
+      else sentence.remove();
+      if (hasDiff) {
+        const pre = card.querySelector('.ui-update-card__diff');
+        row.diff.split('\n').forEach((line, index) => {
+          if (index) pre.append(document.createTextNode('\n'));
+          const kind = line.startsWith('+++') || line.startsWith('---') ? 'context' : line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'context';
+          const span = document.createElement('span');
+          span.className = `ui-update-card__line ui-update-card__line--${kind}`;
+          span.textContent = line; pre.append(span);
+        });
+      }
+      const item = document.createElement('li'); item.className = 'ui-update-cards__item'; item.append(card);
+      (row.silenced ? silenced : waiting).append(item);
+    });
+    return frame;
   }
   async function loadUpdates() {
     const generation = ++updatesGeneration;
@@ -130,7 +151,7 @@
       if (admin() && generation === updatesGeneration) {
         updatesCount.textContent = String(feed.interactables.filter(row => typeof row?.target_path === 'string' && row.target_path).length);
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
-        else updatesList.innerHTML = markup;
+        else updatesList.replaceChildren(markup);
       }
     } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
   }
