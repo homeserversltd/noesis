@@ -141,6 +141,7 @@ fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> Sta
         meter: vec![data("data-bind-attr", format!("value:system.{path}.width"))],
         detail: vec![data("data-bind", format!("system.{path}.details"))],
     };
+    if meter.and_then(|m| m.width).is_none() { tile.seats.meter.push(data("data-initial-hidden", "true".into())); }
     tile
 }
 fn admin_tabs(state: &Document) -> SubTabs {

@@ -36,6 +36,7 @@
       if (node.hasAttribute?.('data-bind-attr')) node.dataset.bindAttr.split(',').forEach(binding => {
         const [name, path] = binding.split(':'); const value = resolve(state, path);
         if (value == null) node.removeAttribute(name); else node.setAttribute(name, String(value));
+        if (node.matches('meter') && name === 'value') { node.hidden = value == null; node.removeAttribute('data-initial-hidden'); }
       });
       [...(node.children || [])].forEach(visit);
     };

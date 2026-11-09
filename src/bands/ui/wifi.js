@@ -30,6 +30,7 @@
       disabled(true);
       if (lastEnabled !== null) toggle.checked = lastEnabled;
       feedback.textContent = 'Wi-Fi is unavailable. Please try again.';
+      if (active()) document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]').click();
     }
   }
   async function change() {
