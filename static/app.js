@@ -197,6 +197,32 @@
     adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
     if (open) { adminFeedback.textContent = ''; adminInput.focus(); }
   }
+  // Overlay family members name their own close control with data-modal-close.
+  const overlayFamily = '.modal-backdrop, .portal-modal-overlay, .ux-modal-backdrop, .ui-modal-backdrop, .modal-overlay';
+  function topOverlay() {
+    return [...document.querySelectorAll(overlayFamily)]
+      .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+      .reduce((top, node) => !top || (parseInt(getComputedStyle(node).zIndex, 10) || 0) >= (parseInt(getComputedStyle(top).zIndex, 10) || 0) ? node : top, null);
+  }
+  function dismissOverlay(overlay) {
+    overlay.querySelector('[data-modal-close]')?.click();
+  }
+  let backdropPress = null;
+  document.addEventListener('pointerdown', event => {
+    const overlay = topOverlay();
+    backdropPress = event.isPrimary && event.button === 0 && event.target === overlay ? { overlay, pointerId: event.pointerId } : null;
+  });
+  document.addEventListener('pointerup', event => {
+    const press = backdropPress; backdropPress = null;
+    if (press && event.isPrimary && event.button === 0 && event.pointerId === press.pointerId &&
+        event.target === press.overlay && topOverlay() === press.overlay && !press.overlay.hasAttribute('data-modal-sticky')) dismissOverlay(press.overlay);
+  });
+  document.addEventListener('pointercancel', () => { backdropPress = null; });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const overlay = topOverlay();
+    if (overlay) { event.preventDefault(); dismissOverlay(overlay); }
+  });
   window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
   async function enterAdmin() {
     if (adminBusy) return;
@@ -254,7 +280,7 @@
   });
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
-    if (event.target.closest('[data-admin-close]') || event.target === adminModal) { adminModalOpen(false); return; }
+    if (event.target.closest('[data-admin-close]')) { adminModalOpen(false); return; }
     const subtab = event.target.closest('[data-tab-id]');
     if (subtab && subtab.closest('[data-tab-scope]')) { if (admin()) selectScopedTab(subtab); return; }
     const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
@@ -268,7 +294,6 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { modal.hidden = true; adminModalOpen(false); return; }
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open], .tab-bar [data-pane]')) { event.preventDefault(); click(event); }
   });

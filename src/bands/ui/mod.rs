@@ -102,7 +102,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 p data-admin-feedback role="status" aria-live="polite" {}
                             }
                         }
-                        div class="modal-actions" { button type="button" class="secondary" data-admin-close { "Cancel" } }
+                        div class="modal-actions" { button type="button" class="secondary" data-admin-close data-modal-close { "Cancel" } }
                     }
                 }
 
@@ -110,7 +110,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
-                        div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close aria-label="Close" { "×" } }
+                        div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close data-modal-close aria-label="Close" { "×" } }
                         form class="portal-form" data-portal-add {
                             @for (name, label) in [("name", "Name"), ("description", "Description"), ("localURL", "Local URL")] {
                                 div class="form-group" { label for=(format!("portal-{name}")) { (label) } input id=(format!("portal-{name}")) name=(name) required[name == "name"] maxlength="2048"; }

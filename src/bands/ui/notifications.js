@@ -80,7 +80,7 @@
   }
   document.addEventListener('click', event => {
     if (event.target.closest('[data-notifications-open]')) { open(true); return; }
-    if (event.target.closest('[data-notifications-modal-close]') || event.target === modal) { open(false); return; }
+    if (event.target.closest('[data-notifications-modal-close]')) { open(false); return; }
     const dismiss = event.target.closest('[data-notification-dismiss]');
     if (dismiss) act(dismiss.closest('[data-notification]'), 'dismiss');
   });
@@ -95,7 +95,6 @@
   });
   document.addEventListener('keydown', event => {
     if (modal.getAttribute('aria-hidden') !== 'false') return;
-    if (event.key === 'Escape') { event.preventDefault(); open(false); return; }
     if (event.key === 'Tab') {
       const controls = [...modal.querySelectorAll('button, input, summary')].filter(node => !node.disabled && !node.closest('[hidden]') && (admin() || !node.closest('[data-admin-only]')));
       const first = controls[0], last = controls[controls.length - 1];

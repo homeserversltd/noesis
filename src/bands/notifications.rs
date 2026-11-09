@@ -71,7 +71,7 @@ pub fn modal(state: &Notifications) -> Markup {
                 }
 
             }
-            div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close { "Close" } }
+            div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close data-modal-close { "Close" } }
         }
     } }
 }
