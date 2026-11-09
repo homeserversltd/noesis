@@ -257,8 +257,7 @@ fn on_this_box(key: &str, block: &Value) -> bool {
         _ => true,
     }
 }
-/// A failed read keeps the chips last seen (honest staleness); only the System card goes unavailable.
-async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> Result<(Vec<Indicator>, System), String> {
+async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
     let result = async {
         let doors = client.get(caduceus::DOORS).await?;
         accept(doors_seat, &doors)?;
@@ -298,7 +297,9 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
         }
         Ok((rows, System::from_sample(&value)))
     }.await;
-    result
+    // A refused or failed door reads as an empty state, never as stale chips
+    // (pali:workflow-coronatio-indicator-caduceus-door-tablet IndicatorRead).
+    result.unwrap_or_else(|_| (Vec::new(), System::unavailable()))
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
@@ -406,10 +407,7 @@ pub async fn collect(machine: Arc<Machine>) {
             }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
-                match indicators(&machine.client, &doors_seat, &stats_seat).await {
-                    Ok((rows, system)) => (next.indicators, next.system) = (rows, system),
-                    Err(_) => next.system = System::unavailable(),
-                }
+                (next.indicators, next.system) = indicators(&machine.client, &doors_seat, &stats_seat).await;
                 if active { next.woodpecker = woodpecker(&machine.client).await; }
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
