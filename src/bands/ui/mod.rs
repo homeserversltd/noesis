@@ -186,6 +186,8 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let bars = UsageBars { label: "GPU memory".into(), bars: vec![] };
     let slot_bar = UsageBar { detail: Some(String::new()), action: Some(Button::new("Eject")), ..Default::default() };
     let used_bar = UsageBar { state: UsageBarState::Total, ..Default::default() };
+    let shelf = SettingRows { label: "Model shelf".into(), rows: vec![] };
+    let shelf_row = SettingRow { label: String::new(), status: Some(String::new()), state: SettingState::Unset, field: None, action: Some(Button::new("Slot in")), form: None, seats: SettingRowSeats::default() };
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
@@ -195,7 +197,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
     wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! { (system) }), tab("secrets", "Secrets", html! { (secrets) }), updates,
-        tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
+        tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }
 fn portal(value: Option<&Portal>) -> Markup {

@@ -38,38 +38,40 @@
     else fragment.append(element('p', sentence(cr.value)));
     const count = card ? Math.max(0, Math.floor(Number(card.total_blocks) || 0)) : 0;
     const maximum = Math.max(1, count);
-    const bars = clone('[data-memory-bars]');
-    slots.forEach(slot => {
-      const record = card?.slots?.[slot];
-      const model = slotModel(card, conf.value, slot);
-      const blockReading = record?.blocks;
-      const blocks = !model ? 0 : blockReading != null && Number.isFinite(Number(blockReading)) ? Math.max(0, Math.floor(Number(blockReading))) : null;
-      const save = library.find(x => x.file === model);
-      const held = save ? (Number(save.file_bytes) + Number(record?.ctx ?? save.ctx ?? 0) * Number(record?.kv_bytes_per_ctx ?? save.kv_bytes_per_ctx ?? 0)) / gib : NaN;
-      const port = conf.value?.value?.slots?.[slot]?.port;
-      const bar = clone('[data-memory-slot]');
-      bar.dataset.state = model ? 'filled' : 'empty';
-      bar.querySelector('.ui-usage-bar__tag').textContent = slot.toUpperCase();
-      bar.querySelector('.ui-usage-bar__name').textContent = model ? name(model) : 'Empty';
-      bar.querySelector('.ui-usage-bar__reading').textContent = `${blocks ?? '—'} of ${count} blocks`;
-      const meter = bar.querySelector('meter'); meter.max = maximum; meter.setAttribute('aria-label', slot.toUpperCase());
-      if (blocks == null) { meter.removeAttribute('value'); meter.hidden = true; } else meter.value = blocks;
-      const detail = bar.querySelector('.ui-usage-bar__detail');
-      if (model) detail.textContent = `${Number.isFinite(held) ? held.toFixed(1) : '—'} GiB · ${blocks ?? '—'} blocks${port ? ` · :${port}` : ''}`;
-      else detail.remove();
-      const eject = bar.querySelector('button'); eject.dataset.memoryEject = slot; eject.disabled = !card || !model;
-      bars.append(bar);
-    });
     if (card) {
-      const used = Math.max(0, count - Number(card.free_blocks || 0));
-      const percent = count ? Math.min(100, used / count * 100) : 0;
-      const bar = clone('[data-memory-used]');
-      bar.querySelector('.ui-usage-bar__tag').textContent = 'USED';
-      bar.querySelector('.ui-usage-bar__reading').textContent = `${used} of ${count} · ${Math.round(percent)}%`;
-      const meter = bar.querySelector('meter'); meter.max = maximum; meter.value = used; meter.setAttribute('aria-label', 'USED');
-      bars.append(bar);
+      const bars = clone('[data-memory-bars]');
+      slots.forEach(slot => {
+        const record = card?.slots?.[slot];
+        const model = slotModel(card, conf.value, slot);
+        const blockReading = record?.blocks;
+        const blocks = !model ? 0 : blockReading != null && Number.isFinite(Number(blockReading)) ? Math.max(0, Math.floor(Number(blockReading))) : null;
+        const save = library.find(x => x.file === model);
+        const held = save ? (Number(save.file_bytes) + Number(record?.ctx ?? save.ctx ?? 0) * Number(record?.kv_bytes_per_ctx ?? save.kv_bytes_per_ctx ?? 0)) / gib : NaN;
+        const port = conf.value?.value?.slots?.[slot]?.port;
+        const bar = clone('[data-memory-slot]');
+        bar.dataset.state = model ? 'filled' : 'empty';
+        bar.querySelector('.ui-usage-bar__tag').textContent = slot.toUpperCase();
+        bar.querySelector('.ui-usage-bar__name').textContent = model ? name(model) : 'Empty';
+        bar.querySelector('.ui-usage-bar__reading').textContent = `${blocks ?? '—'} of ${count} blocks`;
+        const meter = bar.querySelector('meter'); meter.max = maximum; meter.setAttribute('aria-label', slot.toUpperCase());
+        if (blocks == null) { meter.removeAttribute('value'); meter.hidden = true; } else meter.value = blocks;
+        const detail = bar.querySelector('.ui-usage-bar__detail');
+        if (model) detail.textContent = `${Number.isFinite(held) ? held.toFixed(1) : '—'} GiB · ${blocks ?? '—'} blocks${port ? ` · :${port}` : ''}`;
+        else detail.remove();
+        const eject = bar.querySelector('button'); eject.dataset.memoryEject = slot; eject.disabled = !card || !model;
+        bars.append(bar);
+      });
+      if (card) {
+        const used = Math.max(0, count - Number(card.free_blocks || 0));
+        const percent = count ? Math.min(100, used / count * 100) : 0;
+        const bar = clone('[data-memory-used]');
+        bar.querySelector('.ui-usage-bar__tag').textContent = 'USED';
+        bar.querySelector('.ui-usage-bar__reading').textContent = `${used} of ${count} · ${Math.round(percent)}%`;
+        const meter = bar.querySelector('meter'); meter.max = maximum; meter.value = used; meter.setAttribute('aria-label', 'USED');
+        bars.append(bar);
+      }
+      fragment.append(bars);
     }
-    fragment.append(bars);
     if (mr.ok) {
       const reason = mr.value.reason;
       if (reason && reason !== 'none') fragment.append(element('p', sentence({signal:reason})));
@@ -79,7 +81,8 @@
         label.append(input, document.createTextNode(' Memory Max')); fragment.append(label);
       }
     } else fragment.append(element('p', sentence(mr.value)));
-    fragment.append(element('h3', 'Model shelf'));
+    const shelf = clone('[data-memory-shelf]');
+    fragment.append(shelf);
     if (!lr.ok) fragment.append(element('p', sentence(lr.value)));
     else if (!library.length) fragment.append(element('p', 'No models on the shelf.'));
     else library.forEach((save, index) => {
@@ -87,9 +90,12 @@
       const free = Number(card?.free_blocks), needed = Number(save.blocks), reclaim = Number(old?.blocks || 0);
       const fits = card && slot && Number.isFinite(free) && Number.isFinite(needed) && needed <= free + reclaim;
       const allowed = fits && save.selectable !== false && old?.model !== save.file;
-      const row = document.createElement('div'); row.className = 'memory-save';
-      const button = element('button', 'Slot in'); button.type = 'button'; button.dataset.memorySave = index; button.disabled = !allowed;
-      row.append(element('span', `${save.file} · ${save.role} · ${save.blocks} blocks`), button); fragment.append(row);
+      const row = clone('[data-memory-shelf-row]');
+      row.querySelector('.ui-setting-row__label').textContent = save.file;
+      row.querySelector('.ui-setting-row__status').textContent = `${save.role} · ${save.blocks} blocks`;
+      const button = row.querySelector('button'); button.dataset.memorySave = index; button.disabled = !allowed;
+      if (row.matches('li.ui-setting-rows__item')) shelf.append(row);
+      else { const item = document.createElement('li'); item.className = 'ui-setting-rows__item'; item.append(row); shelf.append(item); }
     });
     content.replaceChildren(fragment);
   }
