@@ -74,14 +74,15 @@
     }
     if (mr.ok) {
       const reason = mr.value.reason;
-      if (reason && reason !== 'none') fragment.append(element('p', sentence({signal:reason})));
       if (card && Number(card.gpu?.bytes) >= 12 * gib) {
         const label = document.createElement('label'), input = document.createElement('input');
         input.type = 'checkbox'; input.dataset.memoryEdition = ''; input.checked = mr.value.edition === 'memory';
         label.append(input, document.createTextNode(' Memory Max')); fragment.append(label);
+        if (reason && reason !== 'none' && reason !== 'not-chosen') fragment.append(element('p', sentence({signal:reason})));
       }
     } else fragment.append(element('p', sentence(mr.value)));
     const shelf = clone('[data-memory-shelf]');
+    const title = element('h3', 'Model shelf'); title.className = 'memory-shelf-title'; fragment.append(title);
     fragment.append(shelf);
     if (!lr.ok) fragment.append(element('p', sentence(lr.value)));
     else if (!library.length) fragment.append(element('p', 'No models on the shelf.'));
