@@ -66,11 +66,11 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                     div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
                 } }
+                nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
+                    div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
+                    div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
+                }
                 section class="content noesis-content" {
-                    nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
-                        div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
-                        div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
-                    }
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
                         div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
                             div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
