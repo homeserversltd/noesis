@@ -91,25 +91,9 @@ steps:
     when:
       - event: push
         branch: main
-    environment:
-      FORGEJO_TOKEN:
-        from_secret: FORGEJO_TOKEN
     commands:
       - |
         set -eu
-        # xenia-kit is a git dependency on the house forge. The house image has
-        # no git CLI, so cargo's own fetcher reads the credential helper from
-        # the container's gitconfig; the token stays in the environment.
-        curl --fail --silent --show-error \
-          http://192.168.123.1:7100/v1/trust/ca-bundle \
-          > /tmp/house-ca.pem
-        test -s /tmp/house-ca.pem
-        export SSL_CERT_FILE=/tmp/house-ca.pem
-        export GIT_SSL_CAINFO=/tmp/house-ca.pem
-        cat > "$$HOME/.gitconfig" <<'GITCONFIG'
-        [credential "https://git.home.arpa"]
-        	helper = "!f() { if [ \"$$1\" = get ]; then printf \"username=x-token\\npassword=%s\\n\" \"$$FORGEJO_TOKEN\"; fi; }; f"
-        GITCONFIG
         mkdir -p target/release
         rustc -Vv > target/release/rustc-vv.txt
         cat target/release/rustc-vv.txt
