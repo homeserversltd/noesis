@@ -30,6 +30,7 @@ fn theme_css() -> &'static [u8] {
 
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/theme.css" { return Some(("text/css", theme_css())); }
+    if path == "crown/theme.js" { return Some(("text/javascript", xenia_kit::style::THEME_SCRIPT.as_bytes())); }
     if let Some(sheet) = path.strip_prefix("crown/").and_then(xenia_kit::style::sheet) {
         return Some(("text/css", sheet.as_bytes()));
     }

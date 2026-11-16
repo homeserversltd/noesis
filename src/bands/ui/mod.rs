@@ -16,6 +16,7 @@ pub fn vault_document() -> Markup {
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/library/_input.css";
             link rel="stylesheet" href="/static/crown/library/_button.css";
+            script src="/static/crown/theme.js" defer {}
             script src="/static/vault.js" defer {}
         }
         body { main data-face-stage="vault" {
@@ -41,6 +42,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/crown/shell/document-2-css.css";
             link rel="stylesheet" href="/static/crown/vendor/fontawesome/css/all.min.css";
             link rel="stylesheet" href="/static/app.css";
+            script src="/static/crown/theme.js" defer {}
             script src="/static/app.js" defer {}
         }
         body {
@@ -64,7 +66,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             span class="ui-badge ui-badge--small ui-badge--secondary" data-bind="notifications.count" data-bind-hide="notifications.empty" hidden[state.notifications.empty] { (state.notifications.count) }
                         }
                     }
-                    div class="header-right" { button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" } }
+                    div class="header-right" {
+                        button type="button" class="theme-button" data-theme-button data-admin-only title="Current theme: dark. Click to switch theme." { span { "dark" } }
+                        button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" }
+                    }
                 } }
                 nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
                     div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }

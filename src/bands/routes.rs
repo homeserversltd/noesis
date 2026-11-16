@@ -12,6 +12,7 @@ use std::{convert::Infallible, sync::Arc, time::Duration};
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/stage", get(index))
+        .route("/api/themes", get(|| async { ([(header::CONTENT_TYPE, "application/json")], xenia_kit::style::THEME_CATALOG) }))
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
@@ -54,7 +55,7 @@ async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
 
 async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health"))
+    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health" | "/api/themes"))
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
