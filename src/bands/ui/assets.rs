@@ -1,45 +1,39 @@
+use std::{fmt::Write, sync::OnceLock};
+
+fn theme_css() -> &'static [u8] {
+    static CSS: OnceLock<String> = OnceLock::new();
+    CSS.get_or_init(|| {
+        let catalog: serde_json::Value = serde_json::from_str(xenia_kit::style::THEME_CATALOG)
+            .expect("kit theme catalog is valid JSON");
+        let themes = catalog["themes"].as_object().expect("kit themes are an object");
+        let mut css = String::new();
+        for (name, theme) in themes {
+            let values = theme.as_object().expect("kit theme is an object");
+            writeln!(css, "[data-theme=\"{name}\"] {{").unwrap();
+            for (key, value) in values {
+                writeln!(css, "  --theme-{key}: {};", value.as_str().expect("kit theme value is a string")).unwrap();
+            }
+            writeln!(css, "  --theme-accent-soft: color-mix(in srgb, var(--theme-accent) 16%, transparent);").unwrap();
+            for key in ["primary", "background"] {
+                let value = values.get(key).and_then(|v| v.as_str()).unwrap_or("");
+                if let Some(hex) = value.strip_prefix('#').filter(|v| v.len() == 6 && v.is_ascii()) {
+                    if let Ok(rgb) = u32::from_str_radix(hex, 16) {
+                        writeln!(css, "  --theme-{key}-rgb: {}, {}, {};", (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255).unwrap();
+                    }
+                }
+            }
+            writeln!(css, "}}\n").unwrap();
+        }
+        css
+    }).as_bytes()
+}
+
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
+    if path == "crown/theme.css" { return Some(("text/css", theme_css())); }
+    if let Some(sheet) = path.strip_prefix("crown/").and_then(xenia_kit::style::sheet) {
+        return Some(("text/css", sheet.as_bytes()));
+    }
     match path {
-        "crown/library/_update-card.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_update-card.css"))),
-        "crown/library/_usage-bar.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_usage-bar.css"))),
-        "crown/library/_setting-row.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_setting-row.css"))),
-        "crown/library/_stat-tile.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_stat-tile.css"))),
-        "crown/library/_sub-tabs.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_sub-tabs.css"))),
-        "crown/library/_switch.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_switch.css"))),
-        "crown/library/_empty-state.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_empty-state.css"))),
-        "crown/library/_badge.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_badge.css"))),
-        "crown/library/_breadcrumbs.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_breadcrumbs.css"))),
-        "crown/library/_button.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_button.css"))),
-        "crown/library/_calendar.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_calendar.css"))),
-        "crown/library/_card.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_card.css"))),
-        "crown/library/_checkbox.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_checkbox.css"))),
-        "crown/library/_collapsible.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_collapsible.css"))),
-        "crown/library/_editable-field.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_editable-field.css"))),
-        "crown/library/_file-input.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_file-input.css"))),
-        "crown/library/_icon-button.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_icon-button.css"))),
-        "crown/library/_input.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_input.css"))),
-        "crown/library/_ip-calendar.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_ip-calendar.css"))),
-        "crown/library/_loading-spinner.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_loading-spinner.css"))),
-        "crown/library/_modal.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_modal.css"))),
-        "crown/library/_plus-button.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_plus-button.css"))),
-        "crown/library/_progress-bar.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_progress-bar.css"))),
-        "crown/library/_row-info-tile.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_row-info-tile.css"))),
-        "crown/library/_select.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_select.css"))),
-        "crown/library/_skeleton.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_skeleton.css"))),
-        "crown/library/_slider.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_slider.css"))),
-        "crown/library/_slot.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_slot.css"))),
-        "crown/library/_table.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_table.css"))),
-        "crown/library/_tabs.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_tabs.css"))),
-        "crown/library/_text-box.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_text-box.css"))),
-        "crown/library/_time-picker.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_time-picker.css"))),
-        "crown/library/_toast.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_toast.css"))),
-        "crown/library/_toggle.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_toggle.css"))),
-        "crown/library/_visibility-toggle.css" => Some(("text/css", include_bytes!("../../../static/crown/library/_visibility-toggle.css"))),
-        "crown/packs/portals.css" => Some(("text/css", include_bytes!("../../../static/crown/packs/portals.css"))),
-        "crown/packs/stats.css" => Some(("text/css", include_bytes!("../../../static/crown/packs/stats.css"))),
-        "crown/shell/base-and-chrome.css" => Some(("text/css", include_bytes!("../../../static/crown/shell/base-and-chrome.css"))),
-        "crown/shell/document-2-css.css" => Some(("text/css", include_bytes!("../../../static/crown/shell/document-2-css.css"))),
-        "crown/theme.css" => Some(("text/css", include_bytes!("../../../static/crown/theme.css"))),
         "crown/vendor/fontawesome/LICENSE.txt" => Some(("text/plain", include_bytes!("../../../static/crown/vendor/fontawesome/LICENSE.txt"))),
         "crown/vendor/fontawesome/css/all.min.css" => Some(("text/css", include_bytes!("../../../static/crown/vendor/fontawesome/css/all.min.css"))),
         "crown/vendor/fontawesome/webfonts/fa-regular-400.woff2" => Some(("font/woff2", include_bytes!("../../../static/crown/vendor/fontawesome/webfonts/fa-regular-400.woff2"))),
