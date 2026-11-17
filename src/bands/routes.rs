@@ -311,13 +311,15 @@ async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderM
     let Some(factor) = factor else { return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"); };
     let payload = json!({"path":"global.power.calibration", "value":factor}).to_string().into_bytes();
     let saved = match machine.client.request(Method::POST, caduceus::CONFIG_SET, Some(payload), &headers).await {
-        Ok(reply) => reply.json().is_ok(),
+        Ok(reply) => reply.status.is_success() && reply.json().is_ok(),
         Err(_) => false,
     };
     if saved {
-        if let Ok(factor) = crate::living::power_factor(&machine.client).await {
-            machine.refresh_portals();
-            return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":factor}))).into_response();
+        if let Ok(held) = crate::living::power_factor(&machine.client).await {
+            if (held - factor).abs() <= 0.005 {
+                machine.refresh_portals();
+                return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":held}))).into_response();
+            }
         }
     }
     (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be saved. Please try again."}))).into_response()
