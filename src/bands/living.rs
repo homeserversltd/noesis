@@ -271,11 +271,31 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
             ("internet", "internet", "Internet", "status", "M7 2h2v5h2V2h2v5h2V2h2v7a5 5 0 0 1-4 4.9V17h3v2h-3v3h-2v-3H8v-2h3v-3.1A5 5 0 0 1 7 9V2z"),
             ("vpn", "openvpn", "VPN", "vpnStatus", "M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"),
-            // Services exposes rows/counts, not a chip status.
+            ("services", "services", "Services", "counts", "M4 3h16v8H4V3zm2 2v4h12V5H6zm-2 8h16v8H4v-8zm2 2v4h12v-4H6zm9-8h2v2h-2V7zm0 10h2v2h-2v-2z"),
             ("power", "power-meter", "Power", "status", "M13 2 4 14h7l-1 8 10-13h-7l1-7z"),
         ] {
             let Some(block) = value.get(key).filter(|v| !v.is_null()) else { continue; };
             if !on_this_box(key, block) { continue; }
+            if key == "services" {
+                let counts = &block[field];
+                let up = &counts["up"];
+                let total = &counts["total"];
+                let class = if block.get("firstMissingSignal").is_some_and(|signal| !signal.is_null()) {
+                    ""
+                } else {
+                    match (up.as_f64(), total.as_f64()) {
+                        (Some(up), Some(total)) if total > 0.0 && up == total => "ok ",
+                        (Some(up), Some(total)) if total > 0.0 && up > 0.0 && up < total => "warn ",
+                        (Some(0.0), Some(total)) if total > 0.0 => "error ",
+                        _ => "",
+                    }
+                };
+                let label = if class.is_empty() { "Services: none on this box".into() }
+                    else { format!("Services: {up} of {total} up") };
+                rows.push(Indicator { id: id.into(), class_name: format!("indicator {class}services-indicator"),
+                    label, icon_path: icon.into(), is_power: false, reading: String::new() });
+                continue;
+            }
             let is_power = key == "power";
             let watts = block.get("watts").and_then(Value::as_f64).filter(|w| w.is_finite());
             let reading = watts.map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
