@@ -35,6 +35,7 @@ pub const LOCAL_AI_CONFIG: &str = "/api/v1/config/get?path=local_ai";
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const WIFI_RADIO: &str = "/api/v1/network/device/wifi/radio";
+pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/bandwidth/measure";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 
 #[derive(Clone)]
@@ -121,6 +122,7 @@ impl Client {
         }
         let mut request = self.http.request(method, url);
         if path == VAULT_UNLOCK { request = request.timeout(Duration::from_secs(600)); }
+        if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

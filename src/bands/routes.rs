@@ -17,6 +17,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
         .route("/indicator-panels", get(indicator_panels))
+        .route("/indicator-panels/speed-test", post(speed_test))
         .route("/admin/entry", get(admin_entry))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
@@ -128,6 +129,22 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({"ok":true,"service":"noesis","version":env!("CARGO_PKG_VERSION"),
         "source_sha":option_env!("NOESIS_BUILD_SHA")}))
 }
+async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let result = async {
+        let reply = machine.client.request(Method::GET, caduceus::BANDWIDTH_MEASURE, None, &headers).await?;
+        let value = reply.json()?;
+        if value.get("ok").and_then(|v| v.as_bool()) != Some(true) { return Err("unavailable".to_owned()); }
+        let number = |key: &str| value.get(key).and_then(|v| v.as_f64()).filter(|n| n.is_finite()).ok_or_else(|| "unavailable".to_owned());
+        Ok::<_, String>(json!({"download": number("download")?, "upload": number("upload")?, "latency": number("latency")?}))
+    }.await;
+    let (status, value) = match result {
+        Ok(value) => (StatusCode::OK, value),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"message":"Speed test could not run. Please try again."})),
+    };
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+
 async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
     let result = async {
         let (sample, history) = tokio::join!(machine.client.get(caduceus::STATS), machine.client.get(caduceus::STATS_HISTORY));
