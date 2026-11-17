@@ -18,6 +18,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/state", get(state)).route("/events", get(events))
         .route("/indicator-panels", get(indicator_panels))
         .route("/indicator-panels/speed-test", post(speed_test))
+        .route("/power/calibration", post(power_calibration))
         .route("/admin/entry", get(admin_entry))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
@@ -147,7 +148,8 @@ async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 
 async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
     let result = async {
-        let (sample, history) = tokio::join!(machine.client.get(caduceus::STATS), machine.client.get(caduceus::STATS_HISTORY));
+        let (sample, history, factor) = tokio::join!(machine.client.get(caduceus::STATS), machine.client.get(caduceus::STATS_HISTORY), crate::living::power_factor(&machine.client));
+        let factor = factor.unwrap_or(1.0);
         let sample = sample?;
         let history = history?;
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
@@ -173,8 +175,8 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
         Ok::<_, String>(json!({
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
-            "power": {"watts": power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()),
-                "average5": average(5), "average30": average(30), "average60": average(60)},
+            "power": {"watts": crate::living::calibrated_watts(power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()), factor),
+                "average5": crate::living::calibrated_watts(average(5), factor), "average30": crate::living::calibrated_watts(average(30), factor), "average60": crate::living::calibrated_watts(average(60), factor), "factor": factor},
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
         }))
@@ -300,6 +302,25 @@ async fn wifi_read(State(machine): State<Arc<Machine>>) -> Response {
 async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     wifi_proxy(&machine, Method::POST, Some(body.to_vec()), &headers).await
+}
+async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let factor = serde_json::from_slice::<serde_json::Value>(&body).ok()
+        .and_then(|value| value.get("factor").and_then(|v| v.as_f64()))
+        .filter(|f| f.is_finite() && (0.1..=10.0).contains(f));
+    let Some(factor) = factor else { return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"); };
+    let payload = json!({"path":"global.power.calibration", "value":factor}).to_string().into_bytes();
+    let saved = match machine.client.request(Method::POST, caduceus::CONFIG_SET, Some(payload), &headers).await {
+        Ok(reply) => reply.json().is_ok(),
+        Err(_) => false,
+    };
+    if saved {
+        if let Ok(factor) = crate::living::power_factor(&machine.client).await {
+            machine.refresh_portals();
+            return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":factor}))).into_response();
+        }
+    }
+    (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be saved. Please try again."}))).into_response()
 }
 async fn wifi_proxy(machine: &Machine, method: Method, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     match machine.client.request(method, caduceus::WIFI_RADIO, body, headers).await {

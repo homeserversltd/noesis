@@ -237,6 +237,20 @@ impl Drop for Viewer {
 fn accept(seat: &Result<Seat, String>, value: &Value) -> Result<(), String> {
     seat.as_ref().map_err(Clone::clone)?.accepts(value)
 }
+pub async fn power_factor(client: &Client) -> Result<f64, String> {
+    match client.get(caduceus::POWER_CALIBRATION).await {
+        Ok(value) => Ok(value.get("value").and_then(Value::as_f64)
+            .filter(|f| f.is_finite() && (0.1..=10.0).contains(f)).unwrap_or(1.0)),
+        Err(signal) if signal == "caduceus-household-config-key-missing" => Ok(1.0),
+        Err(signal) => Err(signal),
+    }
+}
+pub fn calibrated_watts(watts: Option<f64>, factor: f64) -> Option<f64> {
+    watts.map(|raw| raw * factor)
+}
+pub fn power_suffix(factor: f64) -> String {
+    if factor == 1.0 { String::new() } else { format!(" ×{factor:.2}") }
+}
 async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     let result = async {
         let value = client.get(caduceus::ALIVE).await?;
@@ -266,6 +280,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
         if !present { return Ok::<_, String>((Vec::new(), System::unavailable())); }
         let value = client.get(caduceus::STATS).await?;
         accept(stats_seat, &value)?;
+        let factor = power_factor(client).await.unwrap_or(1.0);
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
@@ -304,7 +319,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
             }
             let is_power = key == "power";
             let watts = block.get("watts").and_then(Value::as_f64).filter(|w| w.is_finite());
-            let reading = watts.map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
+            let reading = calibrated_watts(watts, factor).map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
             // The crown CSS colours only ok | warn | error; a chip with no reading stays quiet.
             let (class, word) = if is_power {
                 if watts.is_some() { ("ok ", "measured") } else { ("", "no reading") }
@@ -318,7 +333,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
             };
             let suffix = if is_power { "power" } else { id };
             rows.push(Indicator { id: id.into(), class_name: format!("indicator {class}{suffix}-indicator"),
-                label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {word}") },
+                label: if is_power { format!("{title}: {reading} W{}", power_suffix(factor)) } else { format!("{title}: {word}") },
                 icon_path: icon.into(), is_power, reading });
         }
         Ok((rows, System::from_sample(&value)))

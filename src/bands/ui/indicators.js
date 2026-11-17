@@ -68,20 +68,62 @@
         body.append(list);
       }
     } else if (selected === 'power-meter') {
+      const existing = content.querySelector('.power-meter-modal');
+      const reading = number => typeof number === 'number' && Number.isFinite(number) ? number.toFixed(1) : '—';
+      const suffix = data.power.factor === 1 ? '' : ` ×${data.power.factor.toFixed(2)}`;
+      if (existing) {
+        existing.querySelector('.power-value-number').textContent = reading(data.power.watts);
+        existing.querySelector('.power-value-unit').textContent = ` W${suffix}`;
+        existing.querySelectorAll('[data-power-average]').forEach(node => { node.textContent = `${reading(data.power[node.dataset.powerAverage])} W`; });
+        const input = existing.querySelector('[data-power-factor]');
+        if (input.dataset.dirty !== 'true' && document.activeElement !== input) input.value = data.power.factor;
+        return;
+      }
       body = element('div', 'power-meter-modal');
       const display = element('div', 'power-usage-display');
       const value = element('div', 'power-value');
-      const reading = number => typeof number === 'number' && Number.isFinite(number) ? number.toFixed(1) : '—';
-      value.append(element('span', 'power-value-number', reading(data.power.watts)), element('span', 'power-value-unit', ' W'));
+      value.append(element('span', 'power-value-number', reading(data.power.watts)), element('span', 'power-value-unit', ` W${suffix}`));
       display.append(value); body.append(display);
       const history = element('div', 'power-history-section');
       const averages = element('div', 'power-averages');
       [[5, 'average5'], [30, 'average30'], [60, 'average60']].forEach(([seconds, key]) => {
         const row = element('div', 'power-average-row');
-        row.append(element('div', 'power-average-label', `${seconds} second average`), element('div', 'power-average-value', `${reading(data.power[key])} W`));
+        const average = element('div', 'power-average-value', `${reading(data.power[key])} W`);
+        average.dataset.powerAverage = key;
+        row.append(element('div', 'power-average-label', `${seconds} second average`), average);
         averages.append(row);
       });
       history.append(averages); body.append(history);
+      const controls = element('div', 'power-calibration');
+      controls.dataset.adminOnly = '';
+      const label = element('label', '', 'Calibration factor ');
+      const input = element('input');
+      input.type = 'number'; input.min = '0.1'; input.max = '10'; input.step = '0.01';
+      input.value = data.power.factor; input.dataset.powerFactor = '';
+      input.addEventListener('input', () => { input.dataset.dirty = 'true'; });
+      label.append(input);
+      const save = element('button', 'button', 'Save'); save.type = 'button';
+      const status = element('p', '', ''); status.setAttribute('role', 'status');
+      save.addEventListener('click', async () => {
+        const attendance = window.noesisAttendanceHeaders();
+        if (attendance === null || save.disabled) return;
+        const factor = input.valueAsNumber;
+        if (!Number.isFinite(factor) || factor < 0.1 || factor > 10 || !input.validity.valid) {
+          status.textContent = 'Enter a factor from 0.1 to 10.'; return;
+        }
+        save.disabled = true; input.disabled = true; status.textContent = 'Saving…';
+        try {
+          const response = await fetch('/power/calibration', {method:'POST', cache:'no-store',
+            headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify({factor})});
+          const result = await response.json();
+          if (!response.ok || typeof result.factor !== 'number') throw new Error('unavailable');
+          input.value = result.factor; input.dataset.dirty = 'false';
+          status.textContent = `Saved: ${result.factor.toFixed(2)}`;
+          refresh();
+        } catch (_) { status.textContent = 'Calibration could not be saved. Please try again.'; }
+        finally { save.disabled = false; input.disabled = false; }
+      });
+      controls.append(label, save, status); body.append(controls);
     } else {
       body = element('div', 'status-section');
       body.append(element('p', 'status-text', data[selected]?.status || 'Unavailable'));
@@ -100,7 +142,9 @@
       const data = await response.json();
       if (selected && requestGeneration === generation) render(data);
     } catch (_) {
-      if (selected && requestGeneration === generation && !(selected === 'internet' && content.querySelector('.speed-test-section'))) content.textContent = 'Unavailable. Please try again.';
+      if (selected && requestGeneration === generation &&
+          !(selected === 'internet' && content.querySelector('.speed-test-section')) &&
+          !(selected === 'power-meter' && content.querySelector('.power-meter-modal'))) content.textContent = 'Unavailable. Please try again.';
     } finally {
       busy = false;
       if (again) { again = false; if (selected) refresh(); }

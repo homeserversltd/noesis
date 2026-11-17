@@ -32,6 +32,8 @@ pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
 pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
 pub const LOCAL_AI_CONFIG: &str = "/api/v1/config/get?path=local_ai";
+pub const POWER_CALIBRATION: &str = "/api/v1/config/get?path=global.power.calibration";
+pub const CONFIG_SET: &str = "/api/v1/config/set";
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const WIFI_RADIO: &str = "/api/v1/network/device/wifi/radio";
