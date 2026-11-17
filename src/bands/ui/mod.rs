@@ -198,7 +198,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
     let mut updates = tab("updates", "Updates", html! { template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) } });
     updates.count = Some("—".into());
-    let mut wifi = tab("wifi", "Wi-Fi", html! { (switch) p data-wifi-feedback role="status" aria-live="polite" {} });
+    let mut wifi = tab("wifi", "Wi-Fi", html! { template data-wifi-row { (switch) } div data-wifi-rows {} p data-wifi-feedback role="status" aria-live="polite" {} });
     wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! { (system) }), tab("secrets", "Secrets", html! { (secrets) }), updates,
