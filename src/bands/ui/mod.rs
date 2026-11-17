@@ -241,6 +241,7 @@ const LIBRARY: &[&str] = &[
     "_ip-calendar.css",
     "_loading-spinner.css",
     "_modal.css",
+    "_nested-button.css",
     "_plus-button.css",
     "_progress-bar.css",
     "_row-info-tile.css",
