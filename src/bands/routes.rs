@@ -137,9 +137,11 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
         let services = sample.get("services").filter(|v| v.is_object()).ok_or("services unavailable")?;
         let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
         let rows = services.get("rows").and_then(|v| v.as_array()).ok_or("services unavailable")?;
-        let rows: Vec<_> = rows.iter().filter_map(|row| Some(json!({
-            "name": row.get("name")?.as_str()?, "status": row.get("status")?.as_str()?
-        }))).collect();
+        let rows: Vec<_> = rows.iter().map(|row| {
+            let name = row.get("name").and_then(|v| v.as_str()).ok_or("services unavailable")?;
+            let status = row.get("status").and_then(|v| v.as_str()).ok_or("services unavailable")?;
+            Ok::<_, &str>(json!({"name": name, "status": status}))
+        }).collect::<Result<_, _>>()?;
         let samples = history.pointer("/tiers/raw").and_then(|v| v.as_array()).ok_or("history unavailable")?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock unavailable")?.as_secs();
         let average = |seconds: u64| -> Option<f64> {
@@ -152,7 +154,7 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
         };
         let word = |block: &serde_json::Value, key: &str| block.get(key).and_then(|v| v.as_str()).unwrap_or("Unavailable").to_owned();
         Ok::<_, String>(json!({
-            "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str())},
+            "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": {"watts": power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()),
                 "average5": average(5), "average30": average(30), "average60": average(60)},
