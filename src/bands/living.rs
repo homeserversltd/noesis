@@ -290,8 +290,14 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
                         _ => "",
                     }
                 };
-                let label = if class.is_empty() { "Services: none on this box".into() }
-                    else { format!("Services: {up} of {total} up") };
+                let label = if block.get("firstMissingSignal").is_some_and(|signal| !signal.is_null())
+                    || up.as_f64().is_none() || total.as_f64().is_none() {
+                    "Services: no reading".into()
+                } else if total.as_f64() == Some(0.0) {
+                    "Services: none on this box".into()
+                } else {
+                    format!("Services: {up} of {total} up")
+                };
                 rows.push(Indicator { id: id.into(), class_name: format!("indicator {class}services-indicator"),
                     label, icon_path: icon.into(), is_power: false, reading: String::new() });
                 continue;
