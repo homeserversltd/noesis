@@ -5,6 +5,7 @@
     "routes": [
       "access/gate",
       "appliance/stats",
+      "appliance/stats/history",
       "doors",
       "exousia/open",
       "hermes",
@@ -31,6 +32,7 @@
     "wire_paths": [
       "/api/v1/access/gate",
       "/api/v1/appliance/stats",
+      "/api/v1/appliance/stats/history?limit=60",
       "/api/v1/doors",
       "/api/v1/exousia/open",
       "/api/v1/hermes/alive",
@@ -60,6 +62,7 @@
     ],
     "schema_ids": [
       "caduceus.appliance.stats.sample.v1",
+      "caduceus.appliance.stats.history.v1",
       "caduceus.doors.readback.v1",
       "caduceus.hermes.alive.v1",
       "caduceus.hermes.dashboard-login.v1",

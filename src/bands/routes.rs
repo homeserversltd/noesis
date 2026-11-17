@@ -16,6 +16,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
+        .route("/indicator-panels", get(indicator_panels))
         .route("/admin/entry", get(admin_entry))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
@@ -32,7 +33,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -127,6 +128,44 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({"ok":true,"service":"noesis","version":env!("CARGO_PKG_VERSION"),
         "source_sha":option_env!("NOESIS_BUILD_SHA")}))
 }
+async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
+    let result = async {
+        let (sample, history) = tokio::join!(machine.client.get(caduceus::STATS), machine.client.get(caduceus::STATS_HISTORY));
+        let sample = sample?;
+        let history = history?;
+        let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
+        let services = sample.get("services").filter(|v| v.is_object()).ok_or("services unavailable")?;
+        let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
+        let rows = services.get("rows").and_then(|v| v.as_array()).ok_or("services unavailable")?;
+        let rows: Vec<_> = rows.iter().filter_map(|row| Some(json!({
+            "name": row.get("name")?.as_str()?, "status": row.get("status")?.as_str()?
+        }))).collect();
+        let samples = history.pointer("/tiers/raw").and_then(|v| v.as_array()).ok_or("history unavailable")?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock unavailable")?.as_secs();
+        let average = |seconds: u64| -> Option<f64> {
+            let values: Vec<f64> = samples.iter().filter_map(|row| {
+                let ts = row.get("ts")?.as_u64()?;
+                if ts > now || now - ts >= seconds { return None; }
+                row.pointer("/power/watts")?.as_f64().filter(|value| value.is_finite())
+            }).collect();
+            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
+        };
+        let word = |block: &serde_json::Value, key: &str| block.get(key).and_then(|v| v.as_str()).unwrap_or("Unavailable").to_owned();
+        Ok::<_, String>(json!({
+            "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str())},
+            "services": {"rows": rows},
+            "power": {"watts": power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()),
+                "average5": average(5), "average30": average(30), "average60": average(60)},
+            "tailscale": {"status": word(&sample["tailscale"], "status")},
+            "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
+        }))
+    }.await;
+    match result {
+        Ok(value) => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Unavailable. Please try again."}))).into_response(),
+    }
+}
+
 async fn state(State(machine): State<Arc<Machine>>) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(machine.snapshot().as_ref().clone())).into_response()
 }

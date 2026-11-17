@@ -112,6 +112,13 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 }
 
                 (crate::notifications::modal(&state.notifications))
+                div class="modal-backdrop" data-indicator-modal-backdrop aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="indicator-modal-title" {
+                        h2 id="indicator-modal-title" data-indicator-title {}
+                        div class="modal-body modal-content" data-indicator-content role="status" aria-live="polite" {}
+                        div class="modal-actions" { button type="button" class="secondary" data-indicator-close data-modal-close { "Close" } }
+                    }
+                }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {

@@ -11,6 +11,7 @@ pub const WOODPECKER_AGENT_SCHEMA: &str = "caduceus.woodpecker.agent.v1";
 pub const PORTALS: &str = "/api/v1/portals";
 pub const PORTAL_ITEM: &str = "/api/v1/portals/{slug}";
 pub const STATS: &str = "/api/v1/appliance/stats";
+pub const STATS_HISTORY: &str = "/api/v1/appliance/stats/history?limit=60";
 pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
 pub const DOORS: &str = "/api/v1/doors";
 pub const SCHEMA: &str = "/api/v1/schema/:id";
