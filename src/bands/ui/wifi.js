@@ -37,23 +37,24 @@
       if (!response.ok) throw new Error('unavailable');
       const value = await response.json();
       if (typeof value.present !== 'boolean' || typeof value.enabled !== 'boolean') throw new Error('invalid');
-      const radios = Array.isArray(value.radios) ? value.radios : [{device:null, product:null, enabled:value.enabled}];
+      const hasRadios = Array.isArray(value.radios);
+      const radios = hasRadios ? value.radios : [{device:null, product:null, enabled:value.enabled}];
       if (radios.some(radio => !radio || typeof radio.enabled !== 'boolean' ||
-          (radio.device !== null && (typeof radio.device !== 'string' || !radio.device)))) throw new Error('invalid');
-      if (turn !== epoch || !admin()) return false;
+          (hasRadios && (typeof radio.device !== 'string' || !radio.device)))) throw new Error('invalid');
+      if (turn !== epoch || !admin()) return 'stale';
       const present = value.present && radios.length > 0;
       button.hidden = !present;
       draw(present ? radios : []);
       disabled(busy);
       if (!present && active()) document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]').click();
-      return present;
+      return present ? 'present' : 'absent';
     } catch (_) {
-      if (turn !== epoch || !admin()) return false;
+      if (turn !== epoch || !admin()) return 'stale';
       button.hidden = true;
       disabled(true);
       feedback.textContent = 'Wi-Fi is unavailable. Please try again.';
       if (active()) document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]').click();
-      return false;
+      return 'failed';
     }
   }
   async function change(toggle, radio) {
@@ -74,10 +75,14 @@
     } catch (_) { message = 'Wi-Fi could not be changed. Please try again.'; }
     toggle.checked = radio.enabled;
     if (admin()) {
-      const present = await refresh();
+      const result = await refresh();
       busy = false;
-      if (admin() && present) disabled(false);
-      if (admin() && (message || present)) feedback.textContent = message;
+      if (admin() && result === 'present') disabled(false);
+      if (admin() && message) {
+        feedback.textContent = result === 'failed' ? `${message} ${feedback.textContent}` : message;
+      } else if (admin() && result === 'present') {
+        feedback.textContent = '';
+      }
     } else {
       busy = false;
     }
