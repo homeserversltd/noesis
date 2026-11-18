@@ -20,7 +20,7 @@ Configuration is supplied through the environment, not an appliance file:
 
 ## Page and Caduceus doors
 
-Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallowed for a guest and appears in Admin Mode. Shared library, portal and chrome sheets and the theme catalog and switcher come from xenia-kit `style/` at `a4de53e7a861f9b5e94736fdd4377ac7e068702c` (0.17.0); Noesis renders theme CSS from that catalog and defaults to dark. `static/app.css` is Noesis’s own composition sheet. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. The kit supplies the library cards, buttons and Admin composites on Axum 0.8/Maud 0.27. The Crown’s specialized PortalCard retains its own markup instead of substituting the kit’s generic Card.
+Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallowed for a guest and appears in Admin Mode. Shared library, portal and chrome sheets and the theme catalog and switcher come from xenia-kit `style/` at `ea443233f840b89cc3748604fcf6ec10ae371393` (0.17.1); Noesis renders theme CSS from that catalog and defaults to dark. `static/app.css` is Noesis’s own composition sheet. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. The kit supplies the library cards, buttons and Admin composites on Axum 0.8/Maud 0.27. The Crown’s specialized PortalCard retains its own markup instead of substituting the kit’s generic Card.
 
 | Surface | Caduceus HTTP door |
 | --- | --- |
