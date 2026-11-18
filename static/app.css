@@ -1,17 +1,8 @@
-/* Noesis composition only. Crown's library, portal and chrome CSS stay unedited. */
-html, body { width: 100%; height: 100%; }
+/* Noesis composition only: rules the kit does not style. */
 [data-initial-hidden] { display: none !important; }
-.app[data-product="HomeSI"] { height: 100dvh; }
-.noesis-content { min-height: 0; overflow: auto; display: flex; flex-direction: column; }
-.noesis-content > .pane { height: auto; flex: 1; overflow: visible; }
-.noesis-content form label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 [hidden] { display: none !important; }
-.app[data-admin-mode="false"] [data-admin-only] { display: none !important; }
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
-.portal-element { position: relative; }
-.modal-body form label, .noesis-authorization label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
-.noesis-feedback, .noesis-authorization { margin-top: var(--theme-spacing-md); }
+.modal-body form label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
+.noesis-feedback { margin-top: var(--theme-spacing-md); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
-.portal-empty { text-align: left; padding: var(--theme-card-padding); }
-.admin-subheader { display: flex; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 .memory-shelf-title { margin: var(--theme-spacing-md) 0 var(--theme-spacing-sm); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; }

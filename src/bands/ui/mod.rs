@@ -77,7 +77,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
                     div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
                 }
-                section class="content noesis-content" {
+                section class="content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
                         div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
                             (PortalGrid { seats: vec![marker("data-portals-grid"), data("data-bind-each", "portals.rows".into())], content: html! {
