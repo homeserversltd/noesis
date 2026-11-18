@@ -5,8 +5,8 @@
   const feedback = panel.querySelector('[data-memory-feedback]');
   const empty = panel.querySelector('[data-memory-empty]');
   const app = document.querySelector('.app');
-  const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear' };
-  const slots = ['brain', 'embed', 'ear'];
+  const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank' };
+  const slots = ['brain', 'embed', 'ear', 'rerank'];
   const gib = 1073741824;
 
   const name = file => String(file || '').replace(/\.gguf$/i, '');
@@ -40,7 +40,7 @@
     const maximum = Math.max(1, count);
     if (card) {
       const bars = clone('[data-memory-bars]');
-      slots.forEach(slot => {
+      slots.filter(slot => Object.hasOwn(card.slots || {}, slot)).forEach(slot => {
         const record = card?.slots?.[slot];
         const model = slotModel(card, conf.value, slot);
         const blockReading = record?.blocks;
@@ -89,7 +89,7 @@
     else library.forEach((save, index) => {
       const slot = roles[save.role], old = card?.slots?.[slot];
       const free = Number(card?.free_blocks), needed = Number(save.blocks), reclaim = Number(old?.blocks || 0);
-      const fits = card && slot && Number.isFinite(free) && Number.isFinite(needed) && needed <= free + reclaim;
+      const fits = card && slot && Object.hasOwn(card.slots || {}, slot) && Number.isFinite(free) && Number.isFinite(needed) && needed <= free + reclaim;
       const allowed = fits && save.selectable !== false && old?.model !== save.file;
       const row = clone('[data-memory-shelf-row]');
       row.querySelector('.ui-setting-row__label').textContent = save.file;
