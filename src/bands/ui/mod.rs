@@ -215,7 +215,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
 fn portal(value: Option<&Portal>) -> Markup {
     let name = value.map(|p| p.entry.name.as_str()).unwrap_or("");
     html! { div class="portal-element" data-portal-element data-visible="true" {
-        button type="button" class="delete-portal-button" data-admin-only data-admin-viewport="portals" data-portal-remove data-portal-delete data-bind-attr="data-slug:slug,data-portal-name:name" data-slug=(value.map(|p| p.slug.as_str()).unwrap_or("")) data-portal-name=(name) aria-label="Delete portal" title="Delete portal" { i class="fas fa-trash" aria-hidden="true" {} }
+        button type="button" class="delete-portal-button" data-admin-only data-admin-viewport="portals" data-portal-remove data-portal-delete data-bind-hide="native" hidden[value.is_some_and(|p| p.entry.native)] data-bind-attr="data-slug:slug,data-portal-name:name" data-slug=(value.map(|p| p.slug.as_str()).unwrap_or("")) data-portal-name=(name) aria-label="Delete portal" title="Delete portal" { i class="fas fa-trash" aria-hidden="true" {} }
         article class="portal-card unknown" data-portal-card data-portal-name=(name) data-portal-url=(safe_url(value.map(|p| p.destination.as_str()).unwrap_or("#"))) data-portal-services=(value.map(|p| p.services_json.as_str()).unwrap_or("[]")) data-bind-attr="data-portal-name:name,data-portal-url:destination,data-portal-services:services_json" role="link" tabindex="0" {
             div class="portal-card-face" { div class="portal-card-header" {
                 img src=(value.map(|p| p.icon.as_str()).unwrap_or("/api/portals/images/default.png")) data-bind-src="icon" alt=(format!("{name} icon")) data-bind-attr="alt:name" class="portal-icon";

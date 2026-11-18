@@ -22,6 +22,7 @@ impl<T> Section<T> {
 pub struct PortalEntry {
     pub name: String,
     #[serde(default)] pub description: String,
+    #[serde(default)] pub native: bool,
     #[serde(default)] pub services: Vec<String>,
     #[serde(default = "default_portal_type", rename = "type")] pub portal_type: String,
     #[serde(default)] pub port: Option<u16>,
