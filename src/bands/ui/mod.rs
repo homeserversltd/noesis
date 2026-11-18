@@ -4,6 +4,8 @@ use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::Button;
 use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
+use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
+use xenia_kit::Render;
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
@@ -78,18 +80,17 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 section class="content noesis-content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
                         div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
-                            div class="portals-grid" data-portals-grid data-bind-each="portals.rows" {
+                            (PortalGrid { seats: vec![marker("data-portals-grid"), data("data-bind-each", "portals.rows".into())], content: html! {
                                 template { (portal(None)) }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-show="portals.empty" hidden[!state.portals.empty] { h2 { "Your portals belong here" } p { "Add a portal in Admin Mode to get started." } }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-hide="portals.available" hidden[state.portals.available] { p { "Your portals are not available yet." } }
                                 @for row in &state.portals.rows { (portal(Some(row))) }
-                                div class="portal-card add-portal-card" data-bind-keep data-bind-tail data-admin-only data-admin-viewport="portals" data-add-portal-open role="button" tabindex="0" aria-label="Add new portal" {
-                                    div class="portal-card-face" { div class="add-portal-content" {
-                                        div class="add-portal-icon" { i class="fas fa-plus" {} }
-                                        h3 class="add-portal-title" { "Add Portal" } p class="add-portal-description" { "Create a new portal for your services" }
-                                    } }
-                                }
-                            }
+                                (AddPortalCard {
+                                    accessible_label: "Add new portal".into(), title: "Add Portal".into(),
+                                    description: "Create a new portal for your services".into(), gate: Some(portals_gate()),
+                                    opener: Some(AddPortalOpener::Page), seats: vec![marker("data-bind-keep"), marker("data-bind-tail")],
+                                })
+                            } })
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
                     }
@@ -212,18 +213,33 @@ fn admin_tabs(state: &Document) -> SubTabs {
         tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }
+fn marker(name: &str) -> DataSeat { DataSeat::new(name, None).expect("static data seat") }
+fn portals_gate() -> AdminGate { AdminGate { viewport: "portals".into() } }
 fn portal(value: Option<&Portal>) -> Markup {
     let name = value.map(|p| p.entry.name.as_str()).unwrap_or("");
-    html! { div class="portal-element" data-portal-element data-visible="true" {
-        button type="button" class="delete-portal-button" data-admin-only data-admin-viewport="portals" data-portal-remove data-portal-delete data-bind-hide="native" hidden[value.is_some_and(|p| p.entry.native)] data-bind-attr="data-slug:slug,data-portal-name:name" data-slug=(value.map(|p| p.slug.as_str()).unwrap_or("")) data-portal-name=(name) aria-label="Delete portal" title="Delete portal" { i class="fas fa-trash" aria-hidden="true" {} }
-        article class="portal-card unknown" data-portal-card data-portal-name=(name) data-portal-url=(safe_url(value.map(|p| p.destination.as_str()).unwrap_or("#"))) data-portal-services=(value.map(|p| p.services_json.as_str()).unwrap_or("[]")) data-bind-attr="data-portal-name:name,data-portal-url:destination,data-portal-services:services_json" role="link" tabindex="0" {
-            div class="portal-card-face" { div class="portal-card-header" {
-                img src=(value.map(|p| p.icon.as_str()).unwrap_or("/api/portals/images/default.png")) data-bind-src="icon" alt=(format!("{name} icon")) data-bind-attr="alt:name" class="portal-icon";
-                h2 class="portal-name" data-bind="name" { (name) }
-                p class="portal-description" data-bind="description" { (value.map(|p| p.entry.description.as_str()).unwrap_or("")) }
-            } div class="portal-meta" {} }
-        }
-    } }
+    let delete = PortalDelete {
+        gate: Some(portals_gate()), hidden: value.is_some_and(|p| p.entry.native), name: Some(name.into()),
+        title: "Delete portal".into(), label: "Delete portal".into(),
+        seats: vec![marker("data-portal-remove"), marker("data-portal-delete"),
+            data("data-bind-hide", "native".into()), data("data-bind-attr", "data-slug:slug,data-portal-name:name".into()),
+            data("data-slug", value.map(|p| p.slug.as_str()).unwrap_or("").into())],
+    };
+    PortalCard {
+        name: name.into(), description: value.map(|p| p.entry.description.as_str()).unwrap_or("").into(),
+        image: value.map(|p| p.icon.as_str()).unwrap_or("/api/portals/images/default.png").into(),
+        state: PortalState::Unknown, visible: true, show_name: true,
+        link: Some(PortalLink {
+            url: safe_url(value.map(|p| p.destination.as_str()).unwrap_or("#")).into(),
+            services_json: Some(value.map(|p| p.services_json.as_str()).unwrap_or("[]").into()),
+        }),
+        chrome: delete.render(), controls: html! {},
+        seats: PortalSeats {
+            article: vec![data("data-bind-attr", "data-portal-name:name,data-portal-url:destination,data-portal-services:services_json".into())],
+            icon: vec![data("data-bind-src", "icon".into()), data("data-bind-attr", "alt:name".into())],
+            name: vec![data("data-bind", "name".into())],
+            description: vec![data("data-bind", "description".into())],
+        },
+    }.render()
 }
 fn indicator(value: Option<&Indicator>) -> Markup {
     html! { button type="button" class=(value.map(|v| v.class_name.as_str()).unwrap_or("indicator")) data-indicator=(value.map(|v| v.id.as_str()).unwrap_or("")) data-bind-attr="class:class_name,title:label,aria-label:label,data-indicator:id" title=(value.map(|v| v.label.as_str()).unwrap_or("")) aria-label=(value.map(|v| v.label.as_str()).unwrap_or("")) {
