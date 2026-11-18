@@ -1509,8 +1509,8 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xenia-kit"
-version = "0.16.1"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=3a1a8e5e5dada80566d9f212c6d45cc41cea9c1c#3a1a8e5e5dada80566d9f212c6d45cc41cea9c1c"
+version = "0.17.0"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=a4de53e7a861f9b5e94736fdd4377ac7e068702c#a4de53e7a861f9b5e94736fdd4377ac7e068702c"
 dependencies = [
  "async-stream",
  "axum",
