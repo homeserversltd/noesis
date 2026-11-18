@@ -58,15 +58,11 @@ impl Portal {
                 let _ = url.set_port(Some(port)); destination = url.to_string();
             }
         }
-        let icon = if entry.name == "Hermes Dashboard" {
-            "/static/portals/hermes-forge-tile.svg".into()
-        } else {
-            let mut url = reqwest::Url::parse("http://noesis.invalid/api/portals/images/")
-                .expect("static portal image URL");
-            url.path_segments_mut().expect("hierarchical portal image URL")
-                .pop_if_empty().push(&format!("{}.png", entry.name));
-            url.path().to_owned()
-        };
+        let mut url = reqwest::Url::parse("http://noesis.invalid/api/portals/images/")
+            .expect("static portal image URL");
+        url.path_segments_mut().expect("hierarchical portal image URL")
+            .pop_if_empty().push(&format!("{}.png", entry.name));
+        let icon = url.path().to_owned();
         Self { slug: portal_slug(&entry.name), icon,
             services_json: serde_json::to_string(&entry.services).unwrap_or_else(|_| "[]".into()), entry, destination }
     }
