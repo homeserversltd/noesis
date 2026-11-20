@@ -121,8 +121,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-indicator-close data-modal-close { "Close" } }
                     }
                 }
-                div class="modal-backdrop" data-restart-modal-backdrop data-admin-only aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title" {
+                div class="modal-backdrop" data-restart-modal-backdrop aria-hidden="true" {
+                    section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="restart-modal-title" {
                         h2 id="restart-modal-title" { "Restart" }
                         div class="modal-body modal-content" {
                             template data-restart-row {
