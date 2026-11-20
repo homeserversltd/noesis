@@ -6,3 +6,7 @@
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
 .memory-shelf-title { margin: var(--theme-spacing-md) 0 var(--theme-spacing-sm); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; }
+.noesis-restart-action { margin-top: var(--theme-spacing-md); }
+.noesis-restart-rows { padding: 0; list-style: none; }
+.noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
+.noesis-restart-row small { margin-inline-start: var(--theme-spacing-sm); color: var(--text-muted); }

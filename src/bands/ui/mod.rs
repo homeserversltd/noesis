@@ -46,6 +46,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/app.css";
             script src="/static/crown/theme.js" defer {}
             script src="/static/app.js" defer {}
+            script src="/static/restart.js" defer {}
         }
         body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
@@ -118,6 +119,22 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         h2 id="indicator-modal-title" data-indicator-title {}
                         div class="modal-body modal-content" data-indicator-content role="status" aria-live="polite" {}
                         div class="modal-actions" { button type="button" class="secondary" data-indicator-close data-modal-close { "Close" } }
+                    }
+                }
+                div class="modal-backdrop" data-restart-modal-backdrop data-admin-only aria-hidden="true" {
+                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="restart-modal-title" {
+                        h2 id="restart-modal-title" { "Restart" }
+                        div class="modal-body modal-content" {
+                            template data-restart-row {
+                                li class="noesis-restart-row" {
+                                    span { span data-restart-label {} small data-restart-here hidden { "this page" } }
+                                    (Button { button_type: true, ..Button::new("Restart") })
+                                }
+                            }
+                            ul class="noesis-restart-rows" data-restart-rows aria-label="Restartable services" hidden {}
+                            p data-restart-feedback role="status" aria-live="polite" {}
+                        }
+                        div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
@@ -209,7 +226,12 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let mut wifi = tab("wifi", "Wi-Fi", html! { template data-wifi-row { (switch) } div data-wifi-rows {} p data-wifi-feedback role="status" aria-live="polite" {} });
     wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
-        tab("system", "System", html! { (system) }), tab("secrets", "Secrets", html! { (secrets) }), updates,
+        tab("system", "System", html! {
+            (system)
+            div class="noesis-restart-action" data-restart-open data-admin-only {
+                (Button { button_type: true, ..Button::new("Restart") })
+            }
+        }), tab("secrets", "Secrets", html! { (secrets) }), updates,
         tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }

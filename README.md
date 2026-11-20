@@ -1,6 +1,6 @@
 # noesis
 
-The HomeSI face: one Rust website over Caduceus. Noesis has no host-management hand. It neither reads appliance files nor starts processes nor writes configuration. Caduceus owns every appliance observation and change.
+The HomeSI face: one Rust website over Caduceus. Noesis neither reads appliance files, starts processes, operates services itself, nor writes configuration. Caduceus owns every appliance observation and change, including restarting a service it lists.
 
 One collector replaces one typed current document. Maud renders the opening frame from that document, including explicit unavailable values rather than invented zeroes. A bounded SSE lease sends short state-change pokes; the browser pulls the current document and one pane-blind projector fills Maud's molds. No browser pane has its own poller or renderer.
 
@@ -26,6 +26,7 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 | --- | --- |
 | Hermes alive | `GET /api/v1/hermes/alive` |
 | Available indicator chips | `GET /api/v1/appliance/stats` |
+| Admin restart | `GET /api/v1/appliance/restartable`, `POST /api/v1/appliance/restart-listed` |
 | Portal registry | `GET /api/v1/portals`, `caduceus.portals.v2` |
 | Add / remove | `PUT|DELETE /api/v1/portals/{slug}` |
 | Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
@@ -37,7 +38,7 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 
 Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Crown's host-local uptime has no matching Caduceus door, so it is omitted, not replaced by process age. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
 
-Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and opens an attendance. Admin Mode exposes Add Portal and Remove, and the Admin tab. This is page-local presentation, not an authority grant. Exit, inactivity or refresh returns to regular mode; Caduceus alone authorizes changes. Raw mutation bytes and additive fields pass through unchanged. Receipts are not retained in the living document. Noesis never installs or operates a service.
+Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and opens an attendance. Admin Mode exposes Add Portal and Remove, and the Admin tab. This is page-local presentation, not an authority grant. Exit, inactivity or refresh returns to regular mode; Caduceus alone authorizes changes. Pass-through routes preserve raw mutation bytes and additive fields. Receipts are not retained in the living document. Admin → System → Restart asks Caduceus to restart a listed service; Noesis starts nothing itself. After scheduling its own restart, the page waits for Noesis and reloads.
 
 The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
 

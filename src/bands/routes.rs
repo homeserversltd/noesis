@@ -1,12 +1,12 @@
 use crate::{caduceus, living::Machine, ui};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State, Request},
+    extract::{DefaultBodyLimit, MatchedPath, Path, State, Request},
     http::{header, HeaderMap, Method, StatusCode},
     response::{sse::Event, IntoResponse, Response, Sse},
     routing::{get, post, put}, middleware::{self, Next}, Json, Router,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
 pub fn router(machine: Arc<Machine>) -> Router {
@@ -20,6 +20,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/indicator-panels/speed-test", post(speed_test))
         .route("/power/calibration", post(power_calibration))
         .route("/admin/entry", get(admin_entry))
+        .route("/restart", get(restartable))
+        .route("/restart/{name}", post(restart_listed))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/memory/{kind}", get(memory_read))
@@ -37,6 +39,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/static/{*asset}", get(asset))
         .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
+        .route("/static/restart.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/restart.js"))
+        }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
 }
@@ -62,7 +67,14 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
+    let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    // Refuse an unmarked restart before even reading the vault gate upstream.
+    if route == Some("/restart/{name}") && request.method() == Method::POST && !mutation_allowed(request.headers()) {
+        return restart_receipt(StatusCode::FORBIDDEN, Some("noesis-same-origin-action-required"));
+    }
+    let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
+        Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
         Ok(true) => (StatusCode::LOCKED, Json(json!({"code":"face-stage-vault"}))).into_response(),
         Ok(false) | Err(_) => next.run(request).await,
     }
@@ -130,6 +142,53 @@ async fn health() -> Json<serde_json::Value> {
     Json(json!({"ok":true,"service":"noesis","version":env!("CARGO_PKG_VERSION"),
         "source_sha":option_env!("NOESIS_BUILD_SHA")}))
 }
+
+fn restart_result(reply: Result<caduceus::Reply, String>) -> Result<Value, (StatusCode, String)> {
+    let reply = reply.map_err(|signal| (StatusCode::SERVICE_UNAVAILABLE, signal))?;
+    let refusal_status = if reply.status.is_client_error() || reply.status.is_server_error() {
+        reply.status
+    } else {
+        StatusCode::BAD_GATEWAY
+    };
+    let value = reply.json().map_err(|signal| (refusal_status, signal))?;
+    if value.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err((refusal_status, caduceus::signal(&value, "caduceus-restart-reply-invalid")));
+    }
+    Ok(value)
+}
+
+fn restart_receipt(status: StatusCode, signal: Option<&str>) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "ok": signal.is_none(), "firstMissingSignal": signal,
+    }))).into_response()
+}
+
+async fn restartable(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    let reply = machine.client.request(Method::GET, caduceus::RESTARTABLE, None, &headers).await;
+    match restart_result(reply) {
+        Ok(mut value) if value["restartable"].is_array() => (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"ok": true, "restartable": value["restartable"].take()})),
+        ).into_response(),
+        Ok(_) => restart_receipt(StatusCode::BAD_GATEWAY, Some("caduceus-restartable-reply-invalid")),
+        Err((status, signal)) => restart_receipt(status, Some(&signal)),
+    }
+}
+
+async fn restart_listed(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap) -> Response {
+    let started = std::time::Instant::now();
+    // The name travels as JSON to the fixed door, never as a unit or command.
+    let payload = json!({"name": name}).to_string().into_bytes();
+    let reply = machine.client.request(Method::POST, caduceus::RESTART_LISTED, Some(payload), &headers).await;
+    let (status, signal) = match restart_result(reply) {
+        Ok(_) => (StatusCode::OK, None),
+        Err((status, signal)) => (status, Some(signal)),
+    };
+    eprintln!("noesis who=owner verb=POST target=appliance/restart-listed outcome={} duration_ms={}",
+        status.as_u16(), started.elapsed().as_millis());
+    restart_receipt(status, signal.as_deref())
+}
+
 async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let result = async {

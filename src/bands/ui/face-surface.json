@@ -4,6 +4,8 @@
   "caduceus": {
     "routes": [
       "access/gate",
+      "appliance/restartable",
+      "appliance/restart-listed",
       "appliance/stats",
       "appliance/stats/history",
       "doors",
@@ -33,6 +35,8 @@
     ],
     "wire_paths": [
       "/api/v1/access/gate",
+      "/api/v1/appliance/restartable",
+      "/api/v1/appliance/restart-listed",
       "/api/v1/appliance/stats",
       "/api/v1/appliance/stats/history?limit=60",
       "/api/v1/doors",
