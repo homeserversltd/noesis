@@ -78,7 +78,7 @@
 
   async function reconnect() {
     const deadline = performance.now() + 90000;
-    await sleep(2000);
+    await sleep(5000);
     while (true) {
       const started = performance.now();
       const interval = Math.min(1000, deadline - started);
