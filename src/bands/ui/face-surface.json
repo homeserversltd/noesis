@@ -30,6 +30,11 @@
       "storage/vault/unlock",
       "thyrsus/forge",
       "thyrsus/forge-token",
+      "update/history",
+      "update/now",
+      "update/service/status",
+      "update/service/toggle",
+      "update/status",
       "woodpecker/agent",
       "woodpecker/agent-token"
     ],
@@ -66,6 +71,11 @@
       "/api/v1/storage/vault/unlock",
       "/api/v1/thyrsus/forge",
       "/api/v1/thyrsus/forge-token",
+      "/api/v1/update/history",
+      "/api/v1/update/now",
+      "/api/v1/update/service/status",
+      "/api/v1/update/service/toggle",
+      "/api/v1/update/status",
       "/api/v1/woodpecker/agent",
       "/api/v1/woodpecker/agent-token"
     ],
@@ -80,6 +90,8 @@
       "caduceus.portals.v2",
       "caduceus.thyrsus.forge-token.v1",
       "caduceus.thyrsus.forge.v1",
+      "caduceus.update.history.v1",
+      "caduceus.update.status.v1",
       "caduceus.woodpecker.agent-token.v1",
       "caduceus.woodpecker.agent.v1"
     ]

@@ -221,8 +221,10 @@
     const latest = runs[0];
     const outcome = runs.every(run => run.time !== null) ? latest?.outcome : null;
     const localTime = time => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
-    updateCard.querySelector('[data-update-headline]').textContent = !statusReady || waiting === null || !outcome
-      ? 'Update status unavailable' : outcome === 'failed' ? 'Last update failed' : waiting ? `${waiting} updates waiting` : 'Up to date';
+    updateCard.querySelector('[data-update-headline]').textContent = historyReady && runs.length === 0
+      ? 'No update runs recorded yet'
+      : !statusReady || waiting === null || !outcome
+        ? 'Update status unavailable' : outcome === 'failed' ? 'Last update failed' : waiting ? `${waiting} updates waiting` : 'Up to date';
     updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
       ? `Last update: ${localTime(latest.time)}` : 'Last update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
