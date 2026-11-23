@@ -1,0 +1,127 @@
+(() => {
+  'use strict';
+  const selector = '[data-secret-form]';
+  const pending = new WeakSet();
+  const words = { ok: 'OK', saved: 'Saved', unset: 'Not set', saving: 'Saving', error: 'Error' };
+  let adminGeneration = 0;
+
+  const feedback = form => form.querySelector('[data-secret-feedback]');
+  const clear = form => form.querySelectorAll('input').forEach(input => { input.value = ''; });
+  const disable = (form, disabled) => form.querySelectorAll('input, button').forEach(control => { control.disabled = disabled; });
+  const posture = form => form.dataset.secretForm === 'named' ? 'saved'
+    : form.dataset.secretPresent === 'true' && form.dataset.secretReady === 'true' ? 'ok' : 'unset';
+  function state(form, value) {
+    form.dataset.state = value;
+    form.querySelector('[data-secret-word]').textContent = words[value];
+  }
+  function error(form, message) {
+    state(form, 'error');
+    feedback(form).textContent = message;
+  }
+
+  // The kit input defaults to required; the register and door allow null about.
+  const aboutInput = document.querySelector('[data-secret-form="any"] input[name="about"]');
+  if (aboutInput) aboutInput.required = false;
+  document.querySelectorAll('[data-secret-disabled]').forEach(form => disable(form, true));
+  document.addEventListener('noesis:projected', () => {
+    document.querySelectorAll(selector).forEach(form => {
+      if (form.dataset.secretForm === 'named') {
+        form.querySelector('.ui-secret-tile__label').textContent = form.dataset.secretLabel || form.dataset.secretName;
+        const about = form.querySelector('.ui-secret-tile__about');
+        about.textContent = form.dataset.secretAbout ?? '';
+        about.hidden = !form.dataset.secretAbout;
+      }
+      if (!pending.has(form) && form.dataset.state !== 'error') state(form, posture(form));
+    });
+  });
+  document.addEventListener('noesis:admin-exit', () => {
+    adminGeneration++;
+    document.querySelectorAll(selector).forEach(form => {
+      feedback(form).textContent = '';
+      if (!pending.has(form)) state(form, posture(form));
+    });
+  });
+
+  function refusal(signal, status, maybeSaved = false) {
+    if (maybeSaved || signal === 'keyman-secret-reply-invalid') return 'The box may have saved it; put it again to be sure.';
+    if (signal === 'noesis-secret-door-undeclared') return 'This box has no door for it';
+    if (status === 401 || status === 403) return 'Enter Admin Mode and try again.';
+    if (status === 423) return 'Unlock the vault and try again.';
+    switch (signal) {
+      case 'keyman-secret-name-builtin': return 'That name belongs to a built-in secret.';
+      case 'keyman-secret-name-held': return 'That name is held by the box.';
+      case 'keyman-secret-name-invalid': return 'Use letters, digits and underscores, up to 64.';
+      case 'keyman-secret-about-invalid': return 'Use up to 200 characters without control characters for what it’s for.';
+      case 'keyman-secret-value-invalid': return "The value can't contain quotes or line breaks, and is at most 511 bytes.";
+      case 'keyman-secret-request-invalid': return 'Check the name, description and value, then try again.';
+      case 'noesis-secret-register-unavailable':
+      case 'caduceus-unreachable': return 'The box’s settings are unavailable. Please try again.';
+      default: return 'This secret could not be confirmed. Please try again.';
+    }
+  }
+  function validate(body) {
+    if (!body.name || body.name.length > 64 || /[^A-Za-z0-9_]/.test(body.name)) return 'keyman-secret-name-invalid';
+    if (body.about != null && ([...body.about].length > 200 || /\p{Cc}/u.test(body.about))) return 'keyman-secret-about-invalid';
+    const bytes = new TextEncoder().encode(body.value);
+    const length = bytes.length;
+    bytes.fill(0);
+    if (length < 1 || length > 511 || /[\x00\r\n"]/.test(body.value)) return 'keyman-secret-value-invalid';
+    return null;
+  }
+  function erase(body) {
+    // JS strings are immutable; discard each reference, including before await.
+    for (const key of Object.keys(body)) body[key] = '';
+  }
+
+  document.addEventListener('submit', async event => {
+    const form = event.target.closest(selector);
+    if (!form) return;
+    event.preventDefault();
+    if (pending.has(form) || form.hasAttribute('data-secret-disabled')) { clear(form); return; }
+    const headers = window.noesisAttendanceHeaders();
+    if (!headers) { clear(form); error(form, refusal(null, 401)); return; }
+    const generation = adminGeneration;
+    const builtin = form.dataset.secretForm === 'builtin';
+    const body = {};
+    try {
+      body.value = form.querySelector('input[type="password"]').value;
+      if (!builtin) {
+        const any = form.dataset.secretForm === 'any';
+        body.name = any ? form.querySelector('input[name="name"]').value : form.dataset.secretName;
+        body.about = any ? (form.querySelector('input[name="about"]').value || null) : (form.dataset.secretAbout ?? null);
+      }
+      clear(form);
+      const invalid = builtin ? null : validate(body);
+      if (invalid) { error(form, refusal(invalid, 400)); return; }
+      pending.add(form);
+      disable(form, true);
+      state(form, 'saving');
+      feedback(form).textContent = '';
+      const sending = fetch(builtin ? `/secret/${encodeURIComponent(form.dataset.secretName)}` : '/keyman/secret', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
+        body: JSON.stringify(body),
+      });
+      erase(body);
+      const response = await sending;
+      const receipt = await response.json().catch(() => null);
+      if (generation !== adminGeneration || !form.isConnected) return;
+      if (response.ok && receipt?.ok === true) {
+        state(form, posture(form));
+        feedback(form).textContent = receipt.restarted === true ? 'Saved; restarted' : 'Saved';
+      } else {
+        error(form, refusal(receipt?.firstMissingSignal, response.status, receipt?.maybeSaved === true));
+      }
+    } catch (_) {
+      if (generation === adminGeneration && form.isConnected) error(form, refusal('caduceus-unreachable'));
+    } finally {
+      erase(body);
+      clear(form);
+      if (pending.delete(form)) {
+        disable(form, false);
+        if (generation !== adminGeneration) state(form, posture(form));
+        document.dispatchEvent(new Event('noesis:refresh'));
+      }
+    }
+  });
+})();

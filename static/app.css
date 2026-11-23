@@ -10,3 +10,6 @@
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
 .noesis-restart-row small { margin-inline-start: var(--theme-spacing-sm); color: var(--text-muted); }
+/* Give the three built-ins a full desktop row; don't reserve empty columns. */
+[data-tab-panel="secrets"] .ui-secret-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+[data-secret-named] { display: contents; }

@@ -1,6 +1,6 @@
 use reqwest::{header::HeaderMap, Method, StatusCode, Url};
 use serde_json::Value;
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, OnceLock}, time::Duration};
 use tokio::sync::Semaphore;
 
 pub const ALIVE: &str = "/api/v1/hermes/alive";
@@ -24,6 +24,7 @@ pub const FORGE: &str = "/api/v1/thyrsus/forge";
 pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
 pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
+pub const KEYMAN_SECRET: &str = "/api/v1/keyman/secret";
 pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
@@ -43,6 +44,7 @@ pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
 pub const LOCAL_AI_CONFIG: &str = "/api/v1/config/get?path=local_ai";
 pub const POWER_CALIBRATION: &str = "/api/v1/config/get?path=global.power.calibration";
+pub const SECRETS_REGISTER: &str = "/api/v1/config/get?path=secrets";
 pub const CONFIG_SET: &str = "/api/v1/config/set";
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
@@ -50,6 +52,35 @@ pub const WIFI_RADIO: &str = "/api/v1/network/device/wifi/radio";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/bandwidth/measure";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
+
+pub fn declared_wire_path(candidate: &str) -> Option<&'static str> {
+    static PATHS: OnceLock<Vec<String>> = OnceLock::new();
+    PATHS.get_or_init(|| {
+        let surface: Value = serde_json::from_str(include_str!("ui/face-surface.json"))
+            .expect("compiled face surface JSON");
+        surface["caduceus"]["wire_paths"].as_array().expect("compiled wire paths").iter()
+            .map(|path| path.as_str().expect("compiled wire path").to_owned()).collect()
+    }).iter().map(String::as_str).find(|path| *path == candidate)
+}
+
+// Request-scoped buffers under Noesis's control; never implement Debug.
+pub struct Secret(pub Vec<u8>);
+
+impl<'de> serde::Deserialize<'de> for Secret {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        <String as serde::Deserialize>::deserialize(input).map(|text| Self(text.into_bytes()))
+    }
+}
+
+impl AsRef<[u8]> for Secret {
+    fn as_ref(&self) -> &[u8] { &self.0 }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        for byte in &mut self.0 { unsafe { std::ptr::write_volatile(byte, 0) }; }
+    }
+}
 
 #[derive(Clone)]
 pub struct Client {
@@ -134,7 +165,11 @@ impl Seat {
     }
 
     fn require_fields(&self, value: &Value) -> Result<(), String> {
-        if self.required.iter().any(|key| value.get(key).is_none()) {
+        self.accepts_keys(|key| value.get(key).is_some())
+    }
+
+    pub fn accepts_keys(&self, has_key: impl Fn(&str) -> bool) -> Result<(), String> {
+        if self.required.iter().any(|key| !has_key(key)) {
             return Err(format!("caduceus-schema-kernel-missing:{}", self.id));
         }
         Ok(())
@@ -156,6 +191,16 @@ impl Client {
     }
 
     pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
+        -> Result<Reply, String> {
+        self.send(method, path, body.map(reqwest::Body::from), headers).await
+    }
+
+    pub async fn post_secret(&self, path: &'static str, body: Secret, headers: &HeaderMap) -> Result<Reply, String> {
+        let body = axum::body::Bytes::from_owner(body);
+        self.send(Method::POST, path, Some(body.into()), headers).await
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<reqwest::Body>, headers: &HeaderMap)
         -> Result<Reply, String> {
         let _slot = self.slots.try_acquire().map_err(|_| "caduceus-busy".to_owned())?;
         // Only source-named Caduceus paths are supplied by the callers. Never a tile URL.

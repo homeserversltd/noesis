@@ -7,7 +7,7 @@ use axum::{
     routing::{get, post, put}, middleware::{self, Next}, Json, Router,
 };
 use serde_json::{json, Value};
-use std::{convert::Infallible, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
 
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
@@ -44,6 +44,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/hermes/dashboard-login", post(dashboard_login))
         .route("/woodpecker/agent-token", post(woodpecker_agent_token))
+        .route("/secret/{name}", post(builtin_secret))
+        .route("/keyman/secret", post(named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/notifications/{id}/hide", post(crate::notifications::hide))
@@ -51,7 +53,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/notifications/{id}/update-now", post(crate::notifications::update_now))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/forge.js"), "\n", include_str!("ui/dashboard.js"), "\n", include_str!("ui/woodpecker.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .route("/static/restart.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/restart.js"))
@@ -140,6 +142,7 @@ async fn index(State(machine): State<Arc<Machine>>) -> Response {
     machine.refresh_forge();
     machine.refresh_notifications();
     machine.refresh_woodpecker();
+    let _ = machine.refresh_secrets().await;
     page(ui::document(&machine.snapshot(), gate_unavailable), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
@@ -540,6 +543,146 @@ async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap
             refusal(StatusCode::SERVICE_UNAVAILABLE, &signal)
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+struct SecretInput {
+    name: Option<String>,
+    about: Option<String>,
+    value: Option<caduceus::Secret>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecretOutcome {
+    ok: Option<bool>,
+    converged: Option<bool>,
+    restarted: Option<bool>,
+    first_missing_signal: Option<caduceus::Secret>,
+}
+
+fn secret_response(status: StatusCode, ok: bool, signal: &str, restarted: bool, maybe_saved: bool) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "ok": ok, "firstMissingSignal": signal, "restarted": restarted, "maybeSaved": maybe_saved,
+    }))).into_response()
+}
+
+fn secret_refusal(status: StatusCode, signal: &str) -> Response {
+    secret_response(status, false, signal, false, false)
+}
+
+async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return secret_refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    if machine.refresh_secrets().await.is_err() {
+        return secret_refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-secret-register-unavailable");
+    }
+    let document = machine.snapshot();
+    let Some(entry) = document.secrets.builtin.iter().find(|entry| {
+        entry.display.name.as_deref().is_some_and(|key| key.eq_ignore_ascii_case(&name))
+    }) else {
+        return secret_refusal(StatusCode::NOT_FOUND, "noesis-secret-unknown");
+    };
+    let Some(door) = entry.declared_door() else {
+        return secret_refusal(StatusCode::FORBIDDEN, "noesis-secret-door-undeclared");
+    };
+    let Some(field) = entry.write_field(door) else {
+        return secret_refusal(StatusCode::BAD_REQUEST, "noesis-secret-field-missing");
+    };
+    let input = serde_json::from_slice::<SecretInput>(&body);
+    drop(body);
+    let Ok(SecretInput { value: Some(value), .. }) = input else {
+        return secret_refusal(StatusCode::BAD_REQUEST, "noesis-secret-request-invalid");
+    };
+    if value.0.is_empty() {
+        return secret_refusal(StatusCode::BAD_REQUEST, "noesis-secret-request-invalid");
+    }
+    let mut fields = BTreeMap::new();
+    if door == caduceus::FORGE_TOKEN {
+        // This door accepts an omitted schema tag, not a foreign one. Keep
+        // the legacy caller's canonical tag and check the loaded seat's keys.
+        fields.insert("schema", Some(caduceus::FORGE_TOKEN_SCHEMA));
+        let seat = match machine.forge_token_seat().await {
+            Ok(seat) => seat,
+            Err(_) => return secret_refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-secret-forge-seat-unavailable"),
+        };
+        if seat.accepts_keys(|key| key == field || fields.contains_key(key)).is_err() {
+            return secret_refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-secret-forge-seat-unavailable");
+        }
+    }
+    forward_secret(&machine, &headers, door, value, field, fields).await
+}
+
+async fn named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return secret_refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let input = serde_json::from_slice::<SecretInput>(&body);
+    drop(body);
+    let Ok(SecretInput { name, about, value }) = input else {
+        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-request-invalid");
+    };
+    let Some(name) = name.as_deref().filter(|name| crate::living::secret_name_valid(name)) else {
+        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-name-invalid");
+    };
+    let about = about.as_deref();
+    if about.is_some_and(|about| about.chars().count() > 200 || about.chars().any(char::is_control)) {
+        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-about-invalid");
+    }
+    let Some(value) = value.filter(|value| {
+        (1..=511).contains(&value.0.len()) && !value.0.iter().any(|byte| matches!(*byte, 0 | b'\r' | b'\n' | b'"'))
+    }) else {
+        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-value-invalid");
+    };
+    let fields = BTreeMap::from([("name", Some(name)), ("about", about)]);
+    forward_secret(&machine, &headers, caduceus::KEYMAN_SECRET, value, "value", fields).await
+}
+
+async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static str, value: caduceus::Secret, field: &str, fields: BTreeMap<&str, Option<&str>>) -> Response {
+    let started = std::time::Instant::now();
+    let submitted = std::str::from_utf8(&value.0).expect("deserialized JSON string");
+    let body = {
+        let fields: BTreeMap<_, _> = fields.into_iter().chain([(field, Some(submitted))]).collect();
+        // Reserve worst-case JSON escapes so the owned buffer need not reallocate.
+        let capacity = fields.iter().map(|(key, value)| 6 * (key.len() + value.map_or(0, str::len)) + 10).sum::<usize>() + 2;
+        let mut body = caduceus::Secret(Vec::with_capacity(capacity));
+        serde_json::to_writer(&mut body.0, &fields).expect("JSON string fields");
+        body
+    };
+    let (status, ok, signal, restarted, maybe_saved) = match machine.client.post_secret(door, body, headers).await {
+        Ok(reply) => {
+            let bytes = caduceus::Secret(reply.bytes);
+            match serde_json::from_slice::<SecretOutcome>(&bytes.0) {
+                Ok(outcome) => {
+                    let ok = reply.status.is_success() && outcome.ok == Some(true) && outcome.converged != Some(false);
+                    let signal = outcome.first_missing_signal.as_ref().and_then(|s| std::str::from_utf8(&s.0).ok()).unwrap_or("");
+                    let maybe_saved = door == caduceus::KEYMAN_SECRET && reply.status == StatusCode::SERVICE_UNAVAILABLE
+                        && signal == "keyman-secret-reply-invalid";
+                    // Blank the entire diagnostic before copying any part of it.
+                    let safe = if signal.contains(submitted) { String::new() } else { signal.chars().take(160).collect() };
+                    (reply.status, ok, safe, outcome.restarted.unwrap_or(false), maybe_saved)
+                }
+                Err(_) => {
+                    let status = if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY };
+                    (status, false, "noesis-secret-reply-invalid".into(), false, false)
+                }
+            }
+        }
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, false, "caduceus-unreachable".into(), false, false),
+    };
+    drop(value);
+    if ok || maybe_saved {
+        match door {
+            caduceus::FORGE_TOKEN => machine.refresh_forge(),
+            caduceus::WOODPECKER_AGENT_TOKEN => machine.refresh_woodpecker(),
+            _ => {}
+        }
+        let _ = machine.refresh_secrets().await;
+    }
+    // One deed, with no path from the register, request or receipt text.
+    eprintln!("noesis who=owner verb=POST target=secret outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
+    secret_response(status, ok, &signal, restarted, maybe_saved)
 }
 
 fn forge_receipt(status: StatusCode, ok: bool, signal: &str) -> Response {

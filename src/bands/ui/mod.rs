@@ -1,8 +1,8 @@
 mod assets;
-use crate::living::{Document, Indicator, Meter, Portal};
-use maud::{html, Markup, DOCTYPE};
+use crate::living::{BuiltinSecret, Document, Indicator, Meter, Portal};
+use maud::{html, Markup, PreEscaped, DOCTYPE};
 use xenia_kit::ux::{Button, ButtonTone, Card, CardBody};
-use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
+use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SecretTiles, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
@@ -199,6 +199,88 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
     if meter.and_then(|m| m.width).is_none() { tile.seats.meter.push(data("data-initial-hidden", "true".into())); }
     tile
 }
+
+fn secret_seats() -> SecretTileSeats {
+    SecretTileSeats { word: vec![marker("data-secret-word")], feedback: vec![marker("data-secret-feedback")], ..Default::default() }
+}
+
+fn builtin_tile(entry: &BuiltinSecret, state: &Document) -> SecretTile {
+    let name = entry.display.name.as_deref().unwrap_or("");
+    let door = entry.declared_door();
+    let field = door.and_then(|door| entry.write_field(door));
+    let disabled = name.is_empty() || field.is_none();
+    let mut form_seats = vec![data("data-secret-form", "builtin".into()), data("data-secret-name", name.into())];
+    let mut seats = secret_seats();
+    let mut posture = SettingState::Unset;
+    let status = if disabled {
+        form_seats.push(marker("data-secret-disabled"));
+        Some(if door.is_none() { "This box has no door for it" } else { "This secret can’t be set on this box." }.into())
+    } else {
+        let reading = match entry.posture.as_deref() {
+            Some("forge") => Some(("forge.summary", "forge.token_present", "forge.reachable", &state.forge.summary,
+                state.forge.token_present, state.forge.reachable)),
+            Some("woodpecker") => Some(("woodpecker.summary", "woodpecker.token_present", "woodpecker.unit_active", &state.woodpecker.summary,
+                state.woodpecker.token_present, state.woodpecker.unit_active)),
+            _ => None,
+        };
+        reading.map(|(summary, present, ready, status, token_present, connected)| {
+            seats.status.push(data("data-bind", summary.into()));
+            form_seats.push(data("data-bind-attr", format!("data-secret-present:{present},data-secret-ready:{ready}")));
+            if let Some(present) = token_present { form_seats.push(data("data-secret-present", present.to_string())); }
+            if let Some(ready) = connected { form_seats.push(data("data-secret-ready", ready.to_string())); }
+            if token_present == Some(true) && connected == Some(true) { posture = SettingState::Ok; }
+            status.clone()
+        })
+    };
+    SecretTile {
+        label: entry.display.label.clone().or_else(|| entry.display.name.clone()).unwrap_or_else(|| "Secret".into()),
+        about: entry.display.about.clone(), status, state: posture,
+        word: Some(if matches!(posture, SettingState::Ok) { "OK" } else { "Not set" }.into()),
+        fields: vec![SecretTileField { field: SettingField {
+            name: entry.field.as_deref().unwrap_or("value").into(), minlength: entry.min, maxlength: entry.max,
+            new_password: entry.new_password.unwrap_or(false),
+        }, ..Default::default() }],
+        action: Button { disabled, ..Button::new("Set") },
+        form: SettingForm { action: format!("/secret/{name}"), seats: form_seats }, seats,
+    }
+}
+
+fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind, max: u16, pattern: Option<&str>) -> SecretTileField {
+    SecretTileField {
+        field: SettingField { name: name.into(), maxlength: Some(max), ..Default::default() },
+        label: Some(label.into()), kind, pattern: pattern.map(str::to_owned),
+    }
+}
+
+fn secret_tiles(state: &Document) -> Markup {
+    let value_field = || secret_field("value", "Value", SecretTileFieldKind::Password, 511, None);
+    let named = SecretTile {
+        about: Some(String::new()), word: Some("Saved".into()), fields: vec![value_field()],
+        action: Button::new("Replace"), seats: secret_seats(),
+        form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "named".into()),
+            data("data-bind-attr", "data-secret-name:name,data-secret-label:label,data-secret-about:about".into())] },
+        ..Default::default()
+    };
+    let any = SecretTile {
+        label: "Any named key".into(), about: Some("Save a value under a name. Using the same owner name replaces it.".into()),
+        fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text, 64, Some("[A-Za-z0-9_]{1,64}")),
+            secret_field("about", "What it’s for (optional)", SecretTileFieldKind::Text, 200, None), value_field()],
+        action: Button::new("Put"), seats: secret_seats(),
+        form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "any".into())] },
+        ..Default::default()
+    };
+    let tail = html! {
+        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (named) } }
+        (any)
+    };
+    let mut grid = SecretTiles { label: "Secrets".into(), tiles: state.secrets.builtin.iter().map(|entry| builtin_tile(entry, state)).collect() }.render().into_string();
+    // The pinned kit has no tail slot. Insert the projection and final tile
+    // at its closing boundary, without building any kit markup here.
+    let end = grid.strip_suffix("</div>").expect("SecretTiles grid root").len();
+    grid.insert_str(end, &tail.into_string());
+    PreEscaped(grid)
+}
+
 fn admin_tabs(state: &Document) -> SubTabs {
     let mut temperature = raised_tile("Temperature", "℃", state.system.temperature.as_deref().unwrap_or("—"));
     temperature.seats.reading.push(data("data-bind", "system.temperature".into()));
@@ -212,24 +294,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
         system_tile("Disk /", "⌂", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
     ] };
     let marker = |name: &str| DataSeat::new(name, None).expect("static data seat");
-    let row = |label: &str, action: &str, name: &str, min, max, new_password, form_seats, status, status_seats, feedback, good| SettingRow {
-        label: label.into(), status, state: if good { SettingState::Ok } else { SettingState::Unset },
-        field: Some(SettingField { name: name.into(), minlength: min, maxlength: max, new_password }),
-        action: Some(Button::new("Set")), form: Some(SettingForm { action: action.into(), seats: form_seats }),
-        seats: SettingRowSeats { status: status_seats, feedback: vec![marker(feedback)] },
-    };
-    let secrets = SettingRows { label: "Secrets".into(), rows: vec![
-        row("Your HomeServer's Forgejo token", "/thyrsus/forge-token", "token", None, None, false,
-            vec![marker("data-forge-token"), data("data-bind-attr", "data-token-present:forge.token_present,data-reachable:forge.reachable".into())],
-            Some(state.forge.summary.clone()), vec![data("data-bind", "forge.summary".into())], "data-forge-feedback",
-            state.forge.token_present == Some(true) && state.forge.reachable == Some(true)),
-        row("Hermes dashboard password", "/hermes/dashboard-login", "password", Some(12), Some(256), true,
-            vec![marker("data-dashboard-login")], None, vec![], "data-dashboard-feedback", false),
-        row("Woodpecker agent token", "/woodpecker/agent-token", "token", None, Some(256), false,
-            vec![marker("data-woodpecker-token"), data("data-bind-attr", "data-token-present:woodpecker.token_present,data-unit-active:woodpecker.unit_active".into())],
-            Some(state.woodpecker.summary.clone()), vec![data("data-bind", "woodpecker.summary".into())], "data-woodpecker-feedback",
-            state.woodpecker.token_present == Some(true) && state.woodpecker.unit_active == Some(true)),
-    ] };
+
     let empty_updates = EmptyState { title: "Nothing waiting".into(), why: Some("There are no updates waiting for your decision.".into()), next: Some("Check back later for updates.".into()), ..Default::default() };
     let update_card = |silenced, diff| UpdateCard { silenced, diff, sentence: Some(String::new()), seats: UpdateCardSeats { feedback: vec![marker("data-update-feedback")], ..Default::default() }, ..Default::default() };
     let waiting = update_card(false, Some(String::new()));
@@ -259,7 +324,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
             div class="noesis-restart-action" data-restart-open data-admin-only {
                 (Button { button_type: true, ..Button::new("Restart") })
             }
-        }), tab("secrets", "Secrets", html! { (secrets) }), updates,
+        }), tab("secrets", "Secrets", secret_tiles(state)), updates,
         tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
 }
@@ -321,6 +386,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 const LIBRARY: &[&str] = &[
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css", "_usage-bar.css",
     "_notification-tile.css",
+    "_secret-tile.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_button.css",

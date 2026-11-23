@@ -2,7 +2,7 @@ use crate::caduceus::{self, Client, Seat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc}, time::{Duration, Instant}};
-use tokio::sync::{watch, Notify, OnceCell};
+use tokio::sync::{watch, Mutex, Notify, OnceCell};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Section<T> {
@@ -162,6 +162,70 @@ impl System {
             temperature: value["temperature"]["celsius"].as_f64().map(|v| format!("{v:.1} °C")), uptime, gpu }
     }
 }
+// Project only names and display text. Door and field metadata stay in Rust;
+// no copy of the register's schema or unknown fields goes into the Document.
+#[derive(Clone, Serialize, PartialEq)]
+pub struct SecretLabel {
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub about: Option<String>,
+}
+
+#[derive(Clone, Serialize, PartialEq)]
+pub struct BuiltinSecret {
+    #[serde(flatten)]
+    pub display: SecretLabel,
+    #[serde(skip)] pub door: Option<String>,
+    #[serde(skip)] pub field: Option<String>,
+    #[serde(skip)] pub min: Option<u16>,
+    #[serde(skip)] pub max: Option<u16>,
+    #[serde(skip)] pub new_password: Option<bool>,
+    #[serde(skip)] pub posture: Option<String>,
+}
+
+impl BuiltinSecret {
+    pub fn declared_door(&self) -> Option<&'static str> {
+        self.door.as_deref().and_then(caduceus::declared_wire_path)
+    }
+
+    pub fn write_field(&self, door: &str) -> Option<&str> {
+        self.field.as_deref().filter(|field| !field.is_empty() && !(door == caduceus::FORGE_TOKEN && *field == "schema"))
+    }
+}
+
+#[derive(Clone, Default, Serialize, PartialEq)]
+pub struct Secrets {
+    pub builtin: Vec<BuiltinSecret>,
+    pub named: Vec<SecretLabel>,
+}
+
+pub fn secret_name_valid(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+async fn secrets(client: &Client) -> Result<Secrets, String> {
+    let value = match client.get(caduceus::SECRETS_REGISTER).await {
+        Ok(value) => value,
+        Err(signal) if signal == "caduceus-household-config-key-missing" => return Ok(Secrets::default()),
+        Err(signal) => return Err(signal),
+    };
+    let mut register = Secrets::default();
+    for entry in value["value"]["entries"].as_array().into_iter().flatten() {
+        let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
+        let size = |key: &str| entry.get(key).and_then(Value::as_u64).and_then(|n| u16::try_from(n).ok());
+        let display = SecretLabel { name: text("name").filter(|name| secret_name_valid(name)), label: text("label"), about: text("about") };
+        match entry.get("builtin").and_then(Value::as_bool) {
+            Some(true) => register.builtin.push(BuiltinSecret {
+                display, door: text("door"), field: text("field"), min: size("min"), max: size("max"),
+                new_password: entry.get("new_password").and_then(Value::as_bool), posture: text("posture"),
+            }),
+            Some(false) => register.named.push(display),
+            None => {}
+        }
+    }
+    Ok(register)
+}
+
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Document {
     pub alive: Alive,
@@ -170,6 +234,7 @@ pub struct Document {
     pub system: System,
     pub forge: Forge,
     pub woodpecker: Woodpecker,
+    pub secrets: Secrets,
     pub notifications: crate::notifications::Notifications,
 }
 impl Document {
@@ -179,6 +244,7 @@ impl Document {
             system: System::unavailable(),
             forge: Forge::unavailable(),
             woodpecker: Woodpecker::unavailable(),
+            secrets: Secrets::default(),
             notifications: crate::notifications::Notifications::default(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
@@ -197,6 +263,7 @@ pub struct Machine {
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
     own_mac: OnceCell<String>,
+    secrets_read: Mutex<()>,
     poll: Duration,
 }
 impl Machine {
@@ -205,7 +272,7 @@ impl Machine {
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
-            forge_token_seat: OnceCell::new(), own_mac: OnceCell::new(), poll })
+            forge_token_seat: OnceCell::new(), own_mac: OnceCell::new(), secrets_read: Mutex::new(()), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
@@ -221,13 +288,32 @@ impl Machine {
             caduceus::seat_mac(&value).ok_or_else(|| "ruyi-seat-mac-unknown".to_owned())
         }).await.ok().cloned()
     }
+    pub async fn refresh_secrets(&self) -> Result<(), String> {
+        // Opening the page and settling writes need readback before replying.
+        // Serialize concurrent reads so an older reply cannot replace a newer one.
+        let _read = tokio::time::timeout(Duration::from_secs(4), self.secrets_read.lock()).await
+            .map_err(|_| "noesis-secret-register-busy".to_owned())?;
+        let secrets = secrets(&self.client).await?;
+        self.current.send_if_modified(|current| {
+            if current.secrets == secrets { return false; }
+            Arc::make_mut(current).secrets = secrets;
+            true
+        });
+        Ok(())
+    }
     pub fn viewer(self: &Arc<Self>) -> Option<Viewer> {
         self.viewers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 64).then_some(n + 1)).ok()?;
         self.activity.notify_one();
         Some(Viewer(self.clone()))
     }
-    fn publish(&self, document: Document) {
-        if *self.snapshot() != document { self.current.send_replace(Arc::new(document)); }
+    fn publish(&self, mut document: Document) {
+        self.current.send_if_modified(|current| {
+            // The periodic observation may have started before a register read.
+            document.secrets = current.secrets.clone();
+            if **current == document { return false; }
+            *current = Arc::new(document);
+            true
+        });
     }
 }
 pub struct Viewer(Arc<Machine>);

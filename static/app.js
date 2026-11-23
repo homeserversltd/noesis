@@ -6,6 +6,25 @@
     const url = String(value || '#');
     return !/[\s\x00-\x1f\\]/.test(url) && (/^https?:\/\//.test(url) || /^\/(?!\/)/.test(url) || url.startsWith('#')) ? url : '#';
   };
+  // Opt-in keyed molds keep a form mounted, including its focus and draft.
+  function projectKeyed(node, mold, rows) {
+    const existing = new Map([...node.children].filter(child => child.hasAttribute('data-bind-item'))
+      .map(child => [child.dataset.bindItem, child]));
+    const seen = new Set();
+    let after = mold;
+    if (Array.isArray(rows)) for (const row of rows) {
+      const key = resolve(row, node.dataset.bindKey);
+      if (typeof key !== 'string' || !key || seen.has(key)) continue;
+      seen.add(key);
+      const child = existing.get(key) ?? mold.content.firstElementChild.cloneNode(true);
+      existing.delete(key);
+      child.dataset.bindItem = key;
+      project({children: [child]}, row);
+      if (after.nextElementSibling !== child) after.after(child);
+      after = child;
+    }
+    existing.forEach(child => child.remove());
+  }
   // The only renderer after Maud's frame zero: paths and molds, never panes.
   function project(root, state) {
     const visit = node => {
@@ -14,6 +33,7 @@
       if (node.hasAttribute?.('data-bind-each')) {
         const mold = node.querySelector(':scope > template');
         if (!mold) return;
+        if (node.dataset.bindKey) { projectKeyed(node, mold, resolve(state, node.dataset.bindEach)); return; }
         [...node.children].filter(child => child !== mold && !child.hasAttribute('data-bind-keep')).forEach(child => child.remove());
         [...node.children].filter(child => child.hasAttribute('data-bind-keep')).forEach(visit);
         const tail = node.querySelector(':scope > [data-bind-tail]');
@@ -382,7 +402,8 @@
     if (enabled) loadUpdates();
     else {
       updatesGeneration++; modal.hidden = true;
-      document.querySelectorAll('[data-forge-token] input, [data-dashboard-login] input, [data-woodpecker-token] input').forEach(input => { input.value = ''; });
+      document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
+      document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
       renderUpdateStatus(null, null, null, null); updateFeedback.textContent = '';
       selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
