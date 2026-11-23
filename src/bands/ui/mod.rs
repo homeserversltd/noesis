@@ -1,7 +1,7 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::Button;
+use xenia_kit::ux::{Button, ButtonTone, Card, CardBody};
 use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
@@ -227,7 +227,10 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
-    let mut updates = tab("updates", "Updates", html! { template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) } });
+    let mut updates = tab("updates", "Updates", html! {
+        (update_status_card())
+        template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) }
+    });
     updates.count = Some("—".into());
     let mut wifi = tab("wifi", "Wi-Fi", html! { template data-wifi-row { (switch) } div data-wifi-rows {} p data-wifi-feedback role="status" aria-live="polite" {} });
     wifi.hidden = true;
@@ -240,6 +243,26 @@ fn admin_tabs(state: &Document) -> SubTabs {
         }), tab("secrets", "Secrets", html! { (secrets) }), updates,
         tab("memory", "Memory", html! { template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
     ] }
+}
+fn update_status_card() -> Markup {
+    let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now (?)") };
+    let timer = Switch {
+        label: "Automatic updates".into(),
+        description: Some("Install available updates automatically on schedule.".into()),
+        disabled: true, seats: vec![marker("data-update-timer")], ..Default::default()
+    };
+    html! { section data-update-status-card aria-label="Update status" {
+        (Card { body_wrapper: true, body: CardBody::Markup(html! {
+            h2 data-update-headline aria-live="polite" { "Update status unavailable" }
+            p { small data-update-last { "Last update time unavailable" } }
+            p data-update-history aria-label="Recent update runs" { "History unavailable" }
+            div data-update-failures {}
+            p data-update-now { (now) }
+            p data-update-timer-unavailable { "Automatic updates status unavailable" }
+            div data-update-timer-row hidden { (timer) }
+            p data-update-status-feedback role="status" aria-live="polite" {}
+        }), ..Default::default() })
+    } }
 }
 fn marker(name: &str) -> DataSeat { DataSeat::new(name, None).expect("static data seat") }
 fn portals_gate() -> AdminGate { AdminGate { viewport: "portals".into() } }

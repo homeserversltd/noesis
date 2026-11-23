@@ -24,6 +24,17 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/restart/{name}", post(restart_listed))
         .route("/portals/{slug}", put(portal_put).delete(portal_delete))
         .route("/interactables", get(interactables))
+        .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::UPDATE_STATUS).await
+        }))
+        .route("/update/history", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::UPDATE_HISTORY).await
+        }))
+        .route("/update/service", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::UPDATE_SERVICE_STATUS).await
+        }))
+        .route("/update/now", post(update_now))
+        .route("/update/service/toggle", post(update_service_toggle))
         .route("/memory/{kind}", get(memory_read))
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
@@ -329,6 +340,29 @@ async fn interactables(State(machine): State<Arc<Machine>>) -> Response {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable"),
     }
+}
+fn update_reply(result: Result<caduceus::Reply, String>) -> Response {
+    match result {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"updates-unavailable"}))).into_response(),
+    }
+}
+async fn update_read(machine: &Machine, path: &str) -> Response {
+    update_reply(machine.client.request(Method::GET, path, None, &HeaderMap::new()).await)
+}
+async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
+    if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let started = std::time::Instant::now();
+    let result = machine.client.request(Method::POST, path, body, headers).await;
+    let outcome = result.as_ref().map(|reply| reply.status.as_str()).unwrap_or("unavailable");
+    eprintln!("noesis who=owner verb=POST target={path} outcome={outcome} duration_ms={}", started.elapsed().as_millis());
+    update_reply(result)
+}
+async fn update_now(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    update_post(&machine, caduceus::UPDATE_NOW, None, &headers).await
+}
+async fn update_service_toggle(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
 }
 async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     match machine.client.request(method, path, body, headers).await {

@@ -108,7 +108,12 @@
   const updatesList = document.querySelector('[data-updates-list]');
   const updatesCount = document.querySelector('[data-tab-scope="admin"] [data-tab-id="updates"] .ui-badge');
   const updatesEmpty = document.querySelector('[data-updates-empty]');
+  const updateCard = document.querySelector('[data-update-status-card]');
+  const updateNow = updateCard.querySelector('[data-update-now] button');
+  const updateTimer = updateCard.querySelector('[data-update-timer]');
+  const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   let updatesGeneration = 0;
+  let statusActionBusy = false, timerEnabled = null;
   const admin = () => app?.dataset.adminMode === 'true';
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   function formatUpdateTime(value, format, unixSeconds = false) {
@@ -177,20 +182,141 @@
       const response = await fetch('/interactables', { cache: 'no-store' });
       if (!response.ok) throw new Error('updates unavailable');
       const feed = await response.json();
+      if (feed?.ok === false) throw new Error('updates unavailable');
       const markup = renderUpdates(feed);
       if (admin() && generation === updatesGeneration) {
-        updatesCount.textContent = String(feed.interactables.filter(row => isUpdateFile(row) && !row.silenced).length);
+        const waiting = feed.interactables.filter(row => isUpdateFile(row) && !row.silenced).length;
+        updatesCount.textContent = String(waiting);
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
         else updatesList.replaceChildren(markup);
+        return waiting;
       }
     } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
+    return null;
   }
+  const updateReplyOK = value => value?.ok === true && value.converged !== false &&
+    (value.doorSignal === undefined || value.doorSignal === 'none');
+  function updateRunTime(value) {
+    const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value?.trim() ?? '');
+    if (!match) return null;
+    const [, day, clock, zone] = match;
+    const time = Date.parse(clock ? `${day}T${clock}${zone || 'Z'}` : day);
+    return Number.isFinite(time) ? time : null;
+  }
+  function disableUpdateControls(now, timer = now) {
+    updateNow.disabled = now;
+    updateTimer.disabled = timer;
+    updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
+  }
+  function renderUpdateStatus(status, history, service, waiting) {
+    const statusReady = status?.schema === 'caduceus.update.status.v1' && updateReplyOK(status) &&
+      ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
+    const historyReady = history?.schema === 'caduceus.update.history.v1' && updateReplyOK(history) &&
+      Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
+        (run.finished_at == null || typeof run.finished_at === 'string') &&
+        (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
+        Array.isArray(run.failures) && run.failures.every(failure => typeof failure?.module === 'string' && typeof failure.signal === 'string'));
+    const runs = historyReady ? history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
+      .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10) : [];
+    const latest = runs[0];
+    const outcome = runs.every(run => run.time !== null) ? latest?.outcome : null;
+    const localTime = time => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+    updateCard.querySelector('[data-update-headline]').textContent = !statusReady || waiting === null || !outcome
+      ? 'Update status unavailable' : outcome === 'failed' ? 'Last update failed' : waiting ? `${waiting} updates waiting` : 'Up to date';
+    updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
+      ? `Last update: ${localTime(latest.time)}` : 'Last update time unavailable';
+    const strip = updateCard.querySelector('[data-update-history]');
+    strip.textContent = !historyReady ? 'History unavailable' : runs.length ? '' : 'No update runs recorded';
+    runs.forEach((run, index) => {
+      const mark = document.createElement('span');
+      const word = run.outcome ?? 'unknown';
+      const [symbol, tone] = word === 'ok' ? ['✓', 'success'] : word === 'failed' ? ['×', 'danger'] : ['?', 'secondary'];
+      mark.className = `ui-badge ui-badge--small ui-badge--${tone}`;
+      mark.title = `${run.time === null ? 'Time unavailable' : localTime(run.time)} · ${word}`;
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', mark.title);
+      mark.textContent = symbol;
+      if (index) strip.append(document.createTextNode(' '));
+      strip.append(mark);
+    });
+    const signals = updateCard.querySelector('[data-update-failures]');
+    signals.replaceChildren();
+    if (outcome === 'failed') {
+      const clip = (value, limit, fallback) => {
+        const label = value.trim() || fallback;
+        return label.length > limit ? `${label.slice(0, limit - 3).trimEnd()}…` : label;
+      };
+      if (!latest.failures.length) signals.textContent = 'No failure signal was returned.';
+      latest.failures.slice(0, 3).forEach(failure => {
+        const line = document.createElement('p');
+        line.textContent = `${clip(failure.module, 64, 'Unknown module')}: ${clip(failure.signal, 180, 'No signal returned')}`;
+        signals.append(line);
+      });
+    }
+    updateNow.textContent = `Update Now (${waiting ?? '?'})`;
+    timerEnabled = updateReplyOK(service) ? [service.enabledBool, service.enabled].find(value => typeof value === 'boolean') ?? null : null;
+    updateTimer.checked = timerEnabled === true;
+    updateCard.querySelector('[data-update-timer-row]').hidden = timerEnabled === null;
+    updateCard.querySelector('[data-update-timer-unavailable]').hidden = timerEnabled !== null;
+    disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
+  }
+  async function loadUpdateStatus() {
+    disableUpdateControls(true);
+    const waiting = loadUpdates();
+    const generation = updatesGeneration;
+    const read = async path => {
+      try {
+        const response = await fetch(path, { cache: 'no-store' });
+        return response.ok ? await response.json() : null;
+      } catch (_) { return null; }
+    };
+    const [status, history, service, count] = await Promise.all([
+      read('/update/status'), read('/update/history'), read('/update/service'), waiting,
+    ]);
+    if (!admin() || generation !== updatesGeneration) return;
+    renderUpdateStatus(status, history, service, count);
+    return timerEnabled;
+  }
+  async function updateStatusAction(requested) {
+    const toggle = typeof requested === 'boolean';
+    if (!admin() || statusActionBusy || (toggle ? updateTimer.disabled : updateNow.disabled)) return;
+    const attempt = adminAttempt;
+    const unable = toggle ? 'Automatic updates change could not be confirmed.' : 'Update request could not be confirmed.';
+    let message = unable, accepted = false;
+    statusActionBusy = true; disableUpdateControls(true);
+    updateFeedback.textContent = toggle ? 'Saving automatic updates…' : 'Requesting an update…';
+    try {
+      const response = await fetch(toggle ? '/update/service/toggle' : '/update/now', {
+        method: 'POST', headers: actionHeaders(), body: toggle ? JSON.stringify({ state: requested ? 'on' : 'off' }) : undefined,
+      });
+      const receipt = await response.json();
+      accepted = response.ok && updateReplyOK(receipt);
+      if (!toggle && receipt?.state === 'busy') message = 'An update is already running.';
+      else if (!toggle && accepted) message = 'Update request accepted. Check back for the result.';
+    } catch (_) { /* Read back without reissuing an uncertain action. */ }
+    statusActionBusy = false;
+    if (!admin()) return;
+    const enabled = await loadUpdateStatus();
+    if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
+    updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
+  }
+  updateNow.addEventListener('click', () => updateStatusAction());
+  updateTimer.addEventListener('change', () => {
+    const requested = updateTimer.checked;
+    updateTimer.checked = timerEnabled === true;
+    if (timerEnabled !== null && requested !== timerEnabled) updateStatusAction(requested);
+  });
+  document.addEventListener('noesis:subtab', event => {
+    if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
+  });
   let updateBusy = false;
   async function updateAction(button) {
     if (!admin() || updateBusy) return;
     const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
     if (!row || !['run', 'silence', 'unsilence'].includes(action)) return;
     updateBusy = true; const status = row.querySelector('[data-update-feedback]');
+    const attempt = adminAttempt;
+    let failed = false;
     status.textContent = 'Working…';
     try {
       const response = await fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: actionHeaders(), body: '{}' });
@@ -198,15 +324,23 @@
       const raw = await response.text();
       try { const receipt = JSON.parse(raw); if (receipt.ok === false || receipt.converged === false) throw new Error('update unavailable'); }
       catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-      await loadUpdates();
-    } catch (_) { status.textContent = 'This update could not be changed. Please try again.'; }
-    finally { updateBusy = false; }
+    } catch (_) { failed = true; }
+    finally {
+      updateBusy = false;
+      if (admin() && attempt === adminAttempt) {
+        await loadUpdateStatus();
+        if (failed && admin() && attempt === adminAttempt) {
+          const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
+          (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
+        }
+      }
+    }
   }
   function selectTab(id) {
     if (id === 'admin' && !admin()) return;
     tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
     panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
-
+    if (id === 'admin' && updateCard.closest('[data-tab-panel]').classList.contains('active')) loadUpdateStatus();
   }
   function selectScopedTab(button) {
     const scope = button?.closest('[data-tab-scope]');
@@ -238,6 +372,7 @@
       updatesGeneration++; modal.hidden = true;
       document.querySelectorAll('[data-forge-token] input, [data-dashboard-login] input, [data-woodpecker-token] input').forEach(input => { input.value = ''; });
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
+      renderUpdateStatus(null, null, null, null); updateFeedback.textContent = '';
       selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
     }
     resetIdle();
