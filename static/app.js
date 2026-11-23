@@ -102,10 +102,18 @@
   let updatesGeneration = 0;
   const admin = () => app?.dataset.adminMode === 'true';
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
+  function formatUpdateTime(value, format, unixSeconds = false) {
+    if (typeof value !== 'string') return '';
+    if (unixSeconds && /^\d+$/.test(value)) value = Number(value) * 1000;
+    else if (!/^\d{4}-\d{2}-\d{2}T/.test(value)) return '';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : format.format(date);
+  }
   function renderUpdates(feed) {
     if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
     const rows = feed.interactables.filter(isUpdateFile);
     if (!rows.length) return null;
+    const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     const frame = document.querySelector('[data-updates-frame]').content.firstElementChild.cloneNode(true);
     const waiting = frame.querySelector('.ui-update-cards__list');
     const silencedRows = rows.filter(row => row.silenced);
@@ -122,7 +130,16 @@
       const key = row.silenced ? (hasDiff ? 'silenced' : 'silenced-no-diff') : (hasDiff ? 'waiting' : 'no-diff');
       const card = document.querySelector(`[data-update-${key}]`).content.firstElementChild.cloneNode(true);
       card.dataset.updateId = row.id;
-      card.querySelector('.ui-update-card__path').textContent = row.target_path;
+      const path = card.querySelector('.ui-update-card__path');
+      path.textContent = row.target_path;
+      const changed = formatUpdateTime(row.reference_changed_at, timeFormat);
+      const seen = formatUpdateTime(row.created_at, timeFormat, true);
+      if (changed || seen) {
+        const times = document.createElement('small');
+        times.className = 'muted';
+        times.textContent = [changed && `Changed by HomeServer ${changed}`, seen && `Seen here ${seen}`].filter(Boolean).join(' · ');
+        path.after(times);
+      }
       const sentence = card.querySelector('.ui-update-card__sentence');
       if (typeof row.slice?.sentence === 'string' && row.slice.sentence) sentence.textContent = row.slice.sentence;
       else sentence.remove();
