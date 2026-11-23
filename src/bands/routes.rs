@@ -145,9 +145,63 @@ async fn asset(Path(path): Path<String>) -> Response {
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
-async fn portal_image(Path(filename): Path<String>) -> Response {
+async fn portal_image(Path(filename): Path<String>, headers: HeaderMap) -> Response {
+    use axum::http::HeaderValue;
+    use std::{
+        collections::HashMap,
+        sync::{LazyLock, Mutex},
+    };
+
     let (mime, bytes) = ui::portal_image(&filename);
-    ([(header::CONTENT_TYPE, mime), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response()
+    type ETags = Mutex<HashMap<(usize, usize), HeaderValue>>;
+    static ETAGS: LazyLock<ETags> = LazyLock::new(Default::default);
+    // Key by the selected immutable embedded slice, not by the requested name.
+    // Misses share the default slice's entry; the cache cannot grow with URLs.
+    let etag = ETAGS
+        .lock()
+        .expect("portal ETag cache")
+        .entry((bytes.as_ptr() as usize, bytes.len()))
+        .or_insert_with(|| {
+            // FNV-1a-128 (RFC 9923); compute only on the first use of these bytes.
+            const OFFSET: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
+            const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
+            let hash = bytes.iter().fold(OFFSET, |hash, &byte| {
+                (hash ^ u128::from(byte)).wrapping_mul(PRIME)
+            });
+            HeaderValue::from_str(&format!("\"{hash:032x}\"")).expect("quoted hex ETag")
+        })
+        .clone();
+    let not_modified = headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .any(|value| {
+            let field = value.as_bytes().trim_ascii();
+            // A wildcard matches any selected image; list separators are outside quotes.
+            let mut quoted = false;
+            field == b"*"
+                || field
+                    .split(|&byte| {
+                        if byte == b'"' {
+                            quoted = !quoted;
+                        }
+                        byte == b',' && !quoted
+                    })
+                    .any(|entry| {
+                        let tag = entry.trim_ascii();
+                        // If-None-Match compares tags without their weakness marker.
+                        tag.strip_prefix(b"W/").unwrap_or(tag) == etag.as_bytes()
+                    })
+        });
+    let cache_headers = [
+        (header::ETAG, etag),
+        (header::CACHE_CONTROL, HeaderValue::from_static("no-cache")),
+        (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+    ];
+    if not_modified {
+        (StatusCode::NOT_MODIFIED, cache_headers).into_response()
+    } else {
+        (cache_headers, [(header::CONTENT_TYPE, mime)], bytes).into_response()
+    }
 }
 async fn health() -> Json<serde_json::Value> {
     Json(json!({"ok":true,"service":"noesis","version":env!("CARGO_PKG_VERSION"),
