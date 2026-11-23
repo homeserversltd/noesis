@@ -256,6 +256,12 @@ fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind, max: u16, pa
     }
 }
 
+pub fn builtin_secret_tiles(state: &Document) -> Markup {
+    html! {
+        @for entry in &state.secrets.builtin { (builtin_tile(entry, state).render()) }
+    }
+}
+
 fn secret_tiles(state: &Document) -> Markup {
     let value_field = || secret_field("value", "Value", SecretTileFieldKind::Password, 511, None);
     let named = SecretTile {
@@ -274,15 +280,20 @@ fn secret_tiles(state: &Document) -> Markup {
         ..Default::default()
     };
     let tail = html! {
+        div data-secret-builtins data-secret-version=[state.secrets.builtin_version.as_deref()]
+            data-bind-attr="data-secret-version:secrets.builtin_version" { (builtin_secret_tiles(state)) }
         div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (named) } }
         (any)
     };
-    let mut grid = SecretTiles { label: "Secrets".into(), tiles: state.secrets.builtin.iter().map(|entry| builtin_tile(entry, state)).collect() }.render().into_string();
+    let mut grid = SecretTiles { label: "Secrets".into(), tiles: Vec::new() }.render().into_string();
     // The pinned kit has no tail slot. Insert the projection and final tile
     // at its closing boundary, without building any kit markup here.
     let end = grid.strip_suffix("</div>").expect("SecretTiles grid root").len();
     grid.insert_str(end, &tail.into_string());
-    PreEscaped(grid)
+    html! {
+        p role="status" data-bind-show="secrets.reading" hidden[!state.secrets.reading] { "Reading this box's secrets…" }
+        (PreEscaped(grid))
+    }
 }
 
 fn admin_tabs(state: &Document) -> SubTabs {

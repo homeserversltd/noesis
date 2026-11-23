@@ -45,6 +45,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/hermes/dashboard-login", post(dashboard_login))
         .route("/woodpecker/agent-token", post(woodpecker_agent_token))
         .route("/secret/{name}", post(builtin_secret))
+        .route("/secrets/builtin-tiles", get(builtin_secret_tiles))
         .route("/keyman/secret", post(named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
@@ -571,6 +572,14 @@ fn secret_refusal(status: StatusCode, signal: &str) -> Response {
     secret_response(status, false, signal, false, false)
 }
 
+async fn builtin_secret_tiles(State(machine): State<Arc<Machine>>) -> Response {
+    let document = machine.snapshot();
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "version": document.secrets.builtin_version,
+        "html": ui::builtin_secret_tiles(&document).into_string(),
+    }))).into_response()
+}
+
 async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) {
         return secret_refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
@@ -658,7 +667,7 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
                     let ok = reply.status.is_success() && outcome.ok == Some(true) && outcome.converged != Some(false);
                     let signal = outcome.first_missing_signal.as_ref().and_then(|s| std::str::from_utf8(&s.0).ok()).unwrap_or("");
                     let maybe_saved = door == caduceus::KEYMAN_SECRET && reply.status == StatusCode::SERVICE_UNAVAILABLE
-                        && signal == "keyman-secret-reply-invalid";
+                        && signal.starts_with("keyman-secret-");
                     // Blank the entire diagnostic before copying any part of it.
                     let safe = if signal.contains(submitted) { String::new() } else { signal.chars().take(160).collect() };
                     (reply.status, ok, safe, outcome.restarted.unwrap_or(false), maybe_saved)

@@ -10,6 +10,8 @@
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
 .noesis-restart-row small { margin-inline-start: var(--theme-spacing-sm); color: var(--text-muted); }
-/* Give the three built-ins a full desktop row; don't reserve empty columns. */
-[data-tab-panel="secrets"] .ui-secret-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+/* Stretch each row independently, including the last one. */
+[data-tab-panel="secrets"] .ui-secret-tiles { display: flex; flex-wrap: wrap; gap: 12px; }
+[data-tab-panel="secrets"] .ui-secret-tile { flex: 1 1 min(100%, 24rem); min-width: 0; }
+[data-secret-builtins] { display: contents; }
 [data-secret-named] { display: contents; }

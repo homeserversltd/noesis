@@ -92,6 +92,11 @@
       "/api/v1/woodpecker/agent",
       "/api/v1/woodpecker/agent-token"
     ],
+    "secret_doors": [
+      "/api/v1/thyrsus/forge-token",
+      "/api/v1/hermes/dashboard-login",
+      "/api/v1/woodpecker/agent-token"
+    ],
     "schema_ids": [
       "caduceus.appliance.secrets.v1",
       "caduceus.appliance.stats.sample.v1",

@@ -1,6 +1,7 @@
 use crate::caduceus::{self, Client, Seat};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc}, time::{Duration, Instant}};
 use tokio::sync::{watch, Mutex, Notify, OnceCell};
 
@@ -164,14 +165,14 @@ impl System {
 }
 // Project only names and display text. Door and field metadata stay in Rust;
 // no copy of the register's schema or unknown fields goes into the Document.
-#[derive(Clone, Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq, Hash)]
 pub struct SecretLabel {
     pub name: Option<String>,
     pub label: Option<String>,
     pub about: Option<String>,
 }
 
-#[derive(Clone, Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq, Hash)]
 pub struct BuiltinSecret {
     #[serde(flatten)]
     pub display: SecretLabel,
@@ -185,7 +186,7 @@ pub struct BuiltinSecret {
 
 impl BuiltinSecret {
     pub fn declared_door(&self) -> Option<&'static str> {
-        self.door.as_deref().and_then(caduceus::declared_wire_path)
+        self.door.as_deref().and_then(caduceus::declared_secret_door)
     }
 
     pub fn write_field(&self, door: &str) -> Option<&str> {
@@ -197,6 +198,8 @@ impl BuiltinSecret {
 pub struct Secrets {
     pub builtin: Vec<BuiltinSecret>,
     pub named: Vec<SecretLabel>,
+    pub reading: bool,
+    pub builtin_version: Option<String>,
 }
 
 pub fn secret_name_valid(name: &str) -> bool {
@@ -209,8 +212,9 @@ async fn secrets(client: &Client) -> Result<Secrets, String> {
         Err(signal) if signal == "caduceus-household-config-key-missing" => return Ok(Secrets::default()),
         Err(signal) => return Err(signal),
     };
+    let entries = value["value"]["entries"].as_array().ok_or("noesis-secret-register-invalid")?;
     let mut register = Secrets::default();
-    for entry in value["value"]["entries"].as_array().into_iter().flatten() {
+    for entry in entries {
         let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_owned);
         let size = |key: &str| entry.get(key).and_then(Value::as_u64).and_then(|n| u16::try_from(n).ok());
         let display = SecretLabel { name: text("name").filter(|name| secret_name_valid(name)), label: text("label"), about: text("about") };
@@ -222,6 +226,13 @@ async fn secrets(client: &Client) -> Result<Secrets, String> {
             Some(false) => register.named.push(display),
             None => {}
         }
+    }
+    if !register.builtin.is_empty() {
+        // A fragment version tracks only the built-in form definitions, not
+        // the live posture or named entries that the page already projects.
+        let mut hash = DefaultHasher::new();
+        register.builtin.hash(&mut hash);
+        register.builtin_version = Some(format!("{:016x}", hash.finish()));
     }
     Ok(register)
 }
@@ -244,7 +255,7 @@ impl Document {
             system: System::unavailable(),
             forge: Forge::unavailable(),
             woodpecker: Woodpecker::unavailable(),
-            secrets: Secrets::default(),
+            secrets: Secrets { reading: true, ..Secrets::default() },
             notifications: crate::notifications::Notifications::default(),
             alive: Alive::unavailable("waiting-for-viewer"),
             portals: Section::unavailable("caduceus-observation-pending"),
@@ -293,13 +304,38 @@ impl Machine {
         // Serialize concurrent reads so an older reply cannot replace a newer one.
         let _read = tokio::time::timeout(Duration::from_secs(4), self.secrets_read.lock()).await
             .map_err(|_| "noesis-secret-register-busy".to_owned())?;
-        let secrets = secrets(&self.client).await?;
-        self.current.send_if_modified(|current| {
-            if current.secrets == secrets { return false; }
-            Arc::make_mut(current).secrets = secrets;
-            true
+        self.read_secrets_locked().await
+    }
+    async fn read_secrets_locked(&self) -> Result<(), String> {
+        match secrets(&self.client).await {
+            Ok(secrets) => {
+                self.current.send_if_modified(|current| {
+                    if current.secrets == secrets { return false; }
+                    Arc::make_mut(current).secrets = secrets;
+                    true
+                });
+                Ok(())
+            }
+            Err(signal) => {
+                self.current.send_if_modified(|current| {
+                    if current.secrets.reading { return false; }
+                    Arc::make_mut(current).secrets.reading = true;
+                    true
+                });
+                Err(signal)
+            }
+        }
+    }
+    fn retry_secrets(self: &Arc<Self>) {
+        if !self.snapshot().secrets.reading || self.viewers.load(Ordering::SeqCst) == 0 { return; }
+        let machine = self.clone();
+        // Do not queue behind an explicit read or delay the other observations.
+        tokio::spawn(async move {
+            let Ok(_read) = machine.secrets_read.try_lock() else { return; };
+            if machine.snapshot().secrets.reading && machine.viewers.load(Ordering::SeqCst) > 0 {
+                let _ = machine.read_secrets_locked().await;
+            }
         });
-        Ok(())
     }
     pub fn viewer(self: &Arc<Self>) -> Option<Viewer> {
         self.viewers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 64).then_some(n + 1)).ok()?;
@@ -550,7 +586,10 @@ pub async fn collect(machine: Arc<Machine>) {
             document = work => {
                 if !alive_due || machine.viewers.load(Ordering::SeqCst) > 0 { machine.publish(document); }
                 if common_due { last_common = Some(Instant::now()); }
-                if alive_due { last_alive = Some(Instant::now()); }
+                if alive_due {
+                    last_alive = Some(Instant::now());
+                    machine.retry_secrets();
+                }
             }
             _ = machine.activity.notified() => {
                 if forced { machine.refresh.store(true, Ordering::SeqCst); }

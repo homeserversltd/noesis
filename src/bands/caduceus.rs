@@ -53,13 +53,17 @@ pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/bandwidth/measure";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 
-pub fn declared_wire_path(candidate: &str) -> Option<&'static str> {
+pub fn declared_secret_door(candidate: &str) -> Option<&'static str> {
     static PATHS: OnceLock<Vec<String>> = OnceLock::new();
     PATHS.get_or_init(|| {
         let surface: Value = serde_json::from_str(include_str!("ui/face-surface.json"))
             .expect("compiled face surface JSON");
-        surface["caduceus"]["wire_paths"].as_array().expect("compiled wire paths").iter()
-            .map(|path| path.as_str().expect("compiled wire path").to_owned()).collect()
+        let caduceus = &surface["caduceus"];
+        let wire_paths = caduceus["wire_paths"].as_array().expect("compiled wire paths");
+        caduceus["secret_doors"].as_array().expect("compiled secret doors").iter()
+            .map(|door| door.as_str().expect("compiled secret door"))
+            .filter(|door| wire_paths.iter().any(|path| path.as_str() == Some(*door)))
+            .map(str::to_owned).collect()
     }).iter().map(String::as_str).find(|path| *path == candidate)
 }
 

@@ -23,7 +23,35 @@
   const aboutInput = document.querySelector('[data-secret-form="any"] input[name="about"]');
   if (aboutInput) aboutInput.required = false;
   document.querySelectorAll('[data-secret-disabled]').forEach(form => disable(form, true));
+
+  // The server owns built-in form shapes. Only a change to their definitions
+  // replaces this slot; named tiles and ordinary posture pulls stay in place.
+  const builtins = document.querySelector('[data-secret-builtins]');
+  let mountedVersion = builtins?.dataset.secretVersion;
+  let loadingBuiltins = false;
+  async function projectBuiltins() {
+    if (!builtins || loadingBuiltins || builtins.dataset.secretVersion === mountedVersion) return;
+    const requested = builtins.dataset.secretVersion;
+    loadingBuiltins = true;
+    try {
+      const response = await fetch('/secrets/builtin-tiles', { cache: 'no-store' });
+      if (!response.ok) return;
+      const fragment = await response.json();
+      if ((fragment.version ?? undefined) !== builtins.dataset.secretVersion) return;
+      const mold = document.createElement('template');
+      mold.innerHTML = fragment.html;
+      mold.content.querySelectorAll('[data-secret-disabled]').forEach(form => disable(form, true));
+      builtins.replaceChildren(mold.content);
+      mountedVersion = builtins.dataset.secretVersion;
+    } catch (_) {
+      // Keep the mounted forms; another observation can retry the fragment.
+    } finally {
+      loadingBuiltins = false;
+      if (builtins.dataset.secretVersion !== requested) projectBuiltins();
+    }
+  }
   document.addEventListener('noesis:projected', () => {
+    projectBuiltins();
     document.querySelectorAll(selector).forEach(form => {
       if (form.dataset.secretForm === 'named') {
         form.querySelector('.ui-secret-tile__label').textContent = form.dataset.secretLabel || form.dataset.secretName;
@@ -43,7 +71,7 @@
   });
 
   function refusal(signal, status, maybeSaved = false) {
-    if (maybeSaved || signal === 'keyman-secret-reply-invalid') return 'The box may have saved it; put it again to be sure.';
+    if (maybeSaved) return 'The box may have saved it; put it again to be sure.';
     if (signal === 'noesis-secret-door-undeclared') return 'This box has no door for it';
     if (status === 401 || status === 403) return 'Enter Admin Mode and try again.';
     if (status === 423) return 'Unlock the vault and try again.';
