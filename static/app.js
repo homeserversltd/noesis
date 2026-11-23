@@ -64,6 +64,15 @@
       document.querySelectorAll('[data-stat-tile]').forEach(tile => {
         const meter = tile.querySelector('meter');
         tile.dataset.state = meter && meter.value >= meter.high ? 'warning' : 'normal';
+        if (!tile.classList.contains('ui-stat-tile--raised')) return;
+        // meter.value defaults to zero when the reading is absent.
+        const value = meter?.getAttribute('value')?.trim();
+        const percent = value ? Number(value) : NaN;
+        if (Number.isFinite(percent)) {
+          tile.dataset.band = percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
+        } else {
+          delete tile.dataset.band;
+        }
       });
       document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
     } catch (_) { if (!document.hidden) connection.textContent = 'Live updates are not available yet'; }

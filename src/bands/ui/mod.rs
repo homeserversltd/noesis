@@ -161,8 +161,14 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
     } }
 }
 fn data(name: &str, value: String) -> DataSeat { DataSeat::new(name, Some(value)).expect("static data seat") }
-fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> StatTile {
-    let mut tile = StatTile::new(title, meter.and_then(|m| m.label.as_deref()).unwrap_or("—"));
+fn raised_tile(title: &str, glyph: &str, reading: &str) -> StatTile {
+    let mut tile = StatTile::new(title, reading);
+    tile.raised = true;
+    tile.glyph = Some(glyph.into());
+    tile
+}
+fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> StatTile {
+    let mut tile = raised_tile(title, glyph, meter.and_then(|m| m.label.as_deref()).unwrap_or("—"));
     tile.percent = meter.and_then(|m| m.width).map(|width| width.clamp(0.0, 100.0) as u8);
     tile.detail = meter.and_then(|m| m.details.clone());
     tile.seats = StatTileSeats {
@@ -175,16 +181,16 @@ fn system_tile(title: &str, path: &str, meter: Option<&Meter>, gpu: bool) -> Sta
     tile
 }
 fn admin_tabs(state: &Document) -> SubTabs {
-    let mut temperature = StatTile::new("Temperature", state.system.temperature.as_deref().unwrap_or("—"));
+    let mut temperature = raised_tile("Temperature", "℃", state.system.temperature.as_deref().unwrap_or("—"));
     temperature.seats.reading.push(data("data-bind", "system.temperature".into()));
-    let mut uptime = StatTile::new("Uptime", state.system.uptime.as_deref().unwrap_or("—"));
+    let mut uptime = raised_tile("Uptime", "◷", state.system.uptime.as_deref().unwrap_or("—"));
     uptime.seats.reading.push(data("data-bind", "system.uptime".into()));
-    let mut gpu = system_tile("GPU", "gpu", state.system.gpu.as_ref(), true);
+    let mut gpu = system_tile("GPU", "▦", "gpu", state.system.gpu.as_ref(), true);
     if state.system.gpu.is_none() { gpu.seats.tile.push(data("data-initial-hidden", "true".into())); }
     let system = StatTiles { label: "System".into(), tiles: vec![
-        system_tile("CPU", "cpu", Some(&state.system.cpu), false),
-        system_tile("RAM", "ram", Some(&state.system.ram), false),
-        system_tile("Disk /", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
+        system_tile("CPU", "↗", "cpu", Some(&state.system.cpu), false),
+        system_tile("RAM", "◒", "ram", Some(&state.system.ram), false),
+        system_tile("Disk /", "⌂", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
     ] };
     let marker = |name: &str| DataSeat::new(name, None).expect("static data seat");
     let row = |label: &str, action: &str, name: &str, min, max, new_password, form_seats, status, status_seats, feedback, good| SettingRow {
