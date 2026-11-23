@@ -18,13 +18,15 @@
       "local-ai/card",
       "local-ai/library",
       "local-ai/memory",
-      "local-ai/slot",
+      "local-ai/slot/brain",
+      "local-ai/slot/ear",
+      "local-ai/slot/embed",
       "local-ai/edition",
       "network/bandwidth/measure",
       "network/device/wifi/radio",
       "notifications",
-      "notifications/accept",
-      "notifications/dismiss",
+      "notifications/{id}/accept",
+      "notifications/{id}/dismiss",
       "portals",
       "schema",
       "storage/vault/unlock",
@@ -84,16 +86,13 @@
       "caduceus.appliance.stats.history.v1",
       "caduceus.doors.readback.v1",
       "caduceus.hermes.alive.v1",
-      "caduceus.hermes.dashboard-login.v1",
       "caduceus.notifications.v1",
       "caduceus.network.speedtest.v1",
       "caduceus.portals.v2",
       "caduceus.thyrsus.forge-token.v1",
       "caduceus.thyrsus.forge.v1",
       "caduceus.update.history.v1",
-      "caduceus.update.status.v1",
-      "caduceus.woodpecker.agent-token.v1",
-      "caduceus.woodpecker.agent.v1"
+      "caduceus.update.status.v1"
     ]
   }
 }
