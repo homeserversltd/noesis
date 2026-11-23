@@ -1,11 +1,15 @@
 mod assets;
-use crate::living::{BuiltinSecret, Document, Indicator, Meter, Portal};
-use maud::{html, Markup, PreEscaped, DOCTYPE};
+use crate::living::{Document, Indicator, Meter, Portal};
+use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{Button, ButtonTone, Card, CardBody};
-use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SecretTiles, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
+use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
+
+use crate::living::BuiltinSecret;
+use maud::PreEscaped;
+use xenia_kit::composite::{SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SecretTiles};
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
