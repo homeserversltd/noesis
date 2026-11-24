@@ -46,6 +46,7 @@ pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const WIFI_RADIO: &str = "/api/v1/network/device/wifi/radio";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/bandwidth/measure";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
+const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 
 #[derive(Clone)]
 pub struct Client {
@@ -80,6 +81,16 @@ pub fn signal(value: &Value, fallback: &str) -> String {
         .unwrap_or(fallback).chars().take(160).collect()
 }
 
+pub fn reply_schema_matches(value: &Value, path: &str, former: &str) -> bool {
+    let schema = value.get("schema").and_then(Value::as_str);
+    if schema != Some(STAFF_RECEIPT_SCHEMA) { return schema == Some(former); }
+
+    let Some(path) = path.strip_prefix("/api/v1/") else { return false; };
+    let (noun, verb) = path.rsplit_once('/').unwrap_or((path, ""));
+    value.pointer("/stop/noun").and_then(Value::as_str) == Some(noun)
+        && value.pointer("/stop/verb").and_then(Value::as_str) == Some(verb)
+}
+
 pub struct Seat {
     id: &'static str,
     required: Vec<String>,
@@ -90,15 +101,23 @@ impl Seat {
         if value.get("schema").and_then(Value::as_str) != Some(self.id) {
             return Err(format!("caduceus-schema-foreign:{}", self.id));
         }
-        self.accepts_payload(value)
+        self.require_fields(value)
     }
 
-    pub fn accepts_payload(&self, value: &Value) -> Result<(), String> {
-        // Thyrsus's bare payloads need not carry a schema tag. The loaded seat
-        // owns the kernel; an explicitly supplied foreign tag is still desync.
-        if value.get("schema").is_some_and(|schema| schema.as_str() != Some(self.id)) {
+    pub fn accepts_reply(&self, value: &Value, path: &str) -> Result<(), String> {
+        if !reply_schema_matches(value, path, self.id) {
             return Err(format!("caduceus-schema-foreign:{}", self.id));
         }
+        self.require_fields(value)
+    }
+
+    pub fn accepts_reply_payload(&self, value: &Value, path: &str) -> Result<(), String> {
+        // Thyrsus's former payload can be untagged, but still needs its fields.
+        if value.get("schema").is_none() { self.require_fields(value) }
+        else { self.accepts_reply(value, path) }
+    }
+
+    fn require_fields(&self, value: &Value) -> Result<(), String> {
         if self.required.iter().any(|key| value.get(key).is_none()) {
             return Err(format!("caduceus-schema-kernel-missing:{}", self.id));
         }

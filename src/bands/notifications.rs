@@ -32,7 +32,7 @@ impl Default for Notifications {
 pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
     let result = async {
         let value = client.get(caduceus::NOTIFICATIONS).await?;
-        seat.as_ref().map_err(Clone::clone)?.accepts(&value)?;
+        seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
         // A projection, not a second schema seat or a saved response body.
         // Missing optional fields take the primitive path; unknown kinds remain readable.
         let rows: Vec<_> = value.get("notifications").and_then(Value::as_array).into_iter().flatten()

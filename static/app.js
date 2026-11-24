@@ -194,6 +194,16 @@
     } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
     return null;
   }
+  const updateStatusPath = '/update/status', updateHistoryPath = '/update/history';
+  function updateReplyMatches(value, former, path) {
+    if (value?.schema !== 'caduceus.staff.receipt.v1') return value?.schema === former;
+    // These Noesis relay paths omit the upstream /api/v1 prefix.
+    const target = path.slice(1);
+    const slash = target.lastIndexOf('/');
+    const noun = slash < 0 ? target : target.slice(0, slash);
+    const verb = slash < 0 ? '' : target.slice(slash + 1);
+    return value.stop?.noun === noun && value.stop?.verb === verb;
+  }
   const updateReplyOK = value => value?.ok === true && value.converged !== false &&
     (value.doorSignal === undefined || value.doorSignal === 'none');
   function updateRunTime(value) {
@@ -209,9 +219,9 @@
     updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
   }
   function renderUpdateStatus(status, history, service, waiting) {
-    const statusReady = status?.schema === 'caduceus.update.status.v1' && updateReplyOK(status) &&
+    const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusPath) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
-    const historyReady = history?.schema === 'caduceus.update.history.v1' && updateReplyOK(history) &&
+    const historyReady = updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryPath) && updateReplyOK(history) &&
       Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
         (run.finished_at == null || typeof run.finished_at === 'string') &&
         (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
@@ -273,7 +283,7 @@
       } catch (_) { return null; }
     };
     const [status, history, service, count] = await Promise.all([
-      read('/update/status'), read('/update/history'), read('/update/service'), waiting,
+      read(updateStatusPath), read(updateHistoryPath), read('/update/service'), waiting,
     ]);
     if (!admin() || generation !== updatesGeneration) return;
     renderUpdateStatus(status, history, service, count);

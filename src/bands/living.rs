@@ -231,8 +231,8 @@ impl Drop for Viewer {
     }
 }
 
-fn accept(seat: &Result<Seat, String>, value: &Value) -> Result<(), String> {
-    seat.as_ref().map_err(Clone::clone)?.accepts(value)
+fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), String> {
+    seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
 }
 pub async fn power_factor(client: &Client) -> Result<f64, String> {
     match client.get(caduceus::POWER_CALIBRATION).await {
@@ -251,7 +251,7 @@ pub fn power_suffix(factor: f64) -> String {
 async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     let result = async {
         let value = client.get(caduceus::ALIVE).await?;
-        accept(seat, &value)?;
+        accept(seat, &value, caduceus::ALIVE)?;
         let count = value.get("alive").and_then(Value::as_u64).ok_or("caduceus-hermes-alive-invalid")?;
         Ok::<_, String>(Alive { value: Some(count), signal: String::new(),
             observed_at: value.get("observed_at").and_then(Value::as_str).map(str::to_owned) })
@@ -271,12 +271,12 @@ fn on_this_box(key: &str, block: &Value) -> bool {
 async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
     let result = async {
         let doors = client.get(caduceus::DOORS).await?;
-        accept(doors_seat, &doors)?;
+        accept(doors_seat, &doors, caduceus::DOORS)?;
         let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
             .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
         if !present { return Ok::<_, String>((Vec::new(), System::unavailable())); }
         let value = client.get(caduceus::STATS).await?;
-        accept(stats_seat, &value)?;
+        accept(stats_seat, &value, caduceus::STATS)?;
         let factor = power_factor(client).await.unwrap_or(1.0);
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
@@ -341,7 +341,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
-        let value = client.get(caduceus::PORTALS).await?; accept(seat, &value)?;
+        let value = client.get(caduceus::PORTALS).await?; accept(seat, &value, caduceus::PORTALS)?;
         let entries: Vec<PortalEntry> = serde_json::from_value(value.get("entries").cloned().unwrap_or(Value::Null))
             .map_err(|_| "caduceus-portals-entries-invalid")?;
         let rows: Vec<_> = entries.into_iter().map(Portal::from_entry).collect();
@@ -352,7 +352,7 @@ async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal
 async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
     let result = async {
         let value = client.get(caduceus::FORGE).await?;
-        seat.as_ref().map_err(Clone::clone)?.accepts_payload(&value)?;
+        seat.as_ref().map_err(Clone::clone)?.accepts_reply_payload(&value, caduceus::FORGE)?;
         // This household's forge is fixed by Thyrsus law. Never project an
         // arbitrary upstream string (or any other reply field) into the face.
         if value.get("forge").and_then(Value::as_str) != Some("git.home.arpa") {
@@ -377,7 +377,8 @@ async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
 async fn woodpecker(client: &Client) -> Woodpecker {
     let result = async {
         let value = client.get(caduceus::WOODPECKER_AGENT).await.map_err(|_| "caduceus-woodpecker-unavailable")?;
-        if value.get("schema").is_some_and(|s| s.as_str() != Some(caduceus::WOODPECKER_AGENT_SCHEMA)) {
+        if value.get("schema").is_some()
+            && !caduceus::reply_schema_matches(&value, caduceus::WOODPECKER_AGENT, caduceus::WOODPECKER_AGENT_SCHEMA) {
             return Err("caduceus-woodpecker-schema-foreign");
         }
         let token_present = value.get("token_present").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;
