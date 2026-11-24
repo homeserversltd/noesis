@@ -455,26 +455,76 @@
     finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
   });
   let changing = false;
+  const portalForm = modal.querySelector('[data-portal-add]');
+  const portalNameError = portalForm.querySelector('[data-portal-name-error]');
+  const portalError = portalForm.querySelector('[data-portal-add-error]');
+  function clearPortalErrors() {
+    for (const slot of [portalNameError, portalError]) { slot.textContent = ''; slot.hidden = true; }
+    portalForm.querySelector('.form-actions').before(portalError);
+  }
+  function resetPortalForm() {
+    portalForm.reset(); clearPortalErrors();
+    portalForm.querySelectorAll('details').forEach(details => { details.open = false; });
+  }
+  function portalFailure(message, field) {
+    const slot = field === 'name' ? portalNameError : portalError;
+    if (field && field !== 'name') {
+      const input = portalForm.elements.namedItem(field);
+      const bubble = input.closest('[data-portal-more]');
+      if (bubble) bubble.open = true;
+      input.after(slot);
+    }
+    slot.textContent = message; slot.hidden = false;
+  }
   async function change(slug, method, body) {
     if (!admin() || changing) return;
     changing = true;
     feedback.textContent = 'Saving…';
     try {
       const response = await fetch(`/portals/${encodeURIComponent(slug)}`, { method, headers: actionHeaders(), body: JSON.stringify(body) });
-      const receipt = await response.json();
-      if (!response.ok || receipt.ok === false || receipt.converged === false) throw new Error('change unavailable');
+      let receipt;
+      try { receipt = await response.json(); } catch (_) { throw { unreadable: true, status: response.status }; }
+      if (!response.ok || receipt.ok === false || receipt.converged === false) throw { status: response.status, receipt };
       feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.'; modal.hidden = true;
+      if (method === 'PUT') resetPortalForm();
       // The collector and the single projector own the cards, never this intent.
-    } catch (_) { feedback.textContent = 'Your portal could not be changed. Please try again.'; }
+    } catch (failure) {
+      if (method === 'DELETE') feedback.textContent = 'Your portal could not be changed. Please try again.';
+      else {
+        feedback.textContent = '';
+        const receipt = failure.receipt || {};
+        const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
+        if (signal === 'noesis-portal-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
+        else if (signal === 'noesis-portal-slug-invalid') portalFailure("That name can't be used. Use letters or numbers.", 'name');
+        else if (failure.status === 401 || failure.status === 403) portalFailure('Admin Mode has ended. Enter your PIN again.');
+        else if (failure.unreadable || !failure.status || failure.status >= 500 || ['noesis-portal-store-unavailable', 'caduceus-unreachable', 'caduceus-busy'].includes(signal)) portalFailure("Your box couldn't save it just now. Try again in a moment.");
+        else portalFailure("Your box couldn't save this portal. Check the addresses and try again.");
+      }
+    }
     finally { changing = false; }
   }
   document.addEventListener('submit', event => {
     const form = event.target.closest('[data-portal-add]'); if (!form) return;
-    event.preventDefault(); if (!admin() || !form.reportValidity()) return;
-    const data = new FormData(form), name = String(data.get('name') || '');
+    event.preventDefault(); if (!admin()) return;
+    clearPortalErrors();
+    const data = new FormData(form), name = String(data.get('name') || '').trim();
+    if (!name) { portalFailure('Give the portal a name.', 'name'); return; }
+    if (!/[\p{Alphabetic}\p{Number}]/u.test(name)) { portalFailure("That name can't be used. Use letters or numbers.", 'name'); return; }
     const slug = name.toLowerCase().replace(/[^\p{Alphabetic}\p{Number}]+/gu, '-');
-    change(slug, 'PUT', { name, description: String(data.get('description') || ''), services: String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
-      type: String(data.get('type') || 'systemd'), port: data.get('port') ? Number(data.get('port')) : null, localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
+    const type = String(data.get('type') || 'link');
+    const portInput = form.elements.namedItem('port');
+    const port = portInput.value;
+    if (type !== 'link' && (portInput.validity.badInput || (port && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)))) {
+      portalFailure('Use a number from 1 to 65535.', 'port'); return;
+    }
+    for (const field of ['localURL', 'remoteURL']) {
+      const value = String(data.get(field) || '');
+      if (value && (!/^(https?:\/\/|\/(?!\/))/i.test(value) || /[\s\\]/u.test(value))) {
+        portalFailure('Start with http:// or https://, or / for a page on this box.', field); return;
+      }
+    }
+    change(slug, 'PUT', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
+      type, port: type === 'link' || !port ? null : Number(port), localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
@@ -485,7 +535,7 @@
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
 
-    if (event.target.closest('[data-add-portal-open]')) { if (admin()) { modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
+    if (event.target.closest('[data-add-portal-open]')) { if (admin()) { resetPortalForm(); modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));

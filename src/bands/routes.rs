@@ -508,6 +508,19 @@ async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap
         return refusal(StatusCode::BAD_REQUEST, "noesis-portal-slug-invalid");
     }
     let started = std::time::Instant::now();
+    if method == Method::PUT {
+        let entries = match machine.client.request(Method::GET, caduceus::PORTALS, None, &headers).await
+            .and_then(|reply| reply.json())
+            .ok()
+            .and_then(|value| value.get("entries").and_then(|entries| entries.as_array()).cloned()) {
+                Some(entries) if entries.iter().all(|entry| entry.get("name").and_then(|name| name.as_str()).is_some()) => entries,
+                _ => return refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-portal-store-unavailable"),
+            };
+        if entries.iter().any(|entry| entry.get("name").and_then(|name| name.as_str())
+            .is_some_and(|name| crate::living::portal_slug(name) == slug)) {
+            return refusal(StatusCode::CONFLICT, "noesis-portal-exists");
+        }
+    }
     let path = caduceus::PORTAL_ITEM.replace("{slug}", &slug);
     let reply = machine.client.request(method.clone(), &path, Some(body.to_vec()), &headers).await;
     match reply {

@@ -2,7 +2,7 @@ mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{Button, ButtonTone, Card, CardBody};
-use xenia_kit::composite::{EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
+use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
@@ -38,6 +38,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             title { "HomeSI" }
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
+            link rel="stylesheet" href="/static/crown/shell/explain.css";
             @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/library/{sheet}")); }
             link rel="stylesheet" href="/static/crown/packs/portals.css";
             link rel="stylesheet" href="/static/crown/packs/stats.css";
@@ -45,6 +46,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/crown/vendor/fontawesome/css/all.min.css";
             link rel="stylesheet" href="/static/app.css";
             script src="/static/crown/theme.js" defer {}
+            script src="/static/crown/explain.js" defer {}
+            script src="/static/crown/choice.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
         }
@@ -141,16 +144,32 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
                         div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close data-modal-close aria-label="Close" { "×" } }
-                        form class="portal-form" data-portal-add {
-                            @for (name, label) in [("name", "Name"), ("description", "Description"), ("localURL", "Local URL")] {
-                                div class="form-group" { label for=(format!("portal-{name}")) { (label) } input id=(format!("portal-{name}")) name=(name) required[name == "name"] maxlength="2048"; }
+                        form class="portal-form" data-portal-add novalidate {
+                            @for (name, label, hint) in [
+                                ("name", "Name", "The name on the tile. Two portals can't share a name."),
+                                ("description", "Description", "One short line under the name, so everyone knows what it's for."),
+                                ("localURL", "Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa, or a page on this box like /manual/.")
+                            ] {
+                                div class="form-group" {
+                                    label for=(format!("portal-{name}")) { (label) button type="button" data-explain-dot data-explain-hint=(hint) aria-label=(format!("About {label}")) aria-expanded="false" { "ⓘ" } }
+                                    input id=(format!("portal-{name}")) name=(name) maxlength="2048";
+                                    @if name == "name" { p class="error-text" data-portal-name-error role="alert" hidden {} }
+                                }
                             }
-                            details { summary { "More options" }
-                                div class="form-group" { label for="portal-services" { "Services (comma-separated)" } input id="portal-services" name="services"; }
-                                div class="form-group" { label for="portal-type" { "Type" } input id="portal-type" name="type" value="systemd"; }
-                                div class="form-group" { label for="portal-port" { "Port" } input id="portal-port" name="port" type="number" min="1" max="65535"; }
-                                div class="form-group" { label for="portal-remote" { "Remote URL" } input id="portal-remote" name="remoteURL"; }
+                            div class="form-group" {
+                                label { "Kind" button type="button" data-explain-dot data-explain-hint="What sits behind the tile. Open the list: each choice says what it means." aria-label="About Kind" aria-expanded="false" { "ⓘ" } }
+                                (Choice { name: "type".into(), label: "Kind".into(), options: vec![
+                                    ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true },
+                                    ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. The box keeps an eye on it.".into(), checked: false },
+                                    ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "Runs here, started by a script. Changes need a restart.".into(), checked: false },
+                                ], seats: vec![] })
                             }
+                            (CollapsibleBubble { title: "More options".into(), line: "Programs, port and outside address".into(), open: false, seats: vec![marker("data-portal-more")], body: html! {
+                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" button type="button" data-explain-dot data-explain-hint="The background programs behind this app, like jellyfin. Separate several with commas. The box watches whether they're running." aria-label="About Programs that run it" aria-expanded="false" { "ⓘ" } } input id="portal-services" name="services"; }
+                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" button type="button" data-explain-dot data-explain-hint="The number the app listens on, like 8096." aria-label="About Port" aria-expanded="false" { "ⓘ" } } input id="portal-port" name="port" type="number" min="1" max="65535"; }
+                                div class="form-group" { label for="portal-remote" { "Address from outside your home" button type="button" data-explain-dot data-explain-hint="Only used when the home address is empty. Leave it blank if you're not sure." aria-label="About Address from outside your home" aria-expanded="false" { "ⓘ" } } input id="portal-remote" name="remoteURL"; }
+                            } })
+                            p class="error-text" data-portal-add-error role="alert" hidden {}
                             div class="form-actions" { (Button::new("Add Portal")) }
                         }
                     }
@@ -308,6 +327,7 @@ const LIBRARY: &[&str] = &[
     "_card.css",
     "_checkbox.css",
     "_collapsible.css",
+    "_choice.css",
     "_editable-field.css",
     "_file-input.css",
     "_icon-button.css",
