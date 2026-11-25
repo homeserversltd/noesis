@@ -5,6 +5,20 @@
   const opener = document.querySelector('[data-notifications-open]');
   if (!app || !modal || !opener) return;
   const list = modal.querySelector('[data-notifications-list]');
+  const hiddenList = modal.querySelector('[data-notifications-hidden-list]');
+  const mainView = modal.querySelector('[data-notifications-view="main"]');
+  const hiddenView = modal.querySelector('[data-notifications-view="hidden"]');
+
+  function pauseLists(paused) {
+    [list, hiddenList].forEach(node => {
+      if (paused) node.dataset.bindPaused = 'true';
+      else delete node.dataset.bindPaused;
+    });
+  }
+  function showHidden(hidden) {
+    mainView.hidden = hidden;
+    hiddenView.hidden = !hidden;
+  }
 
   const admin = () => app.dataset.adminMode === 'true';
   let pending = null;
@@ -18,6 +32,7 @@
     });
   }
   function open(enabled) {
+    showHidden(false);
     modal.classList.toggle('open', enabled);
     modal.setAttribute('aria-hidden', String(!enabled));
     if (enabled) {
@@ -25,7 +40,7 @@
       modal.querySelector('[data-notifications-modal-close]').focus();
       refresh();
     } else {
-      if (!pending) { delete list.dataset.bindPaused; refresh(); }
+      if (!pending) { pauseLists(false); refresh(); }
       opener.focus();
     }
   }
@@ -36,6 +51,10 @@
     'link-up-accept-on-homeserver': 'Open Notifications on your HomeServer to accept or dismiss this request.',
     'caduceus-administrative-pin-required': 'Exit Admin Mode and enter it again, then try again.',
     'caduceus-administrative-pin-invalid': 'Exit Admin Mode and enter it again, then try again.',
+    'notification-act-on-homeserver': 'The HomeServer keeps this list, and this body cannot change it yet.',
+    'notification-gateway-unreachable': 'Your HomeServer did not answer. Please try again.',
+    'notification-absent': 'That notification is already gone.',
+    'notification-unavailable': 'This could not be reached. Please try again.',
   };
   async function act(row, action) {
     if (!admin() || pending !== null) return;
@@ -47,10 +66,10 @@
       ? { names: [...form.querySelectorAll('input[name="names"]')].map(input => input.value.trim()) } : {};
 
     pending = row.dataset.id;
-    list.dataset.bindPaused = 'true';
+    pauseLists(true);
     sync();
     const feedback = row.querySelector('[data-notification-feedback]');
-    feedback.textContent = action === 'accept' ? 'Accepting…' : 'Dismissing…';
+    feedback.textContent = action === 'accept' ? 'Accepting…' : 'Working…';
     try {
       const sending = fetch(`/notifications/${encodeURIComponent(pending)}/${action}`, {
         method: 'POST', cache: 'no-store',
@@ -64,34 +83,70 @@
           .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
         feedback.textContent = messages[signal] || 'This request could not be changed. Please try again.';
       } else {
-        feedback.textContent = action === 'accept' ? 'Accepted. Updating notifications…' : 'Dismissed. Updating notifications…';
+        feedback.textContent = action === 'accept' ? 'Accepted. Updating notifications…' : 'Done. Updating notifications…';
         // A successful receipt is not a private state transition. The next
         // Caduceus observation supplies Accepted, Dismissed or the empty list.
-        delete list.dataset.bindPaused;
+        pauseLists(false);
         refresh();
       }
     } catch (_) {
       feedback.textContent = 'This request could not be changed. Please try again.';
     } finally {
       pending = null;
-      if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { delete list.dataset.bindPaused; refresh(); }
+      if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { pauseLists(false); refresh(); }
+      sync();
+    }
+  }
+  async function press(row) {
+    if (pending !== null) return;
+    const verb = row.closest('[data-notifications-hidden-list]') ? 'unhide' : 'hide';
+    const wasAdmin = app.dataset.adminMode === 'true';
+    pending = row.dataset.id;
+    pauseLists(true);
+    sync();
+    const feedback = row.querySelector('[data-notification-feedback]');
+    feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
+    try {
+      const response = await fetch(`/notifications/${encodeURIComponent(pending)}/${verb}`, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1' },
+        body: '{}',
+      });
+      const receipt = await response.json();
+      if (!response.ok || receipt.ok !== true) {
+        const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
+          .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
+        feedback.textContent = messages[signal] || 'This could not be changed. Please try again.';
+      } else {
+        feedback.textContent = 'Updating notifications…';
+        pauseLists(false);
+        refresh();
+      }
+    } catch (_) {
+      feedback.textContent = 'This could not be changed. Please try again.';
+    } finally {
+      pending = null;
+      if (modal.getAttribute('aria-hidden') === 'true' || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
       sync();
     }
   }
   document.addEventListener('click', event => {
     if (event.target.closest('[data-notifications-open]')) { open(true); return; }
     if (event.target.closest('[data-notifications-modal-close]')) { open(false); return; }
-    const dismiss = event.target.closest('[data-notification-dismiss]');
-    if (dismiss) act(dismiss.closest('[data-notification]'), 'dismiss');
+    if (event.target.closest('[data-notifications-hidden-open] button')) { showHidden(true); modal.querySelector('[data-notifications-back] button').focus(); return; }
+    if (event.target.closest('[data-notifications-back] button')) { showHidden(false); modal.querySelector('[data-notifications-hidden-open] button').focus(); return; }
+    const button = event.target.closest('[data-notification-act]');
+    if (button && button.dataset.verb === 'accept') { act(button.closest('[data-notification]'), button.dataset.verb); return; }
+    const hide = event.target.closest('[data-notification-hide]');
+    if (hide) press(hide.closest('[data-notification]'));
   });
   document.addEventListener('submit', event => {
     const form = event.target.closest('[data-notification-accept]');
     if (!form) return;
     event.preventDefault();
-    act(form.closest('[data-notification]'), 'accept');
   });
   modal.addEventListener('input', event => {
-    if (event.target.matches('input[name="names"]')) list.dataset.bindPaused = 'true';
+    if (event.target.matches('input[name="names"]')) pauseLists(true);
   });
   document.addEventListener('keydown', event => {
     if (modal.getAttribute('aria-hidden') !== 'false') return;
@@ -103,9 +158,14 @@
     }
   });
   new MutationObserver(() => {
-    if (!admin() && !pending) { delete list.dataset.bindPaused; refresh(); }
+    if (!admin() && !pending) { pauseLists(false); refresh(); }
     sync();
   }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
-  document.addEventListener('noesis:projected', sync);
+  document.addEventListener('noesis:projected', () => {
+    sync();
+    const label = modal.querySelector('[data-notifications-hidden-label]');
+    const button = modal.querySelector('[data-notifications-hidden-open] button');
+    if (label && button && label.textContent) button.textContent = label.textContent;
+  });
   sync();
 })();
