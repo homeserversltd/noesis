@@ -84,7 +84,7 @@ pub fn modal(state: &Notifications) -> Markup {
     html! { div class="modal-backdrop" data-notifications-modal-backdrop aria-hidden="true" {
         section class="modal" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" {
             h2 id="notifications-modal-title" { "Notifications" }
-            div class="modal-body" {
+            div class="modal-body modal-content" {
                 div data-notifications-view="main" {
                     div data-notifications-list data-bind-each="notifications.rows" {
                         template { (notification(None, false)) }
@@ -169,7 +169,7 @@ pub async fn unhide(State(machine): State<Arc<Machine>>, Path(id): Path<String>,
 }
 async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap) -> Response {
     if !crate::routes::mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
+    if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || id.bytes().any(|byte| byte < 0x20 || byte == 0x7f) { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
     let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/notifications/").expect("static notification route");
     url.path_segments_mut().expect("hierarchical notification route").pop_if_empty().push(&id).push(action);
     let started = std::time::Instant::now();
