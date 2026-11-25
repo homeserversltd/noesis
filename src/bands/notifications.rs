@@ -25,6 +25,9 @@ pub struct Notification {
     pub has_body: bool,
     pub has_act: bool,
     pub has_names: bool,
+    pub hide_name: String,
+    pub unhide_name: String,
+    pub act_name: String,
 }
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Notifications {
@@ -64,10 +67,13 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                 });
                 let act_verb = act.and_then(|action| action.get("verb")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_label = act.and_then(|action| action.get("label")).and_then(Value::as_str).unwrap_or("").to_owned();
+                let hide_name = NotificationTile::button_name("Hide", &title, &tag).unwrap_or_default();
+                let unhide_name = NotificationTile::button_name("Unhide", &title, &tag).unwrap_or_default();
+                let act_name = NotificationTile::button_name(&act_label, &title, &tag).unwrap_or_default();
                 Notification { id, title, has_names: !name_fields.is_empty(), names, name_fields, tag,
                     tone: tone.as_str().into(), word: tone.word().unwrap_or("").into(),
                     has_mark: tone != NoticeTone::None, has_body: !body.is_empty(), body, hidden,
-                    has_act: !act_verb.is_empty() && !act_label.is_empty(), act_verb, act_label }
+                    has_act: !act_verb.is_empty() && !act_label.is_empty(), act_verb, act_label, hide_name, unhide_name, act_name }
             });
         let (hidden_rows, rows): (Vec<_>, Vec<_>) = projected.partition(|row| row.hidden);
         let count = rows.len();
@@ -119,8 +125,8 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         body: vec![data("data-bind", "body"), data("data-bind-show", "has_body")],
         fields: vec![data("data-bind-show", "has_act")],
         foot: vec![marker("data-notification-foot")],
-        act: vec![marker("data-notification-act"), data("data-bind", "act_label"), data("data-bind-attr", "data-verb:act_verb"), data("data-bind-show", "has_act"), marker("data-admin-only")],
-        hide: vec![marker("data-notification-hide")],
+        act: vec![marker("data-notification-act"), data("data-bind", "act_label"), data("data-bind-attr", "data-verb:act_verb,aria-label:act_name"), data("data-bind-show", "has_act"), marker("data-admin-only")],
+        hide: vec![marker("data-notification-hide"), data("data-bind-attr", if hidden { "aria-label:unhide_name" } else { "aria-label:hide_name" })],
         feedback: vec![marker("data-notification-feedback")],
     };
     if let Some(row) = value {
@@ -131,9 +137,9 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         if !row.has_act { seats.fields.push(marker("data-initial-hidden")); seats.act.push(marker("data-initial-hidden")); }
     }
     let fields = html! {
-        p data-notification-guest { "The owner can act on this in Admin Mode" }
+        p class="ui-notification-tile__hint" data-notification-guest { "The owner can act on this in Admin Mode" }
         form data-admin-only data-notification-accept data-bind-show="has_names" hidden[value.is_some_and(|row| !row.has_names)] {
-            p { "The first name is the portal; the rest are aliases." }
+            p class="ui-notification-tile__hint" { "The first name is the portal; the rest are aliases." }
             div data-bind-each="name_fields" {
                 template { (name_field(None)) }
                 @if let Some(row) = value { @for field in &row.name_fields { (name_field(Some(field))) } }
@@ -149,7 +155,7 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
     }.render()
 }
 fn name_field(value: Option<&Name>) -> Markup {
-    html! { label { "Name" input class="ui-input" name="names" value=(value.map(|v| v.name.as_str()).unwrap_or("")) data-bind-attr="value:name" autocomplete="off" required; } }
+    html! { label class="ui-input-label" { "Name" input class="ui-input" name="names" value=(value.map(|v| v.name.as_str()).unwrap_or("")) data-bind-attr="value:name" autocomplete="off" required; } }
 }
 
 fn refusal(status: StatusCode, signal: &str) -> Response {
