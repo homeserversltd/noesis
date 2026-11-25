@@ -85,8 +85,8 @@ pub fn modal(state: &Notifications) -> Markup {
         section class="modal" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" {
             h2 id="notifications-modal-title" { "Notifications" }
             div class="modal-body modal-content" {
-                div data-notifications-view="main" {
-                    div data-notifications-list data-bind-each="notifications.rows" {
+                div class="ui-notification-tiles" data-notifications-view="main" {
+                    div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
                         template { (notification(None, false)) }
                         p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
                         @for row in &state.rows { (notification(Some(row), false)) }
@@ -94,9 +94,9 @@ pub fn modal(state: &Notifications) -> Markup {
                     div data-notifications-hidden-open { (button(&state.hidden_label)) }
                     span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
                 }
-                div data-notifications-view="hidden" hidden {
+                div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
                     div data-notifications-back { (button("Back")) }
-                    div data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
+                    div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
                         template { (notification(None, true)) }
                         p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
                         @for row in &state.hidden_rows { (notification(Some(row), true)) }
