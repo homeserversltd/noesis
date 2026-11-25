@@ -8,6 +8,13 @@
   const hiddenList = modal.querySelector('[data-notifications-hidden-list]');
   const mainView = modal.querySelector('[data-notifications-view="main"]');
   const hiddenView = modal.querySelector('[data-notifications-view="hidden"]');
+  const updateView = modal.querySelector('[data-notifications-view="update"]');
+  const resultLine = modal.querySelector('[data-notification-result]');
+  const pinForm = updateView?.querySelector('form[data-notification-pin]');
+  const pinInput = pinForm?.querySelector('input[name="pin"]');
+  let updateId = null;
+  let updateFrom = 'main';
+  let updateGeneration = 0;
 
   function pauseLists(paused) {
     [list, hiddenList].forEach(node => {
@@ -16,8 +23,22 @@
     });
   }
   function showHidden(hidden) {
-    mainView.hidden = hidden;
-    hiddenView.hidden = !hidden;
+    showView(hidden ? 'hidden' : 'main');
+  }
+  function showView(view) {
+    mainView.hidden = view !== 'main';
+    hiddenView.hidden = view !== 'hidden';
+    if (updateView) updateView.hidden = view !== 'update';
+  }
+  function clearUpdate() {
+    updateGeneration += 1;
+    updateId = null;
+    if (pinInput) pinInput.value = '';
+    if (resultLine) {
+      resultLine.hidden = true;
+      resultLine.textContent = '';
+      delete resultLine.dataset.ok;
+    }
   }
 
   const admin = () => app.dataset.adminMode === 'true';
@@ -30,6 +51,9 @@
       // CSS controls presentation; disabled controls and the handler also reject guest intent.
       form.querySelectorAll('input, button').forEach(control => { control.disabled = !admin() || busy; });
     });
+    if (pinInput) pinInput.disabled = !admin() || pending !== null;
+    const confirm = updateView?.querySelector('[data-notification-pin-confirm]');
+    if (confirm) confirm.disabled = !admin() || pending !== null;
   }
   function open(enabled) {
     showHidden(false);
@@ -40,6 +64,7 @@
       modal.querySelector('[data-notifications-modal-close]').focus();
       refresh();
     } else {
+      clearUpdate();
       if (!pending) { pauseLists(false); refresh(); }
       opener.focus();
     }
@@ -131,17 +156,101 @@
       sync();
     }
   }
+  // A declared update-now on this body uses the open own-body route.
+  // A remote update-now first opens the target's PIN view.
+  function updateNow(row) {
+    if (!row || !updateView || !resultLine || !pinInput || !admin() || pending !== null || !window.noesisAttendanceHeaders()) return;
+    if (row.dataset.pin === 'false') { sendUpdateNow(row.dataset.id, false); return; }
+    if (row.dataset.pin !== 'true') return;
+    const tile = updateView.querySelector('[data-notification-update-tile]');
+    const label = pinForm.querySelector('[data-notification-pin-label]');
+    if (!tile || !label) return;
+    clearUpdate();
+    updateId = row.dataset.id;
+    updateFrom = row.closest('[data-notifications-hidden-list]') ? 'hidden' : 'main';
+    ['tag', 'title', 'body'].forEach(name => {
+      const source = row.querySelector(`[data-bind="${name}"]`);
+      const target = tile.querySelector(`[data-notification-update-${name}]`);
+      if (target) target.textContent = source?.textContent || '';
+    });
+    label.textContent = `${row.querySelector('[data-bind="tag"]')?.textContent || ''}'s PIN`;
+    [['[data-notification-act]', '[data-notification-pin-confirm]'],
+      ['[data-notification-hide]', '[data-initial-hidden]']].forEach(([from, to]) => {
+      const source = row.querySelector(from);
+      const target = tile.querySelector(to);
+      if (target) {
+        const name = source?.getAttribute('aria-label');
+        if (name !== null && name !== undefined) target.setAttribute('aria-label', name);
+        else target.removeAttribute('aria-label');
+      }
+    });
+    showView('update');
+    pinInput.focus();
+  }
+  function backFromUpdate() {
+    const from = updateFrom;
+    clearUpdate();
+    showView(from);
+    modal.querySelector(from === 'main' ? '[data-notifications-hidden-open] button' : '[data-notifications-back] button')?.focus();
+  }
+  async function sendUpdateNow(id, withPin) {
+    if (!id || !admin() || pending !== null || !window.noesisAttendanceHeaders() || !resultLine) return;
+    if (withPin && (!updateView || updateView.hidden || !pinInput || id !== updateId)) return;
+    const generation = updateGeneration;
+    const pin = withPin && pinInput ? pinInput.value : undefined;
+    if (pinInput) pinInput.value = '';
+    pending = id;
+    sync();
+    resultLine.hidden = false;
+    resultLine.textContent = 'Updating…';
+    delete resultLine.dataset.ok;
+    let pinRefused = false;
+    try {
+      const response = await fetch(`/notifications/${encodeURIComponent(id)}/update-now`, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1' },
+        body: JSON.stringify(withPin ? { pin } : {}),
+      });
+      let answer;
+      try { answer = await response.json(); } catch (_) { answer = null; }
+      if (generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false') {
+        const readable = answer && typeof answer.line === 'string' && answer.line.trim();
+        resultLine.textContent = readable ? answer.line : 'Update now was refused';
+        resultLine.dataset.ok = String(!!readable && answer.ok === true);
+        resultLine.hidden = false;
+        pinRefused = typeof answer?.signal === 'string' && answer.signal.startsWith('exousia-pin-');
+      }
+    } catch (_) {
+      if (generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false') {
+        resultLine.textContent = 'This could not be reached. Please try again.';
+        resultLine.dataset.ok = 'false';
+        resultLine.hidden = false;
+      }
+    } finally {
+      pending = null;
+      sync();
+      if (withPin && generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false' && updateView && !updateView.hidden) {
+        if (pinRefused && pinInput) pinInput.focus();
+        else updateView.querySelector('[data-notifications-back-update] button')?.focus();
+      }
+      refresh();
+    }
+  }
   document.addEventListener('click', event => {
     if (event.target.closest('[data-notifications-open]')) { open(true); return; }
     if (event.target.closest('[data-notifications-modal-close]')) { open(false); return; }
     if (event.target.closest('[data-notifications-hidden-open] button')) { showHidden(true); modal.querySelector('[data-notifications-back] button').focus(); return; }
     if (event.target.closest('[data-notifications-back] button')) { showHidden(false); modal.querySelector('[data-notifications-hidden-open] button').focus(); return; }
+    if (event.target.closest('[data-notifications-back-update] button')) { backFromUpdate(); return; }
+    if (event.target.closest('[data-notification-pin-confirm]')) { if (updateId) sendUpdateNow(updateId, true); return; }
     const button = event.target.closest('[data-notification-act]');
+    if (button && button.dataset.verb === 'update-now') { updateNow(button.closest('[data-notification]')); return; }
     if (button && button.dataset.verb === 'accept') { act(button.closest('[data-notification]'), button.dataset.verb); return; }
     const hide = event.target.closest('[data-notification-hide]');
     if (hide) press(hide.closest('[data-notification]'));
   });
   document.addEventListener('submit', event => {
+    if (event.target.closest('form[data-notification-pin]')) { event.preventDefault(); return; }
     const form = event.target.closest('[data-notification-accept]');
     if (!form) return;
     event.preventDefault();
@@ -152,18 +261,25 @@
   document.addEventListener('keydown', event => {
     if (modal.getAttribute('aria-hidden') !== 'false') return;
     if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
+        event.target instanceof Element && event.target.matches('input[name="pin"]') &&
+        event.target.closest('form[data-notification-pin]') === pinForm && updateView && !updateView.hidden) {
+      event.preventDefault();
+      if (updateId) sendUpdateNow(updateId, true);
+    }
+    if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
         event.target instanceof Element && event.target.matches('input[name="names"]')) {
       const row = event.target.closest('[data-notification]');
       if (row) { event.preventDefault(); act(row, 'accept'); }
     }
     if (event.key === 'Tab') {
-      const controls = [...modal.querySelectorAll('button, input, summary')].filter(node => !node.disabled && !node.closest('[hidden]') && (admin() || !node.closest('[data-admin-only]')));
+      const controls = [...modal.querySelectorAll('button, input, summary')].filter(node => !node.disabled && !node.closest('[hidden], [data-initial-hidden]') && (admin() || !node.closest('[data-admin-only]')));
       const first = controls[0], last = controls[controls.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     }
   });
   new MutationObserver(() => {
+    if (!admin() && updateView && !updateView.hidden) { clearUpdate(); showHidden(updateFrom === 'hidden'); }
     if (!admin() && !pending) { pauseLists(false); refresh(); }
     sync();
   }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
