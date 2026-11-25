@@ -50,7 +50,7 @@ Wi-Fi appears last in the Admin sections only when Caduceus reports a radio pres
 
 Hermes alive is fetched only while an SSE stream is open, never at startup or by a plain page/state request. The last dropped stream disables it and cancels outstanding polling work. Streams have independent two-second heartbeats and a 30-second lifetime; the visible browser renews and a watchdog retires a stale connection. Portal/chrome reads are coalesced at 15 seconds while viewed. One non-Hermes opening observation seeds frame zero; a successful portal change requests an immediate registry read.
 
-HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/thyrsus/forge-token`, `/hermes/dashboard-login`, `/woodpecker/agent-token`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
+HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/thyrsus/forge-token`, `/hermes/dashboard-login`, `/woodpecker/agent-token`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss|hide|unhide`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
 
 ## Release pipeline and the pool-owned edge
 

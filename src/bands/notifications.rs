@@ -4,7 +4,7 @@ use maud::{html, Markup};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use xenia_kit::ux::Button;
+use xenia_kit::{composite::{NotificationTile, NotificationTileSeats, NoticeTone}, fragment::DataSeat, ux::{Button, ButtonTone, Size}, Render};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Name { pub name: String }
@@ -12,11 +12,19 @@ pub struct Name { pub name: String }
 pub struct Notification {
     pub id: String,
     pub title: String,
-    pub hostname: String,
     pub names: String,
     pub name_fields: Vec<Name>,
-    pub status: String,
-    pub actionable: bool,
+    pub tag: String,
+    pub tone: String,
+    pub word: String,
+    pub body: String,
+    pub hidden: bool,
+    pub act_verb: String,
+    pub act_label: String,
+    pub has_mark: bool,
+    pub has_body: bool,
+    pub has_act: bool,
+    pub has_names: bool,
 }
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Notifications {
@@ -24,9 +32,12 @@ pub struct Notifications {
     pub empty: bool,
     pub label: String,
     pub rows: Vec<Notification>,
+    pub hidden_rows: Vec<Notification>,
+    pub hidden_empty: bool,
+    pub hidden_label: String,
 }
 impl Default for Notifications {
-    fn default() -> Self { Self { count: 0, empty: true, label: "Notifications".into(), rows: Vec::new() } }
+    fn default() -> Self { Self { count: 0, empty: true, label: "Notifications".into(), rows: Vec::new(), hidden_rows: Vec::new(), hidden_empty: true, hidden_label: "Hidden (0)".into() } }
 }
 
 pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
@@ -34,69 +45,108 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
         let value = client.get(caduceus::NOTIFICATIONS).await?;
         seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
         // A projection, not a second schema seat or a saved response body.
-        // Missing optional fields take the primitive path; unknown kinds remain readable.
-        let rows: Vec<_> = value.get("notifications").and_then(Value::as_array).into_iter().flatten()
+        let projected = value.get("notifications").and_then(Value::as_array).into_iter().flatten()
             .filter(|row| row.is_object()).map(|row| {
                 let text = |key| row.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
                 let id = text("id");
-                let kind = text("kind");
-                let state = text("state");
+                let title = row.get("title").and_then(Value::as_str).unwrap_or("Household notification").to_owned();
                 let name_fields: Vec<_> = row.get("names").and_then(Value::as_array).into_iter().flatten()
                     .filter_map(Value::as_str).map(|name| Name { name: name.to_owned() }).collect();
                 let names = name_fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>().join(", ");
-                let status = match state.as_str() {
-                    "pending" => "Waiting for the owner", "accepted" => "Accepted", "dismissed" => "Dismissed", _ => "Notification",
-                }.to_owned();
-                let actionable = kind == "house-link-up" && state == "pending" && !id.is_empty();
-                let title = row.get("title").and_then(Value::as_str).unwrap_or("Household notification").to_owned();
-                let hostname = row.pointer("/from/hostname").and_then(Value::as_str).unwrap_or("").to_owned();
-                Notification { id, title, hostname, names, name_fields, status, actionable }
-            }).collect();
+                let tag = row.pointer("/from/hostname").and_then(Value::as_str)
+                    .or_else(|| row.pointer("/from/body").and_then(Value::as_str)).unwrap_or("").to_owned();
+                let tone = NoticeTone::from_color(&text("color"));
+                let body = row.get("body").and_then(Value::as_str).unwrap_or(&names).to_owned();
+                let hidden = row.get("hidden").and_then(Value::as_bool).unwrap_or(false);
+                let act = row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
+                    action.get("verb").and_then(Value::as_str) == Some("accept") &&
+                    action.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty())
+                });
+                let act_verb = act.and_then(|action| action.get("verb")).and_then(Value::as_str).unwrap_or("").to_owned();
+                let act_label = act.and_then(|action| action.get("label")).and_then(Value::as_str).unwrap_or("").to_owned();
+                Notification { id, title, has_names: !name_fields.is_empty(), names, name_fields, tag,
+                    tone: tone.as_str().into(), word: tone.word().unwrap_or("").into(),
+                    has_mark: tone != NoticeTone::None, has_body: !body.is_empty(), body, hidden,
+                    has_act: !act_verb.is_empty() && !act_label.is_empty(), act_verb, act_label }
+            });
+        let (hidden_rows, rows): (Vec<_>, Vec<_>) = projected.partition(|row| row.hidden);
         let count = rows.len();
-        Ok::<_, String>(Notifications { count, empty: rows.is_empty(), label: if count == 0 { "Notifications".into() } else { format!("Notifications: {count}") }, rows })
+        let hidden_count = hidden_rows.len();
+        Ok::<_, String>(Notifications { count, empty: rows.is_empty(), label: if count == 0 { "Notifications".into() } else { format!("Notifications: {count}") }, rows,
+            hidden_empty: hidden_rows.is_empty(), hidden_label: format!("Hidden ({hidden_count})"), hidden_rows })
     }.await;
     // An absent door is the quiet appliance state, never a printed signal.
     result.unwrap_or_default()
 }
 
 pub fn modal(state: &Notifications) -> Markup {
+    let button = |text: &str| Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new(text) };
     html! { div class="modal-backdrop" data-notifications-modal-backdrop aria-hidden="true" {
         section class="modal" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" {
             h2 id="notifications-modal-title" { "Notifications" }
-            div class="modal-body modal-content" {
-                div data-notifications-list data-bind-each="notifications.rows" {
-                    template { (notification(None)) }
-                    p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
-                    @for row in &state.rows { (notification(Some(row))) }
+            div class="modal-body" {
+                div data-notifications-view="main" {
+                    div data-notifications-list data-bind-each="notifications.rows" {
+                        template { (notification(None, false)) }
+                        p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
+                        @for row in &state.rows { (notification(Some(row), false)) }
+                    }
+                    div data-notifications-hidden-open { (button(&state.hidden_label)) }
+                    span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
                 }
-
+                div data-notifications-view="hidden" hidden {
+                    div data-notifications-back { (button("Back")) }
+                    div data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
+                        template { (notification(None, true)) }
+                        p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
+                        @for row in &state.hidden_rows { (notification(Some(row), true)) }
+                    }
+                }
             }
             div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close data-modal-close { "Close" } }
         }
     } }
 }
-fn notification(value: Option<&Notification>) -> Markup {
-    html! { article class="modal-section" data-notification data-id=(value.map(|v| v.id.as_str()).unwrap_or("")) data-bind-attr="data-id:id" {
-        h3 data-bind="title" { (value.map(|v| v.title.as_str()).unwrap_or("")) }
-        p data-bind="hostname" { (value.map(|v| v.hostname.as_str()).unwrap_or("")) }
-        p data-bind="names" { (value.map(|v| v.names.as_str()).unwrap_or("")) }
-        p data-bind="status" { (value.map(|v| v.status.as_str()).unwrap_or("")) }
-        div data-bind-show="actionable" hidden[!value.is_some_and(|v| v.actionable)] {
-            p data-notification-guest { "The owner can accept this in Admin Mode" }
-            form data-admin-only data-notification-accept {
-                p { "The first name is the portal; the rest are aliases." }
-                div data-bind-each="name_fields" {
-                    template { (name_field(None)) }
-                    @if let Some(value) = value { @for field in &value.name_fields { (name_field(Some(field))) } }
-                }
-                div class="modal-actions" {
-                    (Button::new("Accept"))
-                    button type="button" class="secondary" data-notification-dismiss { "Dismiss" }
-                }
+fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
+    let marker = |name: &str| DataSeat::new(name, None).unwrap_or_else(|error| panic!("notification seat {name}: {error}"));
+    let data = |name: &str, value: &str| DataSeat::new(name, Some(value.into())).unwrap_or_else(|error| panic!("notification seat {name}: {error}"));
+    let mut seats = NotificationTileSeats {
+        tile: vec![marker("data-notification"), data("data-bind-attr", "data-id:id,data-tone:tone")],
+        tag: vec![data("data-bind", "tag")],
+        mark: vec![data("data-bind-show", "has_mark")],
+        word: vec![data("data-bind", "word")],
+        title: vec![data("data-bind", "title")],
+        body: vec![data("data-bind", "body"), data("data-bind-show", "has_body")],
+        fields: vec![data("data-bind-show", "has_act")],
+        foot: vec![marker("data-notification-foot")],
+        act: vec![marker("data-notification-act"), data("data-bind", "act_label"), data("data-bind-attr", "data-verb:act_verb"), data("data-bind-show", "has_act"), marker("data-admin-only")],
+        hide: vec![marker("data-notification-hide")],
+        feedback: vec![marker("data-notification-feedback")],
+    };
+    if let Some(row) = value {
+        seats.tile.push(data("data-id", &row.id));
+        seats.act.push(data("data-verb", &row.act_verb));
+        if !row.has_mark { seats.mark.push(marker("data-initial-hidden")); }
+        if !row.has_body { seats.body.push(marker("data-initial-hidden")); }
+        if !row.has_act { seats.fields.push(marker("data-initial-hidden")); seats.act.push(marker("data-initial-hidden")); }
+    }
+    let fields = html! {
+        p data-notification-guest { "The owner can act on this in Admin Mode" }
+        form data-admin-only data-notification-accept data-bind-show="has_names" hidden[value.is_some_and(|row| !row.has_names)] {
+            p { "The first name is the portal; the rest are aliases." }
+            div data-bind-each="name_fields" {
+                template { (name_field(None)) }
+                @if let Some(row) = value { @for field in &row.name_fields { (name_field(Some(field))) } }
             }
         }
-        p data-notification-feedback role="status" aria-live="polite" {}
-    } }
+    };
+    NotificationTile {
+        tag: value.map(|row| row.tag.clone()).unwrap_or_default(),
+        tone: value.map(|row| NoticeTone::from_color(&row.tone)).unwrap_or(NoticeTone::Blue),
+        title: value.map(|row| row.title.clone()).unwrap_or_default(),
+        body: Some(value.map(|row| row.body.clone()).unwrap_or_default()), fields: Some(fields),
+        act: value.filter(|row| row.has_act).map(|row| row.act_label.clone()), hidden, seats,
+    }.render()
 }
 fn name_field(value: Option<&Name>) -> Markup {
     html! { label { "Name" input class="ui-input" name="names" value=(value.map(|v| v.name.as_str()).unwrap_or("")) data-bind-attr="value:name" autocomplete="off" required; } }
@@ -110,6 +160,31 @@ pub async fn accept(State(machine): State<Arc<Machine>>, Path(id): Path<String>,
 }
 pub async fn dismiss(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     action(machine, id, "dismiss", headers, body).await
+}
+pub async fn hide(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    visibility(machine, id, "hide", headers).await
+}
+pub async fn unhide(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+    visibility(machine, id, "unhide", headers).await
+}
+async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap) -> Response {
+    if !crate::routes::mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
+    let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/notifications/").expect("static notification route");
+    url.path_segments_mut().expect("hierarchical notification route").pop_if_empty().push(&id).push(action);
+    let started = std::time::Instant::now();
+    match machine.client.request(Method::POST, url.path(), None, &HeaderMap::new()).await {
+        Ok(reply) => {
+            let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
+            eprintln!("noesis who=anyone verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
+            machine.refresh_notifications();
+            (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
+        }
+        Err(_) => {
+            eprintln!("noesis who=anyone verb={} target=notifications outcome=unavailable duration_ms={} signal=notification-unavailable", action, started.elapsed().as_millis());
+            refusal(StatusCode::SERVICE_UNAVAILABLE, "notification-unavailable")
+        }
+    }
 }
 async fn action(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap, body: Bytes) -> Response {
     // This is explicit face intent, not a credential. Caduceus alone admits

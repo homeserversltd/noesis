@@ -320,6 +320,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 
 const LIBRARY: &[&str] = &[
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css", "_usage-bar.css",
+    "_notification-tile.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_button.css",
