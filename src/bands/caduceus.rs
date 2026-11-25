@@ -26,6 +26,9 @@ pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
+pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
+pub const RUYI_ROAD: &str = "/api/v1/ruyi/road";
+pub const RUYI_SCHEMA: &str = "caduceus.ruyi.v1";
 pub const INTERACTABLES: &str = "/api/v1/interactables";
 pub const UPDATE_STATUS: &str = "/api/v1/update/status";
 pub const UPDATE_HISTORY: &str = "/api/v1/update/history";
@@ -91,6 +94,19 @@ pub fn reply_schema_matches(value: &Value, path: &str, former: &str) -> bool {
         && value.pointer("/stop/verb").and_then(Value::as_str) == Some(verb)
 }
 
+pub fn seat_mac(value: &Value) -> Option<String> {
+    if value.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
+    match value.get("schema").and_then(Value::as_str) {
+        Some(RUYI_SCHEMA) => {},
+        Some(STAFF_RECEIPT_SCHEMA) if value.pointer("/stop/noun").and_then(Value::as_str) == Some("ruyi") => {},
+        _ => return None,
+    }
+    let mac = value.pointer("/seat/mac").and_then(Value::as_str)?;
+    let parts: Vec<_> = mac.split(':').collect();
+    if parts.len() != 6 || parts.iter().any(|part| part.len() != 2 || !part.bytes().all(|b| b.is_ascii_hexdigit())) { return None; }
+    Some(mac.to_ascii_lowercase())
+}
+
 pub struct Seat {
     id: &'static str,
     required: Vec<String>,
@@ -151,6 +167,8 @@ impl Client {
         let mut request = self.http.request(method, url);
         if path == VAULT_UNLOCK { request = request.timeout(Duration::from_secs(600)); }
         if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
+        if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
+        if path == RUYI_SEAT { request = request.timeout(Duration::from_secs(2)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

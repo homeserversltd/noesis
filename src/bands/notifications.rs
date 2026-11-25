@@ -21,6 +21,8 @@ pub struct Notification {
     pub hidden: bool,
     pub act_verb: String,
     pub act_label: String,
+    pub act_pin: String,
+    #[serde(skip_serializing)] pub act_target: String,
     pub has_mark: bool,
     pub has_body: bool,
     pub has_act: bool,
@@ -43,7 +45,7 @@ impl Default for Notifications {
     fn default() -> Self { Self { count: 0, empty: true, label: "Notifications".into(), rows: Vec::new(), hidden_rows: Vec::new(), hidden_empty: true, hidden_label: "Hidden (0)".into() } }
 }
 
-pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
+pub async fn read(client: &Client, seat: &Result<Seat, String>, own: Option<&str>) -> Notifications {
     let result = async {
         let value = client.get(caduceus::NOTIFICATIONS).await?;
         seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
@@ -61,19 +63,28 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                 let tone = NoticeTone::from_color(&text("color"));
                 let body = row.get("body").and_then(Value::as_str).unwrap_or(&names).to_owned();
                 let hidden = row.get("hidden").and_then(Value::as_bool).unwrap_or(false);
-                let act = row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
+                let declared = row.get("act").filter(|act| {
+                    let target = act.pointer("/target/mac").and_then(Value::as_str).unwrap_or("");
+                    let from = row.pointer("/from/mac").and_then(Value::as_str).unwrap_or("");
+                    act.get("verb").and_then(Value::as_str) == Some("update-now") &&
+                    act.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty()) &&
+                    !target.is_empty() && target.eq_ignore_ascii_case(from)
+                });
+                let act = declared.or_else(|| row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
                     action.get("verb").and_then(Value::as_str) == Some("accept") &&
                     action.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty())
-                });
+                }));
                 let act_verb = act.and_then(|action| action.get("verb")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_label = act.and_then(|action| action.get("label")).and_then(Value::as_str).unwrap_or("").to_owned();
+                let act_target = declared.and_then(|action| action.pointer("/target/mac")).and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                let act_pin = if act_verb == "update-now" { own.map(|mac| (mac != act_target).to_string()).unwrap_or_default() } else { String::new() };
                 let hide_name = NotificationTile::button_name("Hide", &title, &tag).unwrap_or_default();
                 let unhide_name = NotificationTile::button_name("Unhide", &title, &tag).unwrap_or_default();
                 let act_name = NotificationTile::button_name(&act_label, &title, &tag).unwrap_or_default();
                 Notification { id, title, has_names: !name_fields.is_empty(), names, name_fields, tag,
                     tone: tone.as_str().into(), word: tone.word().unwrap_or("").into(),
                     has_mark: tone != NoticeTone::None, has_body: !body.is_empty(), body, hidden,
-                    has_act: !act_verb.is_empty() && !act_label.is_empty(), act_verb, act_label, hide_name, unhide_name, act_name }
+                    has_act: !act_verb.is_empty() && !act_label.is_empty() && (act_verb != "update-now" || own.is_some()), act_verb, act_label, act_pin, act_target, hide_name, unhide_name, act_name }
             });
         let (hidden_rows, rows): (Vec<_>, Vec<_>) = projected.partition(|row| row.hidden);
         let count = rows.len();
@@ -91,6 +102,7 @@ pub fn modal(state: &Notifications) -> Markup {
         section class="modal" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" {
             h2 id="notifications-modal-title" { "Notifications" }
             div class="modal-body modal-content" {
+                p class="notifications-result" data-notification-result role="status" hidden {}
                 div class="ui-notification-tiles" data-notifications-view="main" {
                     div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
                         template { (notification(None, false)) }
@@ -108,16 +120,44 @@ pub fn modal(state: &Notifications) -> Markup {
                         @for row in &state.hidden_rows { (notification(Some(row), true)) }
                     }
                 }
+                div class="ui-notification-tiles" data-notifications-view="update" hidden {
+                    div data-notifications-back-update { (button("Back")) }
+                    div class="ui-notification-tiles__list" { (update_tile()) }
+                }
             }
             div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close data-modal-close { "Close" } }
         }
     } }
 }
+fn update_tile() -> Markup {
+    let marker = |name: &str| DataSeat::new(name, None).expect("static notification seat");
+    let seats = NotificationTileSeats {
+        tile: vec![marker("data-notification-update-tile")],
+        tag: vec![marker("data-notification-update-tag")],
+        title: vec![marker("data-notification-update-title")],
+        body: vec![marker("data-notification-update-body")],
+        act: vec![marker("data-notification-pin-confirm"), marker("data-admin-only")],
+        hide: vec![marker("data-initial-hidden")],
+        feedback: vec![marker("data-notification-feedback")],
+        ..Default::default()
+    };
+    let fields = html! {
+        form data-notification-pin data-admin-only method="post" {
+            label class="ui-input-label" {
+                span data-notification-pin-label {}
+                input class="ui-input" name="pin" type="password" autocomplete="off";
+            }
+            button type="submit" hidden {}
+        }
+    };
+    NotificationTile { tag: String::new(), tone: NoticeTone::Blue, title: String::new(),
+        body: Some(String::new()), fields: Some(fields), act: Some("Update now".into()), hidden: false, seats }.render()
+}
 fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
     let marker = |name: &str| DataSeat::new(name, None).unwrap_or_else(|error| panic!("notification seat {name}: {error}"));
     let data = |name: &str, value: &str| DataSeat::new(name, Some(value.into())).unwrap_or_else(|error| panic!("notification seat {name}: {error}"));
     let mut seats = NotificationTileSeats {
-        tile: vec![marker("data-notification"), data("data-bind-attr", "data-id:id,data-tone:tone")],
+        tile: vec![marker("data-notification"), data("data-bind-attr", "data-id:id,data-tone:tone,data-pin:act_pin")],
         tag: vec![data("data-bind", "tag")],
         mark: vec![data("data-bind-show", "has_mark")],
         word: vec![data("data-bind", "word")],
@@ -131,6 +171,7 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
     };
     if let Some(row) = value {
         seats.tile.push(data("data-id", &row.id));
+        seats.tile.push(data("data-pin", &row.act_pin));
         seats.act.push(data("data-verb", &row.act_verb));
         if !row.has_mark { seats.mark.push(marker("data-initial-hidden")); }
         if !row.has_body { seats.body.push(marker("data-initial-hidden")); }
@@ -160,6 +201,69 @@ fn name_field(value: Option<&Name>) -> Markup {
 
 fn refusal(status: StatusCode, signal: &str) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":signal}))).into_response()
+}
+fn update_answer(status: StatusCode, ok: bool, signal: &str, state: &str, line: &str) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":ok,"signal":signal,"state":state,"line":line}))).into_response()
+}
+pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+        return update_answer(StatusCode::FORBIDDEN, false, "update-now-admin-required", "", "Enter Admin Mode to manage this request");
+    }
+    let mut input: Value = match serde_json::from_slice(&body) {
+        Ok(value) if Value::is_object(&value) => value,
+        _ => return update_answer(StatusCode::BAD_REQUEST, false, "update-now-request-invalid", "", "This request could not be completed. Please try again."),
+    };
+    if id.len() > 256 || id.chars().any(char::is_control) || input.get("pin").is_some_and(|pin| pin.as_str().is_none_or(|pin| pin.len() > 512)) {
+        return update_answer(StatusCode::BAD_REQUEST, false, "update-now-request-invalid", "", "This request could not be completed. Please try again.");
+    }
+    let pin = input.as_object_mut().and_then(|object| object.remove("pin")).and_then(|pin| pin.as_str().map(str::to_owned)).unwrap_or_default();
+    drop(input);
+    drop(body);
+    let started = std::time::Instant::now();
+    let (status, ok, signal, state, line, outcome) = async {
+        if machine.own_mac().await.is_none() {
+            return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), "unavailable".to_owned());
+        }
+        let snapshot = machine.snapshot();
+        let Some(row) = snapshot.notifications.rows.iter().chain(&snapshot.notifications.hidden_rows)
+            .find(|row| row.id == id && row.act_verb == "update-now" && row.has_act) else {
+            return (StatusCode::NOT_FOUND, false, "notification-absent".to_owned(), String::new(), "That notification is already gone".to_owned(), "404".to_owned());
+        };
+        let remote = row.act_pin == "true";
+        let payload = if remote {
+            Some(serde_json::to_vec(&json!({"schema":caduceus::RUYI_SCHEMA,"target":row.act_target,"thing":"update-now","flags":{"exousia":{"pin":pin}}})).expect("JSON road request"))
+        } else { None };
+        let path = if remote { caduceus::RUYI_ROAD } else { caduceus::UPDATE_NOW };
+        let reply = match machine.client.request(Method::POST, path, payload, &HeaderMap::new()).await {
+            Ok(reply) => reply,
+            Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), "unavailable".to_owned()),
+        };
+        let value: Value = serde_json::from_slice(&reply.bytes).unwrap_or(Value::Null);
+        let signal = value.pointer("/answers/0/signal").and_then(Value::as_str).filter(|s| !s.is_empty())
+            .or_else(|| value.get("firstMissingSignal").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "none"))
+            .or_else(|| value.get("signal").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "none"))
+            .unwrap_or("none");
+        let update = if remote { value.pointer("/answers/0/answer/answers/0/answer").unwrap_or(&Value::Null) } else { &value };
+        let state = update.get("state").and_then(Value::as_str).unwrap_or("");
+        let tag = &row.tag;
+        let (ok, line) = match signal {
+            "exousia-pin-wrong" => (false, format!("That is not {tag}'s PIN")),
+            "exousia-pin-required" => (false, format!("Type {tag}'s PIN")),
+            "exousia-pin-not-yet-provisioned" => (false, format!("{tag} has no PIN set yet")),
+            "target-unknown" | "seat-mac-unknown" | "seat-mac-mismatch" => (false, format!("This house cannot confirm {tag} right now")),
+            "unreachable" | "timeout" => (false, format!("{tag} did not answer")),
+            "act-door-absent" => (false, format!("{tag} runs an older build that cannot take this")),
+            "harmonia-update-start-unconfirmed" => (true, format!("Handed to {tag}, not yet confirmed")),
+            "harmonia-update-busy" => (true, format!("{tag} is already updating")),
+            _ if state == "started" => (true, format!("Update started on {tag}")),
+            _ if state == "failed" || (state == "unknown" && update.get("ok").and_then(Value::as_bool) != Some(true)) => (false, format!("{tag} could not start the update")),
+            _ => (false, "Update now was refused".to_owned()),
+        };
+        machine.refresh_notifications();
+        (StatusCode::OK, ok, signal.to_owned(), state.to_owned(), line, reply.status.as_u16().to_string())
+    }.await;
+    eprintln!("noesis who=owner verb=update-now target=notifications outcome={} accepted={} duration_ms={} signal={}", outcome, ok, started.elapsed().as_millis(), signal);
+    update_answer(status, ok, &signal, &state, &line)
 }
 pub async fn accept(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     action(machine, id, "accept", headers, body).await
