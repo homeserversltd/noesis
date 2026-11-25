@@ -151,6 +151,11 @@
   });
   document.addEventListener('keydown', event => {
     if (modal.getAttribute('aria-hidden') !== 'false') return;
+    if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
+        event.target instanceof Element && event.target.matches('input[name="names"]')) {
+      const row = event.target.closest('[data-notification]');
+      if (row) { event.preventDefault(); act(row, 'accept'); }
+    }
     if (event.key === 'Tab') {
       const controls = [...modal.querySelectorAll('button, input, summary')].filter(node => !node.disabled && !node.closest('[hidden]') && (admin() || !node.closest('[data-admin-only]')));
       const first = controls[0], last = controls[controls.length - 1];
