@@ -102,11 +102,12 @@
     const verb = row.closest('[data-notifications-hidden-list]') ? 'unhide' : 'hide';
     const wasAdmin = app.dataset.adminMode === 'true';
     pending = row.dataset.id;
-    pauseLists(true);
-    sync();
-    const feedback = row.querySelector('[data-notification-feedback]');
-    feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
+    let feedback = null;
     try {
+      pauseLists(true);
+      sync();
+      feedback = row.querySelector('[data-notification-feedback]');
+      feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
       const response = await fetch(`/notifications/${encodeURIComponent(pending)}/${verb}`, {
         method: 'POST', cache: 'no-store',
         headers: { 'content-type': 'application/json', 'x-noesis-action': '1' },
@@ -116,14 +117,14 @@
       if (!response.ok || receipt.ok !== true) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
           .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
-        feedback.textContent = messages[signal] || 'This could not be changed. Please try again.';
+        if (feedback) feedback.textContent = messages[signal] || 'This could not be changed. Please try again.';
       } else {
         feedback.textContent = 'Updating notifications…';
         pauseLists(false);
         refresh();
       }
     } catch (_) {
-      feedback.textContent = 'This could not be changed. Please try again.';
+      if (feedback) feedback.textContent = 'This could not be changed. Please try again.';
     } finally {
       pending = null;
       if (modal.getAttribute('aria-hidden') === 'true' || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
