@@ -279,7 +279,7 @@ async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 
 async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
     let result = async {
-        let (sample, history, factor) = tokio::join!(machine.client.get(caduceus::STATS), machine.client.get(caduceus::STATS_HISTORY), crate::living::power_factor(&machine.client));
+        let (sample, history, factor) = tokio::join!(machine.client.post_read(caduceus::STATS, None), machine.client.post_read(caduceus::STATS_HISTORY, Some(json!({"limit":60}))), crate::living::power_factor(&machine.client));
         let factor = factor.unwrap_or(1.0);
         let sample = sample?;
         let history = history?;
@@ -409,7 +409,8 @@ fn update_reply(result: Result<caduceus::Reply, String>) -> Response {
     }
 }
 async fn update_read(machine: &Machine, path: &str) -> Response {
-    update_reply(machine.client.request(Method::GET, path, None, &HeaderMap::new()).await)
+    let method = if path == caduceus::UPDATE_SERVICE_STATUS { Method::GET } else { Method::POST };
+    update_reply(machine.client.request(method, path, None, &HeaderMap::new()).await)
 }
 async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
@@ -432,11 +433,15 @@ async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Optio
     }
 }
 async fn memory_read(State(machine): State<Arc<Machine>>, Path(kind): Path<String>) -> Response {
+    if kind == "config" {
+        return memory_proxy(&machine, Method::POST, caduceus::LOCAL_AI_CONFIG,
+            Some(json!({"path":"local_ai"}).to_string().into_bytes()), &HeaderMap::new()).await;
+    }
     let path = match kind.as_str() {
         "card" => caduceus::LOCAL_AI_CARD,
         "library" => caduceus::LOCAL_AI_LIBRARY,
         "memory" => caduceus::LOCAL_AI_MEMORY,
-        "config" => caduceus::LOCAL_AI_CONFIG,
+
         _ => return refusal(StatusCode::NOT_FOUND, "memory-read-unavailable"),
     };
     memory_proxy(&machine, Method::GET, path, None, &HeaderMap::new()).await

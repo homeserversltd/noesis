@@ -207,7 +207,7 @@ pub fn secret_name_valid(name: &str) -> bool {
 }
 
 async fn secrets(client: &Client) -> Result<Secrets, String> {
-    let value = match client.get(caduceus::SECRETS_REGISTER).await {
+    let value = match client.post_read(caduceus::SECRETS_REGISTER, Some(serde_json::json!({"path":"secrets"}))).await {
         Ok(value) => value,
         Err(signal) if signal == "caduceus-household-config-key-missing" => return Ok(Secrets::default()),
         Err(signal) => return Err(signal),
@@ -364,7 +364,7 @@ fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), 
     seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
 }
 pub async fn power_factor(client: &Client) -> Result<f64, String> {
-    match client.get(caduceus::POWER_CALIBRATION).await {
+    match client.post_read(caduceus::POWER_CALIBRATION, Some(serde_json::json!({"path":"global.power.calibration"}))).await {
         Ok(value) => Ok(value.get("value").and_then(Value::as_f64)
             .filter(|f| f.is_finite() && (0.1..=10.0).contains(f)).unwrap_or(1.0)),
         Err(signal) if signal == "caduceus-household-config-key-missing" => Ok(1.0),
@@ -399,12 +399,12 @@ fn on_this_box(key: &str, block: &Value) -> bool {
 }
 async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
     let result = async {
-        let doors = client.get(caduceus::DOORS).await?;
+        let doors = client.post_read(caduceus::DOORS, None).await?;
         accept(doors_seat, &doors, caduceus::DOORS)?;
         let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
             .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
         if !present { return Ok::<_, String>((Vec::new(), System::unavailable())); }
-        let value = client.get(caduceus::STATS).await?;
+        let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
         let factor = power_factor(client).await.unwrap_or(1.0);
         let mut rows = Vec::new();

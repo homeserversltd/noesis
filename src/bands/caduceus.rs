@@ -12,10 +12,10 @@ pub const PORTALS: &str = "/api/v1/portals";
 pub const PORTAL_ITEM: &str = "/api/v1/portals/{slug}";
 pub const RESTARTABLE: &str = "/api/v1/appliance/restartable";
 pub const RESTART_LISTED: &str = "/api/v1/appliance/restart-listed";
-pub const STATS: &str = "/api/v1/appliance/stats";
-pub const STATS_HISTORY: &str = "/api/v1/appliance/stats/history?limit=60";
+pub const STATS: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
+pub const STATS_HISTORY: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
-pub const DOORS: &str = "/api/v1/doors";
+pub const DOORS: &str = "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile";
 pub const SCHEMA: &str = "/api/v1/schema/:id";
 pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
@@ -31,8 +31,8 @@ pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
 pub const RUYI_ROAD: &str = "/api/v1/ruyi/road";
 pub const RUYI_SCHEMA: &str = "caduceus.ruyi.v1";
 pub const INTERACTABLES: &str = "/api/v1/interactables";
-pub const UPDATE_STATUS: &str = "/api/v1/update/status";
-pub const UPDATE_HISTORY: &str = "/api/v1/update/history";
+pub const UPDATE_STATUS: &str = "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence";
+pub const UPDATE_HISTORY: &str = "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry";
 pub const UPDATE_SERVICE_STATUS: &str = "/api/v1/update/service/status";
 pub const UPDATE_NOW: &str = "/api/v1/update/now";
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
@@ -42,9 +42,9 @@ pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
 pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
-pub const LOCAL_AI_CONFIG: &str = "/api/v1/config/get?path=local_ai";
-pub const POWER_CALIBRATION: &str = "/api/v1/config/get?path=global.power.calibration";
-pub const SECRETS_REGISTER: &str = "/api/v1/config/get?path=secrets";
+pub const LOCAL_AI_CONFIG: &str = "/api/v1/appliance/household-config/read-one-public-household-config-value-by-its-path";
+pub const POWER_CALIBRATION: &str = LOCAL_AI_CONFIG;
+pub const SECRETS_REGISTER: &str = LOCAL_AI_CONFIG;
 pub const CONFIG_SET: &str = "/api/v1/config/set";
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
@@ -239,6 +239,10 @@ impl Client {
 
     pub async fn get(&self, path: &str) -> Result<Value, String> {
         self.request(Method::GET, path, None, &HeaderMap::new()).await?.json()
+    }
+
+    pub async fn post_read(&self, path: &str, body: Option<Value>) -> Result<Value, String> {
+        self.request(Method::POST, path, body.map(|value| value.to_string().into_bytes()), &HeaderMap::new()).await?.json()
     }
 
     pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {

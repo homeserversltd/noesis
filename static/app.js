@@ -215,9 +215,11 @@
     return null;
   }
   const updateStatusPath = '/update/status', updateHistoryPath = '/update/history';
+  const updateStatusDoor = '/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence';
+  const updateHistoryDoor = '/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry';
   function updateReplyMatches(value, former, path) {
     if (value?.schema !== 'caduceus.staff.receipt.v1') return value?.schema === former;
-    // These Noesis relay paths omit the upstream /api/v1 prefix.
+    // The upstream door path here omits the /api/v1 prefix.
     const target = path.slice(1);
     const slash = target.lastIndexOf('/');
     const noun = slash < 0 ? target : target.slice(0, slash);
@@ -239,9 +241,9 @@
     updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
   }
   function renderUpdateStatus(status, history, service, waiting) {
-    const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusPath) && updateReplyOK(status) &&
+    const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
-    const historyReady = updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryPath) && updateReplyOK(history) &&
+    const historyReady = updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
       Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
         (run.finished_at == null || typeof run.finished_at === 'string') &&
         (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
