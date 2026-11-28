@@ -64,17 +64,30 @@ pub fn router(machine: Arc<Machine>) -> Router {
 }
 
 async fn stage(machine: &Machine) -> Result<bool, String> {
+    if let Ok(gate) = machine.client.post_read(caduceus::GATE_STATUS, None).await {
+        if gate.get("ok").and_then(Value::as_bool) == Some(true) {
+            if let Some(value) = gate.pointer("/vault/unlock_required").and_then(Value::as_bool) {
+                return Ok(value);
+            }
+        }
+    }
     let gate = machine.client.get(caduceus::GATE).await?;
     gate.get("vault").and_then(|v| v.get("unlock_required")).and_then(|v| v.as_bool())
         .ok_or_else(|| "caduceus-gate-unavailable".to_owned())
 }
 
 async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
-    let pin_required = machine.client.get(caduceus::GATE).await.ok()
+    let named_pin = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
+        .filter(|gate| gate.get("ok").and_then(Value::as_bool) == Some(true))
+        .and_then(|gate| gate.get("pin").and_then(|pin| {
+            if pin.get("readable").and_then(Value::as_bool) != Some(true) { return None; }
+            pin.get("pin_required").and_then(Value::as_bool)
+        }));
+    let pin_required = if let Some(value) = named_pin { value } else { machine.client.get(caduceus::GATE).await.ok()
         .and_then(|gate| gate.get("pin").and_then(|pin| {
             if pin.get("readable").and_then(|v| v.as_bool()) != Some(true) { return None; }
             pin.get("pin_required").and_then(|v| v.as_bool())
-        })).unwrap_or(true);
+        })).unwrap_or(true) };
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({"pin_required":pin_required}))).into_response()
 }
 
