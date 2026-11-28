@@ -397,7 +397,7 @@ async fn attendance_open(State(machine): State<Arc<Machine>>, headers: HeaderMap
     }
 }
 async fn interactables(State(machine): State<Arc<Machine>>) -> Response {
-    match machine.client.request(Method::GET, caduceus::INTERACTABLES, None, &HeaderMap::new()).await {
+    match machine.client.request(Method::POST, caduceus::INTERACTABLES_LIST, None, &HeaderMap::new()).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable"),
     }
@@ -500,21 +500,26 @@ async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, header
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "wifi-unavailable"),
     }
 }
-async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
+async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || !matches!(action.as_str(), "run" | "silence" | "unsilence") {
         return refusal(StatusCode::BAD_REQUEST, "updates-action-unavailable");
     }
-    let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/interactables/").expect("static interactables route");
-    url.path_segments_mut().expect("hierarchical interactables route").pop_if_empty().push(&id).push(&action);
+    let path = match action.as_str() {
+        "run" => caduceus::INTERACTABLES_RUN,
+        "silence" => caduceus::INTERACTABLES_SILENCE,
+        "unsilence" => caduceus::INTERACTABLES_UNSILENCE,
+        _ => unreachable!(),
+    };
+    let body = json!({"id": id}).to_string().into_bytes();
     let started = std::time::Instant::now();
-    match machine.client.request(Method::POST, url.path(), Some(body.to_vec()), &headers).await {
+    match machine.client.request(Method::POST, path, Some(body), &headers).await {
         Ok(reply) => {
-            eprintln!("noesis who=owner verb={} target=interactables outcome={} duration_ms={}", action, reply.status.as_u16(), started.elapsed().as_millis());
+            eprintln!("noesis who=owner verb={} target={} outcome={} duration_ms={}", action, path, reply.status.as_u16(), started.elapsed().as_millis());
             (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
         }
         Err(_) => {
-            eprintln!("noesis who=owner verb={} target=interactables outcome=unavailable duration_ms={}", action, started.elapsed().as_millis());
+            eprintln!("noesis who=owner verb={} target={} outcome=unavailable duration_ms={}", action, path, started.elapsed().as_millis());
             refusal(StatusCode::SERVICE_UNAVAILABLE, "updates-unavailable")
         }
     }
