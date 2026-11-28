@@ -251,12 +251,12 @@ async fn restart_listed(State(machine): State<Arc<Machine>>, Path(name): Path<St
     let started = std::time::Instant::now();
     // The name travels as JSON to the fixed door, never as a unit or command.
     let payload = json!({"name": name}).to_string().into_bytes();
-    let reply = machine.client.request(Method::POST, caduceus::RESTART_LISTED, Some(payload), &headers).await;
+    let reply = machine.client.request(Method::POST, caduceus::RESTART_ONE_LISTED, Some(payload), &headers).await;
     let (status, signal) = match restart_result(reply) {
         Ok(_) => (StatusCode::OK, None),
         Err((status, signal)) => (status, Some(signal)),
     };
-    eprintln!("noesis who=owner verb=POST target=appliance/restart-listed outcome={} duration_ms={}",
+    eprintln!("noesis who=owner verb=POST target=appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name outcome={} duration_ms={}",
         status.as_u16(), started.elapsed().as_millis());
     restart_receipt(status, signal.as_deref())
 }
@@ -456,11 +456,22 @@ async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap,
     memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_EDITION, Some(body.to_vec()), &headers).await
 }
 async fn wifi_read(State(machine): State<Arc<Machine>>) -> Response {
-    wifi_proxy(&machine, Method::GET, None, &HeaderMap::new()).await
+    wifi_proxy(&machine, caduceus::WIFI_RADIO_READ, None, &HeaderMap::new()).await
 }
 async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    wifi_proxy(&machine, Method::POST, Some(body.to_vec()), &headers).await
+    let input: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-enabled-required"),
+    };
+    let Some(object) = input.as_object() else { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-enabled-required"); };
+    let Some(enabled) = object.get("enabled").and_then(Value::as_bool) else {
+        return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-enabled-required");
+    };
+    let mut payload = serde_json::Map::new();
+    if let Some(device) = object.get("device") { payload.insert("device".into(), device.clone()); }
+    let path = if enabled { caduceus::WIFI_RADIO_ON } else { caduceus::WIFI_RADIO_OFF };
+    wifi_proxy(&machine, path, Some(Value::Object(payload).to_string().into_bytes()), &headers).await
 }
 async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
@@ -483,8 +494,8 @@ async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderM
     }
     (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be saved. Please try again."}))).into_response()
 }
-async fn wifi_proxy(machine: &Machine, method: Method, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
-    match machine.client.request(method, caduceus::WIFI_RADIO, body, headers).await {
+async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
+    match machine.client.request(Method::POST, path, body, headers).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "wifi-unavailable"),
     }

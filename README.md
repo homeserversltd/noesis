@@ -25,16 +25,16 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 | Surface | Caduceus HTTP door |
 | --- | --- |
 | Hermes alive | `GET /api/v1/hermes/alive` |
-| Available indicator chips | `GET /api/v1/appliance/stats` |
-| Admin restart | `GET /api/v1/appliance/restartable`, `POST /api/v1/appliance/restart-listed` |
+| Available indicator chips | `POST /api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check`, `POST /api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window` |
+| Admin restart | `GET /api/v1/appliance/restartable`, `POST /api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name` |
 | Portal registry | `GET /api/v1/portals`, `caduceus.portals.v2` |
 | Add / remove | `PUT|DELETE /api/v1/portals/{slug}` |
 | Forgejo | `GET /api/v1/thyrsus/forge`, `POST /api/v1/thyrsus/forge-token` |
 | Hermes dashboard login | `GET|POST /api/v1/hermes/dashboard-login`, `caduceus.hermes.dashboard-login.v1` |
 | Woodpecker agent | `GET /api/v1/woodpecker/agent`, `POST /api/v1/woodpecker/agent-token`, `caduceus.woodpecker.agent.v1`, `caduceus.woodpecker.agent-token.v1` |
-| Secrets register / owner-named keys | `GET /api/v1/config/get?path=secrets`, `POST /api/v1/keyman/secret` |
-| Wi-Fi radio | `GET|POST /api/v1/network/device/wifi/radio` |
-| Namespace inventory | `GET /api/v1/doors` |
+| Secrets register / owner-named keys | `POST /api/v1/appliance/household-config/read-one-public-household-config-value-by-its-path`, `POST /api/v1/keyman/secret` |
+| Wi-Fi radio | `POST /api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled`, `POST /api/v1/network/networkmanager-wifi/set-the-wifi-radio-on`, `POST /api/v1/network/networkmanager-wifi/set-the-wifi-radio-off` |
+| Namespace inventory | `POST /api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile` |
 | Public schema seats | `GET /api/v1/schema/:id` |
 
 Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Crown's host-local uptime has no matching Caduceus door, so it is omitted, not replaced by process age. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
