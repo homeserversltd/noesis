@@ -280,10 +280,14 @@ pub async fn unhide(State(machine): State<Arc<Machine>>, Path(id): Path<String>,
 async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap) -> Response {
     if !crate::routes::mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || id.bytes().any(|byte| byte < 0x20 || byte == 0x7f) { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
-    let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/notifications/").expect("static notification route");
-    url.path_segments_mut().expect("hierarchical notification route").pop_if_empty().push(&id).push(action);
+    let path = match action {
+        "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
+        "unhide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
+        _ => unreachable!("notification visibility action"),
+    };
+    let payload = serde_json::to_vec(&json!({"id": id})).expect("JSON notification request");
     let started = std::time::Instant::now();
-    match machine.client.request(Method::POST, url.path(), None, &HeaderMap::new()).await {
+    match machine.client.request(Method::POST, path, Some(payload), &HeaderMap::new()).await {
         Ok(reply) => {
             let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
             eprintln!("noesis who=anyone verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
@@ -305,13 +309,20 @@ async fn action(machine: Arc<Machine>, id: String, action: &str, headers: Header
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") {
         return refusal(StatusCode::BAD_REQUEST, "link-up-request-unavailable");
     }
-    if !serde_json::from_slice::<Value>(&body).is_ok_and(|value| value.is_object()) {
-        return refusal(StatusCode::BAD_REQUEST, "link-up-request-invalid");
-    }
+    let mut input: Value = match serde_json::from_slice(&body) {
+        Ok(value) if Value::is_object(&value) => value,
+        _ => return refusal(StatusCode::BAD_REQUEST, "link-up-request-invalid"),
+    };
     let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/notifications/").expect("static notification route");
     url.path_segments_mut().expect("hierarchical notification route").pop_if_empty().push(&id).push(action);
+    let (path, payload) = if action == "accept" {
+        input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
+        ("/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id", serde_json::to_vec(&input).expect("JSON notification request"))
+    } else {
+        (url.path(), body.to_vec())
+    };
     let started = std::time::Instant::now();
-    let result = machine.client.request(Method::POST, url.path(), Some(body.to_vec()), &headers).await;
+    let result = machine.client.request(Method::POST, path, Some(payload), &headers).await;
     match result {
         Ok(reply) => {
             let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
