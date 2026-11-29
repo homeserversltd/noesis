@@ -379,7 +379,7 @@ pub fn power_suffix(factor: f64) -> String {
 }
 async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     let result = async {
-        let value = client.get(caduceus::ALIVE).await?;
+        let value = client.post_read(caduceus::ALIVE, None).await?;
         accept(seat, &value, caduceus::ALIVE)?;
         let count = value.get("alive").and_then(Value::as_u64).ok_or("caduceus-hermes-alive-invalid")?;
         Ok::<_, String>(Alive { value: Some(count), signal: String::new(),

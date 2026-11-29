@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{sync::{Arc, OnceLock}, time::Duration};
 use tokio::sync::Semaphore;
 
-pub const ALIVE: &str = "/api/v1/hermes/alive";
+pub const ALIVE: &str = "/api/v1/appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan";
 pub const DASHBOARD_LOGIN: &str = "/api/v1/hermes/dashboard-login";
 pub const WOODPECKER_AGENT: &str = "/api/v1/woodpecker/agent";
 pub const WOODPECKER_AGENT_TOKEN: &str = "/api/v1/woodpecker/agent-token";
@@ -41,7 +41,7 @@ pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
-pub const EXOUSIA_OPEN: &str = "/api/v1/exousia/open";
+pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
 pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
@@ -49,7 +49,7 @@ pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
 pub const LOCAL_AI_CONFIG: &str = "/api/v1/appliance/household-config/read-one-public-household-config-value-by-its-path";
 pub const POWER_CALIBRATION: &str = LOCAL_AI_CONFIG;
 pub const SECRETS_REGISTER: &str = LOCAL_AI_CONFIG;
-pub const CONFIG_SET: &str = "/api/v1/config/set";
+pub const CONFIG_SET: &str = "/api/v1/appliance/household-config/set-one-household-config-value-by-its-path";
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
