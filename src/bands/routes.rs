@@ -277,7 +277,7 @@ async fn restart_listed(State(machine): State<Arc<Machine>>, Path(name): Path<St
 async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let result = async {
-        let reply = machine.client.request(Method::GET, caduceus::BANDWIDTH_MEASURE, None, &headers).await?;
+        let reply = machine.client.request(Method::POST, caduceus::BANDWIDTH_MEASURE, Some(b"{}".to_vec()), &headers).await?;
         let value = reply.json()?;
         if value.get("ok").and_then(|v| v.as_bool()) != Some(true) { return Err("unavailable".to_owned()); }
         let number = |key: &str| value.get(key).and_then(|v| v.as_f64()).filter(|n| n.is_finite()).ok_or_else(|| "unavailable".to_owned());

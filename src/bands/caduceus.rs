@@ -55,7 +55,7 @@ pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
 pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-on";
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
-pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/bandwidth/measure";
+pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 
