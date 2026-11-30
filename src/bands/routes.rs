@@ -550,7 +550,7 @@ async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap
     }
     let started = std::time::Instant::now();
     if method == Method::PUT {
-        let entries = match machine.client.request(Method::GET, caduceus::PORTALS, None, &headers).await
+        let entries = match machine.client.request(Method::POST, caduceus::PORTALS, Some(b"{}".to_vec()), &headers).await
             .and_then(|reply| reply.json())
             .ok()
             .and_then(|value| value.get("entries").and_then(|entries| entries.as_array()).cloned()) {
@@ -562,8 +562,19 @@ async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap
             return refusal(StatusCode::CONFLICT, "noesis-portal-exists");
         }
     }
-    let path = caduceus::PORTAL_ITEM.replace("{slug}", &slug);
-    let reply = machine.client.request(method.clone(), &path, Some(body.to_vec()), &headers).await;
+    let (path, payload) = if method == Method::PUT {
+        let mut value: Value = match serde_json::from_slice(&body) {
+            Ok(value) => value,
+            Err(_) => Value::Null,
+        };
+        if let Some(entry) = value.as_object_mut() {
+            entry.insert("slug".into(), Value::String(slug));
+        }
+        (caduceus::PORTAL_SET, value.to_string().into_bytes())
+    } else {
+        (caduceus::PORTAL_REMOVE, json!({"slug": slug}).to_string().into_bytes())
+    };
+    let reply = machine.client.request(Method::POST, path, Some(payload), &headers).await;
     match reply {
         Ok(reply) => {
             let accepted = reply.json().is_ok();

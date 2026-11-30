@@ -470,7 +470,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
-        let value = client.get(caduceus::PORTALS).await?; accept(seat, &value, caduceus::PORTALS)?;
+        let value = client.post_read(caduceus::PORTALS, Some(serde_json::json!({}))).await?; accept(seat, &value, caduceus::PORTALS)?;
         let entries: Vec<PortalEntry> = serde_json::from_value(value.get("entries").cloned().unwrap_or(Value::Null))
             .map_err(|_| "caduceus-portals-entries-invalid")?;
         let rows: Vec<_> = entries.into_iter().map(Portal::from_entry).collect();
