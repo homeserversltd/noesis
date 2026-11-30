@@ -295,7 +295,7 @@ impl Machine {
     }
     pub async fn own_mac(&self) -> Option<String> {
         self.own_mac.get_or_try_init(|| async {
-            let value = self.client.get(caduceus::RUYI_SEAT).await?;
+            let value = self.client.post_read(caduceus::RUYI_SEAT, Some(serde_json::json!({"seat": "1"}))).await?;
             caduceus::seat_mac(&value).ok_or_else(|| "ruyi-seat-mac-unknown".to_owned())
         }).await.ok().cloned()
     }

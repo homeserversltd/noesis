@@ -27,7 +27,7 @@ pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const KEYMAN_SECRET: &str = "/api/v1/keyman/secret";
 pub const NOTIFICATIONS: &str = "/api/v1/notifications";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
-pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
+pub const RUYI_SEAT: &str = "/api/v1/network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats";
 pub const RUYI_ROAD: &str = "/api/v1/ruyi/road";
 pub const RUYI_SCHEMA: &str = "caduceus.ruyi.v1";
 pub const INTERACTABLES_LIST: &str = "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable";
@@ -137,11 +137,7 @@ pub fn reply_schema_matches(value: &Value, path: &str, former: &str) -> bool {
 
 pub fn seat_mac(value: &Value) -> Option<String> {
     if value.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
-    match value.get("schema").and_then(Value::as_str) {
-        Some(RUYI_SCHEMA) => {},
-        Some(STAFF_RECEIPT_SCHEMA) if value.pointer("/stop/noun").and_then(Value::as_str) == Some("ruyi") => {},
-        _ => return None,
-    }
+    if !reply_schema_matches(value, RUYI_SEAT, RUYI_SCHEMA) { return None; }
     let mac = value.pointer("/seat/mac").and_then(Value::as_str)?;
     let parts: Vec<_> = mac.split(':').collect();
     if parts.len() != 6 || parts.iter().any(|part| part.len() != 2 || !part.bytes().all(|b| b.is_ascii_hexdigit())) { return None; }
