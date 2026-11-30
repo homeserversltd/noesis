@@ -237,12 +237,28 @@ async fn secrets(client: &Client) -> Result<Secrets, String> {
     Ok(register)
 }
 
+#[derive(Clone, Default, Serialize, PartialEq)]
+pub struct Memory {
+    pub rev: Option<u64>,
+    pub refreshing: bool,
+}
+impl Memory {
+    fn from_sample(value: &Value) -> Self {
+        let library = &value["local_ai_library"];
+        match (library.get("rev").and_then(Value::as_u64), library.get("refreshing").and_then(Value::as_bool)) {
+            (Some(rev), Some(refreshing)) => Self { rev: Some(rev), refreshing },
+            _ => Self::default(),
+        }
+    }
+}
+
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Document {
     pub alive: Alive,
     pub portals: Section<Portal>,
     pub indicators: Vec<Indicator>,
     pub system: System,
+    pub memory: Memory,
     pub forge: Forge,
     pub woodpecker: Woodpecker,
     pub secrets: Secrets,
@@ -253,6 +269,7 @@ impl Document {
         Self {
             indicators: Vec::new(),
             system: System::unavailable(),
+            memory: Memory::default(),
             forge: Forge::unavailable(),
             woodpecker: Woodpecker::unavailable(),
             secrets: Secrets { reading: true, ..Secrets::default() },
@@ -397,13 +414,13 @@ fn on_this_box(key: &str, block: &Value) -> bool {
         _ => true,
     }
 }
-async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System) {
+async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System, Memory) {
     let result = async {
         let doors = client.post_read(caduceus::DOORS, None).await?;
         accept(doors_seat, &doors, caduceus::DOORS)?;
         let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
             .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
-        if !present { return Ok::<_, String>((Vec::new(), System::unavailable())); }
+        if !present { return Ok::<_, String>((Vec::new(), System::unavailable(), Memory::default())); }
         let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
         let factor = power_factor(client).await.unwrap_or(1.0);
@@ -462,11 +479,11 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
                 label: if is_power { format!("{title}: {reading} W{}", power_suffix(factor)) } else { format!("{title}: {word}") },
                 icon_path: icon.into(), is_power, reading });
         }
-        Ok((rows, System::from_sample(&value)))
+        Ok((rows, System::from_sample(&value), Memory::from_sample(&value)))
     }.await;
     // A refused or failed door reads as an empty state, never as stale chips
     // (pali:workflow-coronatio-indicator-caduceus-door-tablet IndicatorRead).
-    result.unwrap_or_else(|_| (Vec::new(), System::unavailable()))
+    result.unwrap_or_else(|_| (Vec::new(), System::unavailable(), Memory::default()))
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
@@ -576,7 +593,7 @@ pub async fn collect(machine: Arc<Machine>) {
             }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
-                (next.indicators, next.system) = indicators(&machine.client, &doors_seat, &stats_seat).await;
+                (next.indicators, next.system, next.memory) = indicators(&machine.client, &doors_seat, &stats_seat).await;
                 if active { next.woodpecker = woodpecker(&machine.client).await; }
             }
             if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }

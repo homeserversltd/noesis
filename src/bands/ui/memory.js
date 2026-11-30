@@ -4,6 +4,7 @@
   const content = panel.querySelector('[data-memory-content]');
   const feedback = panel.querySelector('[data-memory-feedback]');
   const empty = panel.querySelector('[data-memory-empty]');
+  const revision = panel.querySelector('[data-memory-revision]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank' };
   const slots = ['brain', 'embed', 'ear', 'rerank'];
@@ -11,8 +12,8 @@
 
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
-  let generation = 0, current = null, busy = false;
-  function close() { generation++; current = null; }
+  let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
+  function close() { generation++; current = null; pendingRevision = null; }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     const s = value?.error || value?.signal || value?.firstMissingSignal;
     if (!s || s === 'none') return fallback;
@@ -85,7 +86,7 @@
     const title = element('h3', 'Model shelf'); title.className = 'memory-shelf-title'; fragment.append(title);
     fragment.append(shelf);
     if (!lr.ok) fragment.append(element('p', sentence(lr.value)));
-    else if (!library.length) fragment.append(element('p', 'No models on the shelf.'));
+    else if (!library.length) fragment.append(element('p', lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
     else library.forEach((save, index) => {
       const slot = roles[save.role], old = card?.slots?.[slot];
       const free = Number(card?.free_blocks), needed = Number(save.blocks), reclaim = Number(old?.blocks || 0);
@@ -103,11 +104,15 @@
   async function refresh() {
     current = null;
     const turn = ++generation;
+    const readingRevision = revision.value;
+    pendingRevision = readingRevision;
     try {
       const [card, library, memory, config] = await Promise.all(['card', 'library', 'memory', 'config'].map(read));
       if (!active() || turn !== generation) return;
       current = {card, library, memory, config}; draw(current);
+      drawnRevision = readingRevision;
     } catch (_) { if (active() && turn === generation) { current = null; content.textContent = 'Memory is unavailable. Please try again.'; } }
+    finally { if (turn === generation) pendingRevision = null; }
   }
   async function change(path, payload) {
     // No action, including eject, may reach Caduceus without a successful GPU card read.
@@ -143,6 +148,10 @@
     if (event.detail.scope !== 'admin') return;
     if (event.detail.id === 'memory' && active()) { feedback.textContent = ''; content.textContent = 'Loading…'; refresh(); }
     else close();
+  });
+  document.addEventListener('noesis:projected', () => {
+    const next = revision.value;
+    if (active() && next && next !== drawnRevision && next !== pendingRevision) refresh();
   });
   new MutationObserver(() => { if (app.dataset.adminMode !== 'true') close(); }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
   window.addEventListener('pagehide', close);
