@@ -300,10 +300,21 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
         let services = sample.get("services").filter(|v| v.is_object()).ok_or("services unavailable")?;
         let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
         let rows = services.get("rows").and_then(|v| v.as_array()).ok_or("services unavailable")?;
+        let snapshot = machine.snapshot();
+        let portal_description = |name: &str| {
+            snapshot.portals.available.then(|| snapshot.portals.rows.iter()
+                .find(|portal| portal.entry.name == name)
+                .map(|portal| portal.entry.description.as_str())
+                .filter(|description| !description.is_empty())).flatten()
+        };
         let rows: Vec<_> = rows.iter().map(|row| {
             let name = row.get("name").and_then(|v| v.as_str()).ok_or("services unavailable")?;
             let status = row.get("status").and_then(|v| v.as_str()).ok_or("services unavailable")?;
-            Ok::<_, &str>(json!({"name": name, "status": status}))
+            let mut projected = json!({"name": name, "status": status});
+            if let Some(description) = portal_description(name) {
+                projected["description"] = json!(description);
+            }
+            Ok::<_, &str>(projected)
         }).collect::<Result<_, _>>()?;
         let samples = history.pointer("/tiers/raw").and_then(|v| v.as_array()).ok_or("history unavailable")?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock unavailable")?.as_secs();
