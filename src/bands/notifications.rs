@@ -318,6 +318,8 @@ async fn action(machine: Arc<Machine>, id: String, action: &str, headers: Header
     let (path, payload) = if action == "accept" {
         input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
         ("/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id", serde_json::to_vec(&input).expect("JSON notification request"))
+    } else if action == "dismiss" {
+        ("/api/v1/appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id", serde_json::to_vec(&json!({"id": id})).expect("JSON notification request"))
     } else {
         (url.path(), body.to_vec())
     };
