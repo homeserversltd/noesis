@@ -109,11 +109,11 @@ pub fn modal(state: &Notifications) -> Markup {
                         p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
                         @for row in &state.rows { (notification(Some(row), false)) }
                     }
-                    div data-notifications-hidden-open { (button(&state.hidden_label)) }
+                    div data-notifications-hidden-open data-admin-only { (button(&state.hidden_label)) }
                     span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
                 }
                 div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
-                    div data-notifications-back { (button("Back")) }
+                    div data-notifications-back data-admin-only { (button("Back")) }
                     div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
                         template { (notification(None, true)) }
                         p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
@@ -121,7 +121,7 @@ pub fn modal(state: &Notifications) -> Markup {
                     }
                 }
                 div class="ui-notification-tiles" data-notifications-view="update" hidden {
-                    div data-notifications-back-update { (button("Back")) }
+                    div data-notifications-back-update data-admin-only { (button("Back")) }
                     div class="ui-notification-tiles__list" { (update_tile()) }
                 }
             }
@@ -163,10 +163,10 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         word: vec![data("data-bind", "word")],
         title: vec![data("data-bind", "title")],
         body: vec![data("data-bind", "body"), data("data-bind-show", "has_body")],
-        fields: vec![data("data-bind-show", "has_act")],
-        foot: vec![marker("data-notification-foot")],
+        fields: vec![data("data-bind-show", "has_act"), marker("data-admin-only")],
+        foot: vec![marker("data-notification-foot"), marker("data-admin-only")],
         act: vec![marker("data-notification-act"), data("data-bind", "act_label"), data("data-bind-attr", "data-verb:act_verb,aria-label:act_name"), data("data-bind-show", "has_act"), marker("data-admin-only")],
-        hide: vec![marker("data-notification-hide"), data("data-bind-attr", if hidden { "aria-label:unhide_name" } else { "aria-label:hide_name" })],
+        hide: vec![marker("data-notification-hide"), data("data-bind-attr", if hidden { "aria-label:unhide_name" } else { "aria-label:hide_name" }), marker("data-admin-only")],
         feedback: vec![marker("data-notification-feedback")],
     };
     if let Some(row) = value {
@@ -178,7 +178,6 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         if !row.has_act { seats.fields.push(marker("data-initial-hidden")); seats.act.push(marker("data-initial-hidden")); }
     }
     let fields = html! {
-        p class="ui-notification-tile__hint" data-notification-guest { "The owner can act on this in Admin Mode" }
         form data-admin-only data-notification-accept data-bind-show="has_names" hidden[value.is_some_and(|row| !row.has_names)] {
             p class="ui-notification-tile__hint" { "The first name is the portal; the rest are aliases." }
             div data-bind-each="name_fields" {

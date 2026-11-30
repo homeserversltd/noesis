@@ -45,7 +45,6 @@
   let pending = null;
   const refresh = () => document.dispatchEvent(new Event('noesis:refresh'));
   function sync() {
-    modal.querySelectorAll('[data-notification-guest]').forEach(node => { node.hidden = admin(); });
     modal.querySelectorAll('[data-notification-accept]').forEach(form => {
       const busy = form.closest('[data-notification]').dataset.id === pending;
       // CSS controls presentation; disabled controls and the handler also reject guest intent.
@@ -123,7 +122,7 @@
     }
   }
   async function press(row) {
-    if (pending !== null) return;
+    if (!admin() || pending !== null) return;
     const verb = row.closest('[data-notifications-hidden-list]') ? 'unhide' : 'hide';
     const wasAdmin = app.dataset.adminMode === 'true';
     pending = row.dataset.id;
@@ -279,7 +278,7 @@
     }
   });
   new MutationObserver(() => {
-    if (!admin() && updateView && !updateView.hidden) { clearUpdate(); showHidden(updateFrom === 'hidden'); }
+    if (!admin()) { if (updateView && !updateView.hidden) clearUpdate(); showHidden(false); }
     if (!admin() && !pending) { pauseLists(false); refresh(); }
     sync();
   }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
