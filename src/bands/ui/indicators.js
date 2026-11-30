@@ -64,7 +64,17 @@
       if (!data.services.rows.length) body.append(element('p', '', 'No services on this box.'));
       else {
         const list = element('ul', 'service-status-list');
-        data.services.rows.forEach(row => list.append(element('li', '', `${row.name}: ${row.status}`)));
+        data.services.rows.forEach(row => {
+          const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
+          const description = typeof row.description === 'string' && row.description.length ? row.description : null;
+          const item = element('li', `service-status-item ${state}`);
+          item.setAttribute('aria-label', `${row.name}${description ? `, ${description}` : ''}: ${state}`);
+          const content = element('div', 'service-item-content');
+          if (description) content.append(element('span', 'service-description', description));
+          content.append(element('span', 'service-name', row.name));
+          item.append(content);
+          list.append(item);
+        });
         body.append(list);
       }
     } else if (selected === 'power-meter') {
