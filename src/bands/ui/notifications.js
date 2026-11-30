@@ -155,8 +155,8 @@
       sync();
     }
   }
-  // A declared update-now on this body uses the open own-body route.
-  // A remote update-now first opens the target's PIN view.
+  // Every update-now asks the road door with attendance.
+  // Only a row with data-pin true first opens the target's PIN view.
   function updateNow(row) {
     if (!row || !updateView || !resultLine || !pinInput || !admin() || pending !== null || !window.noesisAttendanceHeaders()) return;
     if (row.dataset.pin === 'false') { sendUpdateNow(row.dataset.id, false); return; }
@@ -193,7 +193,8 @@
     modal.querySelector(from === 'main' ? '[data-notifications-hidden-open] button' : '[data-notifications-back] button')?.focus();
   }
   async function sendUpdateNow(id, withPin) {
-    if (!id || !admin() || pending !== null || !window.noesisAttendanceHeaders() || !resultLine) return;
+    const attendanceHeaders = window.noesisAttendanceHeaders();
+    if (!id || !admin() || pending !== null || !attendanceHeaders || !resultLine) return;
     if (withPin && (!updateView || updateView.hidden || !pinInput || id !== updateId)) return;
     const generation = updateGeneration;
     const pin = withPin && pinInput ? pinInput.value : undefined;
@@ -207,7 +208,7 @@
     try {
       const response = await fetch(`/notifications/${encodeURIComponent(id)}/update-now`, {
         method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1' },
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
         body: JSON.stringify(withPin ? { pin } : {}),
       });
       let answer;
