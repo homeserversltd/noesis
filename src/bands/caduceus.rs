@@ -16,7 +16,7 @@ pub const STATS: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-late
 pub const STATS_HISTORY: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
 pub const DOORS: &str = "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile";
-pub const SCHEMA: &str = "/api/v1/schema/:id";
+pub const SCHEMA: &str = "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id";
 pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
 pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
 pub const PORTALS_SCHEMA: &str = "caduceus.portals.v2";
@@ -248,7 +248,9 @@ impl Client {
     }
 
     pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
-        let value = self.get(&SCHEMA.replace(":id", id)).await?;
+        let reply = self.post_read(SCHEMA, Some(serde_json::json!({"id": id}))).await?;
+        let value = reply.get("seat").filter(|seat| seat.is_object())
+            .ok_or_else(|| format!("caduceus-schema-seat-foreign:{id}"))?;
         if value.get("schema").and_then(Value::as_str) != Some(id) {
             return Err(format!("caduceus-schema-seat-foreign:{id}"));
         }
