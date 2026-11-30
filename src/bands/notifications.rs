@@ -45,7 +45,7 @@ impl Default for Notifications {
     fn default() -> Self { Self { count: 0, empty: true, label: "Notifications".into(), rows: Vec::new(), hidden_rows: Vec::new(), hidden_empty: true, hidden_label: "Hidden (0)".into() } }
 }
 
-pub async fn read(client: &Client, seat: &Result<Seat, String>, own: Option<&str>) -> Notifications {
+pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
     let result = async {
         let value = client.post_read(caduceus::NOTIFICATIONS, Some(json!({}))).await?;
         seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
@@ -77,14 +77,14 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>, own: Option<&str
                 let act_verb = act.and_then(|action| action.get("verb")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_label = act.and_then(|action| action.get("label")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_target = declared.and_then(|action| action.pointer("/target/mac")).and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-                let act_pin = if act_verb == "update-now" { own.map(|mac| (mac != act_target).to_string()).unwrap_or_default() } else { String::new() };
+                let act_pin = if act_verb == "update-now" { act.and_then(|action| action.get("pin_required")).and_then(Value::as_bool).map(|pin| pin.to_string()).unwrap_or_default() } else { String::new() };
                 let hide_name = NotificationTile::button_name("Hide", &title, &tag).unwrap_or_default();
                 let unhide_name = NotificationTile::button_name("Unhide", &title, &tag).unwrap_or_default();
                 let act_name = NotificationTile::button_name(&act_label, &title, &tag).unwrap_or_default();
                 Notification { id, title, has_names: !name_fields.is_empty(), names, name_fields, tag,
                     tone: tone.as_str().into(), word: tone.word().unwrap_or("").into(),
                     has_mark: tone != NoticeTone::None, has_body: !body.is_empty(), body, hidden,
-                    has_act: !act_verb.is_empty() && !act_label.is_empty() && (act_verb != "update-now" || own.is_some()), act_verb, act_label, act_pin, act_target, hide_name, unhide_name, act_name }
+                    has_act: !act_verb.is_empty() && !act_label.is_empty() && (act_verb != "update-now" || !act_pin.is_empty()), act_verb, act_label, act_pin, act_target, hide_name, unhide_name, act_name }
             });
         let (hidden_rows, rows): (Vec<_>, Vec<_>) = projected.partition(|row| row.hidden);
         let count = rows.len();
@@ -220,46 +220,30 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
     drop(body);
     let started = std::time::Instant::now();
     let (status, ok, signal, state, line, outcome) = async {
-        if machine.own_mac().await.is_none() {
-            return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), "unavailable".to_owned());
-        }
         let snapshot = machine.snapshot();
         let Some(row) = snapshot.notifications.rows.iter().chain(&snapshot.notifications.hidden_rows)
             .find(|row| row.id == id && row.act_verb == "update-now" && row.has_act) else {
             return (StatusCode::NOT_FOUND, false, "notification-absent".to_owned(), String::new(), "That notification is already gone".to_owned(), "404".to_owned());
         };
-        let remote = row.act_pin == "true";
-        let payload = if remote {
-            Some(serde_json::to_vec(&json!({"target":row.act_target,"flags":{"exousia":{"pin":pin}}})).expect("JSON road request"))
-        } else { None };
-        let path = if remote { caduceus::RUYI_ROAD } else { caduceus::UPDATE_NOW };
-        let reply = match machine.client.request(Method::POST, path, payload, &HeaderMap::new()).await {
+        let mut request = json!({"target": row.act_target});
+        if !pin.is_empty() { request["flags"] = json!({"exousia":{"pin":pin}}); }
+        let payload = serde_json::to_vec(&request).expect("JSON road request");
+        let reply = match machine.client.request(Method::POST, caduceus::RUYI_ROAD, Some(payload), &headers).await {
             Ok(reply) => reply,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), "unavailable".to_owned()),
         };
         let value: Value = serde_json::from_slice(&reply.bytes).unwrap_or(Value::Null);
-        let signal = value.pointer("/answers/0/signal").and_then(Value::as_str).filter(|s| !s.is_empty())
-            .or_else(|| value.get("firstMissingSignal").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "none"))
-            .or_else(|| value.get("signal").and_then(Value::as_str).filter(|s| !s.is_empty() && *s != "none"))
-            .unwrap_or("none");
-        let update = if remote { value.pointer("/answers/0/answer/answers/0/answer").unwrap_or(&Value::Null) } else { &value };
-        let state = update.get("state").and_then(Value::as_str).unwrap_or("");
-        let tag = &row.tag;
-        let (ok, line) = match signal {
-            "exousia-pin-wrong" => (false, format!("That is not {tag}'s PIN")),
-            "exousia-pin-required" => (false, format!("Type {tag}'s PIN")),
-            "exousia-pin-not-yet-provisioned" => (false, format!("{tag} has no PIN set yet")),
-            "target-unknown" | "seat-mac-unknown" | "seat-mac-mismatch" => (false, format!("This house cannot confirm {tag} right now")),
-            "unreachable" | "timeout" => (false, format!("{tag} did not answer")),
-            "act-door-absent" => (false, format!("{tag} runs an older build that cannot take this")),
-            "harmonia-update-start-unconfirmed" => (true, format!("Handed to {tag}, not yet confirmed")),
-            "harmonia-update-busy" => (true, format!("{tag} is already updating")),
-            _ if state == "started" => (true, format!("Update started on {tag}")),
-            _ if state == "failed" || (state == "unknown" && update.get("ok").and_then(Value::as_bool) != Some(true)) => (false, format!("{tag} could not start the update")),
-            _ => (false, "Update now was refused".to_owned()),
+        let Some(line) = value.get("line").and_then(Value::as_str) else {
+            if reply.status == StatusCode::FORBIDDEN || reply.status == StatusCode::UNAUTHORIZED {
+                return (StatusCode::FORBIDDEN, false, "update-now-admin-required".to_owned(), String::new(), "Enter Admin Mode to manage this request".to_owned(), reply.status.as_u16().to_string());
+            }
+            return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), reply.status.as_u16().to_string());
         };
+        let signal = value.get("signal").and_then(Value::as_str).unwrap_or("none");
+        let state = value.pointer("/update/state").and_then(Value::as_str).unwrap_or("");
+        let ok = value.get("success").and_then(Value::as_bool) == Some(true);
         machine.refresh_notifications();
-        (StatusCode::OK, ok, signal.to_owned(), state.to_owned(), line, reply.status.as_u16().to_string())
+        (StatusCode::OK, ok, signal.to_owned(), state.to_owned(), line.to_owned(), reply.status.as_u16().to_string())
     }.await;
     eprintln!("noesis who=owner verb=update-now target=notifications outcome={} accepted={} duration_ms={} signal={}", outcome, ok, started.elapsed().as_millis(), signal);
     update_answer(status, ok, &signal, &state, &line)

@@ -28,9 +28,7 @@ pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const KEYMAN_SECRET: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
-pub const RUYI_SEAT: &str = "/api/v1/network/ruyi-staff-roster/read-the-identity-of-this-seat-by-its-own-mac-with-optional-stats";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
-pub const RUYI_SCHEMA: &str = "caduceus.ruyi.v1";
 pub const INTERACTABLES_LIST: &str = "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable";
 pub const INTERACTABLES_RUN: &str = "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id";
 pub const INTERACTABLES_SILENCE: &str = "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id";
@@ -137,15 +135,6 @@ pub fn reply_schema_matches(value: &Value, path: &str, former: &str) -> bool {
         && value.pointer("/stop/verb").and_then(Value::as_str) == Some(verb)
 }
 
-pub fn seat_mac(value: &Value) -> Option<String> {
-    if value.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
-    if !reply_schema_matches(value, RUYI_SEAT, RUYI_SCHEMA) { return None; }
-    let mac = value.pointer("/seat/mac").and_then(Value::as_str)?;
-    let parts: Vec<_> = mac.split(':').collect();
-    if parts.len() != 6 || parts.iter().any(|part| part.len() != 2 || !part.bytes().all(|b| b.is_ascii_hexdigit())) { return None; }
-    Some(mac.to_ascii_lowercase())
-}
-
 pub struct Seat {
     id: &'static str,
     required: Vec<String>,
@@ -221,7 +210,6 @@ impl Client {
         if path == VAULT_UNLOCK_NAMED { request = request.timeout(Duration::from_secs(600)); }
         if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
-        if path == RUYI_SEAT { request = request.timeout(Duration::from_secs(2)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

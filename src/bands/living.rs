@@ -290,7 +290,6 @@ pub struct Machine {
     woodpecker_refresh: AtomicBool,
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
-    own_mac: OnceCell<String>,
     secrets_read: Mutex<()>,
     poll: Duration,
 }
@@ -300,7 +299,7 @@ impl Machine {
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
-            forge_token_seat: OnceCell::new(), own_mac: OnceCell::new(), secrets_read: Mutex::new(()), poll })
+            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
@@ -309,12 +308,6 @@ impl Machine {
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
         self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
-    }
-    pub async fn own_mac(&self) -> Option<String> {
-        self.own_mac.get_or_try_init(|| async {
-            let value = self.client.post_read(caduceus::RUYI_SEAT, Some(serde_json::json!({"seat": "1"}))).await?;
-            caduceus::seat_mac(&value).ok_or_else(|| "ruyi-seat-mac-unknown".to_owned())
-        }).await.ok().cloned()
     }
     pub async fn refresh_secrets(&self) -> Result<(), String> {
         // Opening the page and settling writes need readback before replying.
@@ -588,8 +581,7 @@ pub async fn collect(machine: Arc<Machine>) {
         let work = async {
             if common_due || notifications_due {
                 if notifications_seat.is_err() { notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await; }
-                let own = machine.own_mac().await;
-                next.notifications = crate::notifications::read(&machine.client, &notifications_seat, own.as_deref()).await;
+                next.notifications = crate::notifications::read(&machine.client, &notifications_seat).await;
             }
             if common_due {
                 next.portals = portals(&machine.client, &portals_seat).await;
