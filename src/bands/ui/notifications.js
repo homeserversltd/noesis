@@ -14,6 +14,7 @@
   const pinInput = pinForm?.querySelector('input[name="pin"]');
   let updateId = null;
   let updateFrom = 'main';
+  let updateMode = 'update';
   let updateGeneration = 0;
 
   function pauseLists(paused) {
@@ -33,6 +34,7 @@
   function clearUpdate() {
     updateGeneration += 1;
     updateId = null;
+    updateMode = 'update';
     if (pinInput) pinInput.value = '';
     if (resultLine) {
       resultLine.hidden = true;
@@ -52,7 +54,7 @@
     });
     if (pinInput) pinInput.disabled = !admin() || pending !== null;
     const confirm = updateView?.querySelector('[data-notification-pin-confirm]');
-    if (confirm) confirm.disabled = !admin() || pending !== null;
+    if (confirm) confirm.disabled = !admin() || pending !== null || updateMode === 'pair-sent';
   }
   function open(enabled) {
     showHidden(false);
@@ -79,7 +81,112 @@
     'notification-gateway-unreachable': 'Your HomeServer did not answer. Please try again.',
     'notification-absent': 'That notification is already gone.',
     'notification-unavailable': 'This could not be reached. Please try again.',
+    'backup-pair-drive-absent': 'Plug the backup drive into this device, then press Yes.',
+    'backup-pair-drive-choice-required': 'More than one drive is plugged in. Unplug the ones you do not want to use, then press Yes.',
+    'backup-pair-drive-needs-format': 'This drive has to be formatted to use it.',
+    'backup-pair-ask-not-standing': 'Your HomeServer is not asking this device any more.',
+    'backup-pair-already-accepted': 'This device is already paired with your HomeServer.',
+    'nas-backup-too-small': 'This drive is too small for your NAS.',
+    'nas-drive-not-blank': 'This drive holds files. Erase it to use it.',
+    'nas-prefire-unavailable': 'The drive check is not available right now.',
+    'mirror-home-unproven': 'This device cannot confirm your HomeServer.',
+    'backup-drive-ask-failed': 'Pairing did not go through. Try again.',
+    'exousia-pin-required': 'Exit Admin Mode and enter it again, then try again.',
+    'exousia-pin-wrong': 'Exit Admin Mode and enter it again, then try again.',
   };
+  function openPairPin(row, signal) {
+    const tile = updateView?.querySelector('[data-notification-update-tile]');
+    const label = pinForm?.querySelector('[data-notification-pin-label]');
+    if (!tile || !label || !pinInput || !resultLine) return;
+    clearUpdate();
+    updateMode = 'pair';
+    updateId = row.dataset.id;
+    updateFrom = row.closest('[data-notifications-hidden-list]') ? 'hidden' : 'main';
+    ['tag', 'title'].forEach(name => {
+      const target = tile.querySelector(`[data-notification-update-${name}]`);
+      if (target) target.textContent = row.querySelector(`[data-bind="${name}"]`)?.textContent || '';
+    });
+    const body = tile.querySelector('[data-notification-update-body]');
+    if (body) body.textContent = signal === 'nas-drive-not-blank'
+      ? 'This drive holds files. Type your PIN to erase it and use it as your backup drive.'
+      : 'This drive will be formatted for your backup. Type your PIN to go on.';
+    label.textContent = 'PIN';
+    const confirm = tile.querySelector('[data-notification-pin-confirm]');
+    if (confirm) { confirm.textContent = 'Yes'; confirm.setAttribute('aria-label', 'Yes'); }
+    showView('update');
+    pinInput.focus();
+  }
+  async function pairYes(row, flash) {
+    if (!row || !admin() || pending !== null) return;
+    const attendanceHeaders = window.noesisAttendanceHeaders();
+    if (!attendanceHeaders) return;
+    const id = row.dataset.id;
+    const generation = updateGeneration;
+    const feedback = flash ? resultLine : row.querySelector('[data-notification-feedback]');
+    pending = id;
+    pauseLists(true);
+    sync();
+    try {
+      const response = await fetch(`/notifications/${encodeURIComponent(id)}/pair-yes`, {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
+        body: JSON.stringify(flash ? { flash: true } : {}),
+      });
+      const receipt = await response.json();
+      if (generation !== updateGeneration || modal.getAttribute('aria-hidden') !== 'false' || !admin()) return;
+      const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
+        .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
+      if (response.ok && receipt.ok === true && receipt.converged !== false) {
+        feedback.textContent = 'Said yes. Updating notifications…';
+        feedback.hidden = false;
+        pauseLists(false);
+        refresh();
+      } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
+        openPairPin(row, signal);
+      } else {
+        feedback.textContent = messages[signal] || 'Pairing did not go through. Try again.';
+        feedback.hidden = false;
+      }
+    } catch (_) {
+      if (generation === updateGeneration && feedback) { feedback.textContent = 'This could not be reached. Please try again.'; feedback.hidden = false; }
+    } finally {
+      pending = null;
+      if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { pauseLists(false); refresh(); }
+      sync();
+    }
+  }
+  async function confirmPair() {
+    const attendanceHeaders = window.noesisAttendanceHeaders();
+    if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !attendanceHeaders || !pinInput || !resultLine || updateView.hidden) return;
+    const id = updateId, generation = updateGeneration;
+    const pin = pinInput.value;
+    pinInput.value = '';
+    pending = id;
+    sync();
+    try {
+      const response = await fetch('/exousia/verify', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
+        body: JSON.stringify({ pin }),
+      });
+      const answer = await response.json();
+      if (generation !== updateGeneration || modal.getAttribute('aria-hidden') !== 'false' || !admin()) return;
+      resultLine.hidden = false;
+      if (!response.ok) { resultLine.textContent = 'This could not be reached. Please try again.'; return; }
+      if (answer.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
+      const row = [...modal.querySelectorAll('[data-notification]')].find(item => item.dataset.id === id);
+      updateMode = 'pair-sent';
+      pending = null;
+      await pairYes(row, true);
+    } catch (_) {
+      if (generation === updateGeneration) { resultLine.hidden = false; resultLine.textContent = 'This could not be reached. Please try again.'; }
+    } finally {
+      pinInput.value = '';
+      pending = null;
+      sync();
+      if (generation === updateGeneration && updateMode === 'pair' && !updateView.hidden && admin()) pinInput.focus();
+    }
+  }
   async function act(row, action) {
     if (!admin() || pending !== null) return;
     const form = row.querySelector('[data-notification-accept]');
@@ -165,6 +272,8 @@
     const label = pinForm.querySelector('[data-notification-pin-label]');
     if (!tile || !label) return;
     clearUpdate();
+    const confirm = tile.querySelector('[data-notification-pin-confirm]');
+    if (confirm) confirm.textContent = 'Update now';
     updateId = row.dataset.id;
     updateFrom = row.closest('[data-notifications-hidden-list]') ? 'hidden' : 'main';
     ['tag', 'title', 'body'].forEach(name => {
@@ -242,9 +351,10 @@
     if (event.target.closest('[data-notifications-hidden-open] button')) { showHidden(true); modal.querySelector('[data-notifications-back] button').focus(); return; }
     if (event.target.closest('[data-notifications-back] button')) { showHidden(false); modal.querySelector('[data-notifications-hidden-open] button').focus(); return; }
     if (event.target.closest('[data-notifications-back-update] button')) { backFromUpdate(); return; }
-    if (event.target.closest('[data-notification-pin-confirm]')) { if (updateId) sendUpdateNow(updateId, true); return; }
+    if (event.target.closest('[data-notification-pin-confirm]')) { if (updateId) { if (updateMode === 'pair') confirmPair(); else if (updateMode === 'update') sendUpdateNow(updateId, true); } return; }
     const button = event.target.closest('[data-notification-act]');
     if (button && button.dataset.verb === 'update-now') { updateNow(button.closest('[data-notification]')); return; }
+    if (button && button.dataset.verb === 'pair-yes') { pairYes(button.closest('[data-notification]'), false); return; }
     if (button && button.dataset.verb === 'accept') { act(button.closest('[data-notification]'), button.dataset.verb); return; }
     const hide = event.target.closest('[data-notification-hide]');
     if (hide) press(hide.closest('[data-notification]'));
@@ -264,7 +374,7 @@
         event.target instanceof Element && event.target.matches('input[name="pin"]') &&
         event.target.closest('form[data-notification-pin]') === pinForm && updateView && !updateView.hidden) {
       event.preventDefault();
-      if (updateId) sendUpdateNow(updateId, true);
+      if (updateId) { if (updateMode === 'pair') confirmPair(); else if (updateMode === 'update') sendUpdateNow(updateId, true); }
     }
     if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
         event.target instanceof Element && event.target.matches('input[name="names"]')) {

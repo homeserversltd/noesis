@@ -52,6 +52,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/notifications/{id}/hide", post(crate::notifications::hide))
         .route("/notifications/{id}/unhide", post(crate::notifications::unhide))
         .route("/notifications/{id}/update-now", post(crate::notifications::update_now))
+        .route("/notifications/{id}/pair-yes", post(crate::notifications::pair_yes))
+        .route("/exousia/verify", post(crate::notifications::verify))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
         .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))

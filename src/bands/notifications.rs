@@ -23,6 +23,8 @@ pub struct Notification {
     pub act_label: String,
     pub act_pin: String,
     #[serde(skip_serializing)] pub act_target: String,
+    #[serde(skip_serializing)] pub homeserver_mac: String,
+    #[serde(skip_serializing)] pub main_size_bytes: u64,
     pub has_mark: bool,
     pub has_body: bool,
     pub has_act: bool,
@@ -45,10 +47,27 @@ impl Default for Notifications {
     fn default() -> Self { Self { count: 0, empty: true, label: "Notifications".into(), rows: Vec::new(), hidden_rows: Vec::new(), hidden_empty: true, hidden_label: "Hidden (0)".into() } }
 }
 
+fn lower_mac(mac: &str) -> bool {
+    let bytes = mac.as_bytes();
+    bytes.len() == 17 && bytes.iter().enumerate().all(|(i, b)| {
+        if i % 3 == 2 { *b == b':' } else { b.is_ascii_digit() || (b'a'..=b'f').contains(b) }
+    })
+}
+
+async fn own_mac(client: &Client) -> Option<String> {
+    let reply = client.request(Method::GET, "/api/v1/ruyi?seat=1", None, &HeaderMap::new()).await.ok()?;
+    if reply.status != StatusCode::OK { return None; }
+    let value = reply.json().ok()?;
+    if value.get("ok").and_then(Value::as_bool) != Some(true) || value.get("service").and_then(Value::as_str) != Some("caduceus") { return None; }
+    value.pointer("/seat/mac").and_then(Value::as_str).filter(|mac| lower_mac(mac)).map(str::to_owned)
+}
+
 pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
     let result = async {
         let value = client.post_read(caduceus::NOTIFICATIONS, Some(json!({}))).await?;
         seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
+        let has_pair = value.get("notifications").and_then(Value::as_array).into_iter().flatten().any(|row| row.pointer("/act/verb").and_then(Value::as_str) == Some("pair-yes"));
+        let own = if has_pair { own_mac(client).await } else { None };
         // A projection, not a second schema seat or a saved response body.
         let projected = value.get("notifications").and_then(Value::as_array).into_iter().flatten()
             .filter(|row| row.is_object()).map(|row| {
@@ -66,17 +85,24 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                 let declared = row.get("act").filter(|act| {
                     let target = act.pointer("/target/mac").and_then(Value::as_str).unwrap_or("");
                     let from = row.pointer("/from/mac").and_then(Value::as_str).unwrap_or("");
-                    act.get("verb").and_then(Value::as_str) == Some("update-now") &&
-                    act.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty()) &&
-                    !target.is_empty() && target.eq_ignore_ascii_case(from)
+                    let label = act.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty());
+                    label && match act.get("verb").and_then(Value::as_str) {
+                        Some("update-now") => !target.is_empty() && target.eq_ignore_ascii_case(from),
+                        Some("pair-yes") => own.as_deref() == Some(target) &&
+                            act.pointer("/fields/homeserver_mac").and_then(Value::as_str).is_some_and(lower_mac) &&
+                            act.pointer("/fields/main_size_bytes").and_then(Value::as_u64).is_some_and(|size| size >= 1),
+                        _ => false,
+                    }
                 });
-                let act = declared.or_else(|| row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
+                let act = declared.or_else(|| (row.pointer("/act/verb").and_then(Value::as_str) != Some("pair-yes")).then(|| row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
                     action.get("verb").and_then(Value::as_str) == Some("accept") &&
                     action.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty())
-                }));
+                })).flatten());
                 let act_verb = act.and_then(|action| action.get("verb")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_label = act.and_then(|action| action.get("label")).and_then(Value::as_str).unwrap_or("").to_owned();
                 let act_target = declared.and_then(|action| action.pointer("/target/mac")).and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+                let homeserver_mac = declared.and_then(|action| action.pointer("/fields/homeserver_mac")).and_then(Value::as_str).unwrap_or("").to_owned();
+                let main_size_bytes = declared.and_then(|action| action.pointer("/fields/main_size_bytes")).and_then(Value::as_u64).unwrap_or(0);
                 let act_pin = if act_verb == "update-now" { act.and_then(|action| action.get("pin_required")).and_then(Value::as_bool).map(|pin| pin.to_string()).unwrap_or_default() } else { String::new() };
                 let hide_name = NotificationTile::button_name("Hide", &title, &tag).unwrap_or_default();
                 let unhide_name = NotificationTile::button_name("Unhide", &title, &tag).unwrap_or_default();
@@ -84,7 +110,7 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                 Notification { id, title, has_names: !name_fields.is_empty(), names, name_fields, tag,
                     tone: tone.as_str().into(), word: tone.word().unwrap_or("").into(),
                     has_mark: tone != NoticeTone::None, has_body: !body.is_empty(), body, hidden,
-                    has_act: !act_verb.is_empty() && !act_label.is_empty() && (act_verb != "update-now" || !act_pin.is_empty()), act_verb, act_label, act_pin, act_target, hide_name, unhide_name, act_name }
+                    has_act: !act_verb.is_empty() && !act_label.is_empty() && (act_verb != "update-now" || !act_pin.is_empty()), act_verb, act_label, act_pin, act_target, homeserver_mac, main_size_bytes, hide_name, unhide_name, act_name }
             });
         let (hidden_rows, rows): (Vec<_>, Vec<_>) = projected.partition(|row| row.hidden);
         let count = rows.len();
@@ -203,6 +229,58 @@ fn refusal(status: StatusCode, signal: &str) -> Response {
 }
 fn update_answer(status: StatusCode, ok: bool, signal: &str, state: &str, line: &str) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":ok,"signal":signal,"state":state,"line":line}))).into_response()
+}
+pub async fn pair_yes(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    let started = std::time::Instant::now();
+    let response = async {
+        if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+            return refusal(StatusCode::FORBIDDEN, "link-up-admin-required");
+        }
+        let input: Value = match serde_json::from_slice(&body) {
+            Ok(Value::Object(map)) if map.is_empty() || (map.len() == 1 && map.get("flash") == Some(&Value::Bool(true))) => Value::Object(map),
+            _ => return refusal(StatusCode::BAD_REQUEST, "pair-yes-request-invalid"),
+        };
+        let snapshot = machine.snapshot();
+        let Some(row) = snapshot.notifications.rows.iter().chain(&snapshot.notifications.hidden_rows)
+            .find(|row| row.id == id && row.act_verb == "pair-yes" && row.has_act) else {
+            return refusal(StatusCode::NOT_FOUND, "notification-absent");
+        };
+        let mut request = json!({"homeserver_mac": row.homeserver_mac, "main_size_bytes": row.main_size_bytes});
+        if input.get("flash") == Some(&Value::Bool(true)) { request["flash"] = Value::Bool(true); }
+        let payload = serde_json::to_vec(&request).expect("JSON pairing request");
+        match machine.client.request(Method::POST, caduceus::PAIR_YES, Some(payload), &headers).await {
+            Ok(reply) => {
+                machine.refresh_notifications();
+                (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
+            }
+            Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "notification-unavailable"),
+        }
+    }.await;
+    eprintln!("noesis who=owner verb=pair-yes target=notifications outcome={} duration_ms={}", response.status().as_u16(), started.elapsed().as_millis());
+    response
+}
+
+pub async fn verify(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    let answer = |status, verified| (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"verified": verified}))).into_response();
+    if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+        return answer(StatusCode::FORBIDDEN, false);
+    }
+    let mut input: Value = match serde_json::from_slice(&body) {
+        Ok(Value::Object(map)) if map.len() == 1 && map.get("pin").and_then(Value::as_str).is_some_and(|pin| pin.len() <= 512) => Value::Object(map),
+        _ => return answer(StatusCode::BAD_REQUEST, false),
+    };
+    drop(body);
+    let pin = input.as_object_mut().and_then(|map| map.remove("pin")).unwrap();
+    drop(input);
+    let payload = caduceus::Secret(serde_json::to_vec(&json!({"pin": pin})).expect("JSON PIN request"));
+    match machine.client.post_secret(caduceus::EXOUSIA_VERIFY, payload, &headers).await {
+        Ok(reply) => {
+            let verified = reply.status.is_success() && reply.json().ok().and_then(|value| value.get("verified").and_then(Value::as_bool)) == Some(true);
+            let status = if reply.status.is_success() && serde_json::from_slice::<Value>(&reply.bytes).ok().and_then(|v| v.get("verified").and_then(Value::as_bool)).is_none() { StatusCode::BAD_GATEWAY } else { reply.status };
+            answer(status, verified)
+        }
+        Err(_) => answer(StatusCode::SERVICE_UNAVAILABLE, false),
+    }
 }
 pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
