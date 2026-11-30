@@ -157,7 +157,10 @@
   }
   async function confirmPair() {
     const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !attendanceHeaders || !pinInput || !resultLine || updateView.hidden) return;
+    if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !attendanceHeaders || !pinInput || !resultLine || updateView.hidden) {
+      if (pinInput) pinInput.value = '';
+      return;
+    }
     const id = updateId, generation = updateGeneration;
     const pin = pinInput.value;
     pinInput.value = '';
