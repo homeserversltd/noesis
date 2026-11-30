@@ -43,6 +43,7 @@ pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
+pub const VAULT_UNLOCK_NAMED: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
 pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
 pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
@@ -216,7 +217,7 @@ impl Client {
             return Err("caduceus-attendance-loopback-required".into());
         }
         let mut request = self.http.request(method, url);
-        if path == VAULT_UNLOCK { request = request.timeout(Duration::from_secs(600)); }
+        if path == VAULT_UNLOCK_NAMED { request = request.timeout(Duration::from_secs(600)); }
         if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == RUYI_SEAT { request = request.timeout(Duration::from_secs(2)); }

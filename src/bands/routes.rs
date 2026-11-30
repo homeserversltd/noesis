@@ -120,7 +120,7 @@ async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, b
     };
     let payload = serde_json::to_vec(&json!({"password":password})).expect("JSON password");
     let started = std::time::Instant::now();
-    let result = machine.client.request(Method::POST, caduceus::VAULT_UNLOCK, Some(payload), &HeaderMap::new()).await;
+    let result = machine.client.request(Method::POST, caduceus::VAULT_UNLOCK_NAMED, Some(payload), &HeaderMap::new()).await;
     let (status, response) = match result {
         Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
             Ok(value) => {
