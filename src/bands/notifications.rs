@@ -47,7 +47,7 @@ impl Default for Notifications {
 
 pub async fn read(client: &Client, seat: &Result<Seat, String>, own: Option<&str>) -> Notifications {
     let result = async {
-        let value = client.get(caduceus::NOTIFICATIONS).await?;
+        let value = client.post_read(caduceus::NOTIFICATIONS, Some(json!({}))).await?;
         seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
         // A projection, not a second schema seat or a saved response body.
         let projected = value.get("notifications").and_then(Value::as_array).into_iter().flatten()
@@ -230,7 +230,7 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
         };
         let remote = row.act_pin == "true";
         let payload = if remote {
-            Some(serde_json::to_vec(&json!({"schema":caduceus::RUYI_SCHEMA,"target":row.act_target,"thing":"update-now","flags":{"exousia":{"pin":pin}}})).expect("JSON road request"))
+            Some(serde_json::to_vec(&json!({"target":row.act_target,"flags":{"exousia":{"pin":pin}}})).expect("JSON road request"))
         } else { None };
         let path = if remote { caduceus::RUYI_ROAD } else { caduceus::UPDATE_NOW };
         let reply = match machine.client.request(Method::POST, path, payload, &HeaderMap::new()).await {
