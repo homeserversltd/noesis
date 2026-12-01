@@ -75,7 +75,7 @@
     }
     if (mr.ok) {
       const reason = mr.value.reason;
-      if (card && Number(card.gpu?.bytes) >= 12 * gib) {
+      if (card && Number(card.gpu?.bytes) > 0) {
         const label = document.createElement('label'), input = document.createElement('input');
         input.type = 'checkbox'; input.dataset.memoryEdition = ''; input.checked = mr.value.edition === 'memory';
         label.append(input, document.createTextNode(' Memory Max')); fragment.append(label);
