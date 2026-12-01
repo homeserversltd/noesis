@@ -365,23 +365,6 @@ impl Drop for Viewer {
 fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), String> {
     seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
 }
-pub async fn power_calibration_read(client: &Client) -> Result<Value, String> {
-    let value = client.post_read(caduceus::POWER_CALIBRATION_READ, None).await?;
-    if value.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err(caduceus::signal(&value, "caduceus-power-calibration-unavailable"));
-    }
-    if value.get("factor").and_then(Value::as_f64).is_none() {
-        return Err("caduceus-power-calibration-invalid".to_owned());
-    }
-    Ok(value)
-}
-pub async fn power_factor(client: &Client) -> Result<f64, String> {
-    power_calibration_read(client).await?.get("factor").and_then(Value::as_f64)
-        .ok_or_else(|| "caduceus-power-calibration-invalid".to_owned())
-}
-pub fn calibrated_watts(watts: Option<f64>, factor: f64) -> Option<f64> {
-    watts.map(|raw| raw * factor)
-}
 pub fn power_suffix(factor: f64) -> String {
     if factor == 1.0 { String::new() } else { format!(" ×{factor:.2}") }
 }
@@ -414,7 +397,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
         if !present { return Ok::<_, String>((Vec::new(), System::unavailable(), Memory::default())); }
         let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
-        let factor = power_factor(client).await.unwrap_or(1.0);
+        let factor = value.pointer("/power/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(1.0);
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
@@ -452,8 +435,8 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
                 continue;
             }
             let is_power = key == "power";
-            let watts = block.get("watts").and_then(Value::as_f64).filter(|w| w.is_finite());
-            let reading = calibrated_watts(watts, factor).map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
+            let watts = block.get("calibratedWatts").and_then(Value::as_f64).filter(|w| w.is_finite());
+            let reading = watts.map(|w| format!("{w:.1}")).unwrap_or_else(|| "—".into());
             // The crown CSS colours only ok | warn | error; a chip with no reading stays quiet.
             let (class, word) = if is_power {
                 if watts.is_some() { ("ok ", "measured") } else { ("", "no reading") }

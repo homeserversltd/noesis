@@ -302,11 +302,7 @@ async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 
 async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
     let result = async {
-        let (sample, history, calibration) = tokio::join!(machine.client.post_read(caduceus::STATS, None), machine.client.post_read(caduceus::STATS_HISTORY, Some(json!({"limit":60}))), crate::living::power_calibration_read(&machine.client));
-        let calibration = calibration.ok();
-        let factor = calibration.as_ref().and_then(|v| v.get("factor")).and_then(Value::as_f64).unwrap_or(1.0);
-        let sample = sample?;
-        let history = history?;
+        let sample = machine.client.post_read(caduceus::STATS, None).await?;
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
         let services = sample.get("services").filter(|v| v.is_object()).ok_or("services unavailable")?;
         let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
@@ -327,23 +323,17 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
             }
             Ok::<_, &str>(projected)
         }).collect::<Result<_, _>>()?;
-        let samples = history.pointer("/tiers/raw").and_then(|v| v.as_array()).ok_or("history unavailable")?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "clock unavailable")?.as_secs();
-        let average = |seconds: u64| -> Option<f64> {
-            let values: Vec<f64> = samples.iter().filter_map(|row| {
-                let ts = row.get("ts")?.as_u64()?;
-                if ts > now || now - ts >= seconds { return None; }
-                row.pointer("/power/watts")?.as_f64().filter(|value| value.is_finite())
-            }).collect();
-            (!values.is_empty()).then(|| values.iter().sum::<f64>() / values.len() as f64)
-        };
+
         let word = |block: &serde_json::Value, key: &str| block.get(key).and_then(|v| v.as_str()).unwrap_or("Unavailable").to_owned();
         Ok::<_, String>(json!({
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
-            "power": {"watts": crate::living::calibrated_watts(power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()), factor),
-                "average5": crate::living::calibrated_watts(average(5), factor), "average30": crate::living::calibrated_watts(average(30), factor), "average60": crate::living::calibrated_watts(average(60), factor), "factor": factor,
-                "minimum": calibration.as_ref().and_then(|v| v.get("minimum")), "maximum": calibration.as_ref().and_then(|v| v.get("maximum"))},
+            "power": {"watts": power.get("calibratedWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "average5": power.pointer("/calibratedAverages/5s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "average30": power.pointer("/calibratedAverages/30s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "average60": power.pointer("/calibratedAverages/60s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "factor": power.pointer("/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "minimum": power.pointer("/calibration/minimum"), "maximum": power.pointer("/calibration/maximum")},
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
         }))
