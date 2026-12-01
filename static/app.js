@@ -240,7 +240,7 @@
     updateTimer.disabled = timer;
     updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
   }
-  function renderUpdateStatus(status, history, service, waiting) {
+  function renderUpdateStatus(status, history, service, waiting, headline) {
     const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
     const historyReady = updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
@@ -253,10 +253,10 @@
     const latest = runs[0];
     const outcome = runs.every(run => run.time !== null) ? latest?.outcome : null;
     const localTime = time => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
-    updateCard.querySelector('[data-update-headline]').textContent = historyReady && runs.length === 0
-      ? 'No update runs recorded yet'
-      : !statusReady || waiting === null || !outcome
-        ? 'Update status unavailable' : outcome === 'failed' ? 'Last update failed' : waiting ? `${waiting} updates waiting` : 'Up to date';
+    const headlineReady = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
+    const headlineLine = updateCard.querySelector('[data-update-headline]');
+    headlineLine.textContent = headlineReady ? headline.headline : 'Update status unavailable';
+    headlineLine.dataset.state = headlineReady ? headline.state : 'unavailable';
     updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
       ? `Last update: ${localTime(latest.time)}` : 'Last update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
@@ -304,11 +304,11 @@
         return response.ok ? await response.json() : null;
       } catch (_) { return null; }
     };
-    const [status, history, service, count] = await Promise.all([
-      read(updateStatusPath), read(updateHistoryPath), read('/update/service'), waiting,
+    const [status, history, service, count, headline] = await Promise.all([
+      read(updateStatusPath), read(updateHistoryPath), read('/update/service'), waiting, read('/update/headline'),
     ]);
     if (!admin() || generation !== updatesGeneration) return;
-    renderUpdateStatus(status, history, service, count);
+    renderUpdateStatus(status, history, service, count, headline);
     return timerEnabled;
   }
   async function updateStatusAction(requested) {
