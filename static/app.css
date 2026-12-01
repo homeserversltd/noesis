@@ -15,7 +15,7 @@
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }
 .noesis-wifi-feedback:empty { display: none; }
-.noesis-secrets-modal { width: min(960px, 100vw - 2rem); max-height: calc(100svh - 2rem); display: flex; flex-direction: column; }
+.noesis-secrets-modal { width: min(960px, 100vw - 2rem); max-width: min(960px, 100vw - 2rem); max-height: calc(100svh - 2rem); display: flex; flex-direction: column; }
 .noesis-secrets-modal > .modal-body.modal-content { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
