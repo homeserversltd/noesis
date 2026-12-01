@@ -22,6 +22,7 @@ impl<T> Section<T> {
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct PortalEntry {
     pub name: String,
+    #[serde(default, skip_serializing)] pub slug: String,
     #[serde(default)] pub description: String,
     #[serde(default)] pub native: bool,
     #[serde(default)] pub services: Vec<String>,
@@ -38,15 +39,6 @@ pub struct Portal {
     pub destination: String,
     pub icon: String,
     pub services_json: String,
-}
-pub fn portal_slug(name: &str) -> String {
-    let mut slug = String::new();
-    let mut separator = false;
-    for ch in name.to_lowercase().chars() {
-        if ch.is_alphanumeric() { slug.push(ch); separator = false; }
-        else if !separator { slug.push('-'); separator = true; }
-    }
-    slug
 }
 impl Portal {
     fn from_entry(entry: PortalEntry) -> Self {
@@ -65,7 +57,7 @@ impl Portal {
         url.path_segments_mut().expect("hierarchical portal image URL")
             .pop_if_empty().push(&format!("{}.png", entry.name));
         let icon = url.path().to_owned();
-        Self { slug: portal_slug(&entry.name), icon,
+        Self { slug: entry.slug.clone(), icon,
             services_json: serde_json::to_string(&entry.services).unwrap_or_else(|_| "[]".into()), entry, destination }
     }
 }

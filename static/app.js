@@ -530,12 +530,12 @@
     changing = true;
     feedback.textContent = 'Saving…';
     try {
-      const response = await fetch(`/portals/${encodeURIComponent(slug)}`, { method, headers: actionHeaders(), body: JSON.stringify(body) });
+      const response = await fetch(method === 'DELETE' ? `/portals/${encodeURIComponent(slug)}` : '/portals', { method, headers: actionHeaders(), body: JSON.stringify(body) });
       let receipt;
       try { receipt = await response.json(); } catch (_) { throw { unreadable: true, status: response.status }; }
       if (!response.ok || receipt.ok === false || receipt.converged === false) throw { status: response.status, receipt };
       feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.'; modal.hidden = true;
-      if (method === 'PUT') resetPortalForm();
+      if (method === 'POST') resetPortalForm();
       // The collector and the single projector own the cards, never this intent.
     } catch (failure) {
       if (method === 'DELETE') feedback.textContent = 'Your portal could not be changed. Please try again.';
@@ -543,10 +543,9 @@
         feedback.textContent = '';
         const receipt = failure.receipt || {};
         const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
-        if (signal === 'noesis-portal-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
-        else if (signal === 'noesis-portal-slug-invalid') portalFailure("That name can't be used. Use letters or numbers.", 'name');
+        if (signal === 'caduceus-portals-slug-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
         else if (failure.status === 401 || failure.status === 403) portalFailure('Admin Mode has ended. Enter your PIN again.');
-        else if (failure.unreadable || !failure.status || failure.status >= 500 || ['noesis-portal-store-unavailable', 'caduceus-unreachable', 'caduceus-busy'].includes(signal)) portalFailure("Your box couldn't save it just now. Try again in a moment.");
+        else if (failure.unreadable || !failure.status || failure.status >= 500 || ['caduceus-unreachable', 'caduceus-busy'].includes(signal)) portalFailure("Your box couldn't save it just now. Try again in a moment.");
         else portalFailure("Your box couldn't save this portal. Check the addresses and try again.");
       }
     }
@@ -559,7 +558,7 @@
     const data = new FormData(form), name = String(data.get('name') || '').trim();
     if (!name) { portalFailure('Give the portal a name.', 'name'); return; }
     if (!/[\p{Alphabetic}\p{Number}]/u.test(name)) { portalFailure("That name can't be used. Use letters or numbers.", 'name'); return; }
-    const slug = name.toLowerCase().replace(/[^\p{Alphabetic}\p{Number}]+/gu, '-');
+
     const type = String(data.get('type') || 'link');
     const portInput = form.elements.namedItem('port');
     const port = portInput.value;
@@ -572,7 +571,7 @@
         portalFailure('Start with http:// or https://, or / for a page on this box.', field); return;
       }
     }
-    change(slug, 'PUT', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
+    change(null, 'POST', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
       type, port: type === 'link' || !port ? null : Number(port), localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
   function click(event) {

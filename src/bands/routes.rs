@@ -22,7 +22,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/admin/entry", get(admin_entry))
         .route("/restart", get(restartable))
         .route("/restart/{name}", post(restart_listed))
-        .route("/portals/{slug}", put(portal_put).delete(portal_delete))
+        .route("/portals", post(portal_add))
+        .route("/portals/{slug}", axum::routing::delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_STATUS).await
@@ -558,43 +559,15 @@ async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, acti
         }
     }
 }
-async fn portal_put(State(machine): State<Arc<Machine>>, Path(slug): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
-    portal_mutation(machine, slug, headers, Method::PUT, body).await
+async fn portal_add(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    portal_mutation(machine, headers, Method::POST, caduceus::PORTAL_ADD, body.to_vec()).await
 }
-async fn portal_delete(State(machine): State<Arc<Machine>>, Path(slug): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
-    portal_mutation(machine, slug, headers, Method::DELETE, body).await
+async fn portal_delete(State(machine): State<Arc<Machine>>, Path(slug): Path<String>, headers: HeaderMap) -> Response {
+    portal_mutation(machine, headers, Method::DELETE, caduceus::PORTAL_REMOVE, json!({"slug": slug}).to_string().into_bytes()).await
 }
-async fn portal_mutation(machine: Arc<Machine>, slug: String, headers: HeaderMap, method: Method, body: Bytes) -> Response {
+async fn portal_mutation(machine: Arc<Machine>, headers: HeaderMap, method: Method, path: &str, payload: Vec<u8>) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    if slug.is_empty() || crate::living::portal_slug(&slug) != slug {
-        return refusal(StatusCode::BAD_REQUEST, "noesis-portal-slug-invalid");
-    }
     let started = std::time::Instant::now();
-    if method == Method::PUT {
-        let entries = match machine.client.request(Method::POST, caduceus::PORTALS, Some(b"{}".to_vec()), &headers).await
-            .and_then(|reply| reply.json())
-            .ok()
-            .and_then(|value| value.get("entries").and_then(|entries| entries.as_array()).cloned()) {
-                Some(entries) if entries.iter().all(|entry| entry.get("name").and_then(|name| name.as_str()).is_some()) => entries,
-                _ => return refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-portal-store-unavailable"),
-            };
-        if entries.iter().any(|entry| entry.get("name").and_then(|name| name.as_str())
-            .is_some_and(|name| crate::living::portal_slug(name) == slug)) {
-            return refusal(StatusCode::CONFLICT, "noesis-portal-exists");
-        }
-    }
-    let (path, payload) = if method == Method::PUT {
-        let mut value: Value = match serde_json::from_slice(&body) {
-            Ok(value) => value,
-            Err(_) => Value::Null,
-        };
-        if let Some(entry) = value.as_object_mut() {
-            entry.insert("slug".into(), Value::String(slug));
-        }
-        (caduceus::PORTAL_SET, value.to_string().into_bytes())
-    } else {
-        (caduceus::PORTAL_REMOVE, json!({"slug": slug}).to_string().into_bytes())
-    };
     let reply = machine.client.request(Method::POST, path, Some(payload), &headers).await;
     match reply {
         Ok(reply) => {
