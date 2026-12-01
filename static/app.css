@@ -3,7 +3,9 @@
 [hidden] { display: none !important; }
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only] { display: flex; }
+.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only],
+.app[data-product="HomeSI"][data-admin-mode="true"] .noesis-system-controls[data-admin-only],
+.app[data-product="HomeSI"][data-admin-mode="true"] .noesis-secrets-modal[data-admin-only] { display: flex; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-notification-hide][data-admin-only] { display: inline-flex; }
 .modal-body form label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
