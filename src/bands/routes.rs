@@ -412,7 +412,7 @@ async fn attendance_open(State(machine): State<Arc<Machine>>, headers: HeaderMap
             Ok(value) if value.get("ok").and_then(|v| v.as_bool()) == Some(false) => (StatusCode::UNAUTHORIZED, None),
             Ok(value) if value.get("ok").and_then(|v| v.as_bool()) == Some(true) => {
                 let id = value.get("attendance").and_then(|v| v.as_str()).filter(|s| {
-                    *s != pin && s.strip_prefix("attendance-").is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+                    !s.is_empty() && *s != pin
                 }).map(str::to_owned);
                 (if id.is_some() { StatusCode::OK } else { StatusCode::BAD_GATEWAY }, id)
             }
@@ -695,19 +695,8 @@ async fn named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, b
     let Ok(SecretInput { name, about, value }) = input else {
         return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-request-invalid");
     };
-    let Some(name) = name.as_deref().filter(|name| crate::living::secret_name_valid(name)) else {
-        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-name-invalid");
-    };
-    let about = about.as_deref();
-    if about.is_some_and(|about| about.chars().count() > 200 || about.chars().any(char::is_control)) {
-        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-about-invalid");
-    }
-    let Some(value) = value.filter(|value| {
-        (1..=511).contains(&value.0.len()) && !value.0.iter().any(|byte| matches!(*byte, 0 | b'\r' | b'\n' | b'"'))
-    }) else {
-        return secret_refusal(StatusCode::BAD_REQUEST, "keyman-secret-value-invalid");
-    };
-    let fields = BTreeMap::from([("name", Some(name)), ("about", about)]);
+    let value = value.unwrap_or_else(|| caduceus::Secret(Vec::new()));
+    let fields = BTreeMap::from([("name", name.as_deref()), ("about", about.as_deref())]);
     forward_secret(&machine, &headers, caduceus::KEYMAN_SECRET, value, "value", fields).await
 }
 

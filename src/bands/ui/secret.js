@@ -87,15 +87,7 @@
       default: return 'This secret could not be confirmed. Please try again.';
     }
   }
-  function validate(body) {
-    if (!body.name || body.name.length > 64 || /[^A-Za-z0-9_]/.test(body.name)) return 'keyman-secret-name-invalid';
-    if (body.about != null && ([...body.about].length > 200 || /\p{Cc}/u.test(body.about))) return 'keyman-secret-about-invalid';
-    const bytes = new TextEncoder().encode(body.value);
-    const length = bytes.length;
-    bytes.fill(0);
-    if (length < 1 || length > 511 || /[\x00\r\n"]/.test(body.value)) return 'keyman-secret-value-invalid';
-    return null;
-  }
+
   function erase(body) {
     // JS strings are immutable; discard each reference, including before await.
     for (const key of Object.keys(body)) body[key] = '';
@@ -119,8 +111,7 @@
         body.about = any ? (form.querySelector('input[name="about"]').value || null) : (form.dataset.secretAbout ?? null);
       }
       clear(form);
-      const invalid = builtin ? null : validate(body);
-      if (invalid) { error(form, refusal(invalid, 400)); return; }
+
       pending.add(form);
       disable(form, true);
       state(form, 'saving');
