@@ -419,7 +419,7 @@
       .catch(() => { idleRetryAt = Date.now() + 60 * 1000; })
       .finally(() => {
         idleReadInFlight = false;
-        if (idleSeconds !== null && admin() && attempt === adminAttempt) resetIdle();
+        if (admin() && (idleSeconds !== null || attempt !== adminAttempt)) resetIdle();
       });
   }
   function setAdmin(enabled) {
