@@ -206,6 +206,7 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
     tile.seats = StatTileSeats {
         tile: if gpu { vec![data("data-bind-show", "system.gpu".into())] } else { vec![] },
         reading: vec![data("data-bind", format!("system.{path}.label"))],
+        unit: vec![],
         meter: vec![data("data-bind-attr", format!("value:system.{path}.width"))],
         detail: vec![data("data-bind", format!("system.{path}.details")), data("data-bind-show", format!("system.{path}.details"))],
     };
@@ -316,7 +317,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
         system_tile("CPU", "↗", "cpu", Some(&state.system.cpu), false),
         system_tile("RAM", "◒", "ram", Some(&state.system.ram), false),
         system_tile("Disk /", "⌂", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
-    ] };
+    ], row: false };
     let marker = |name: &str| DataSeat::new(name, None).expect("static data seat");
 
     let empty_updates = EmptyState { title: "Nothing waiting".into(), why: Some("There are no updates waiting for your decision.".into()), next: Some("Check back later for updates.".into()), ..Default::default() };

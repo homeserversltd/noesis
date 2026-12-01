@@ -575,11 +575,12 @@
       type, port: type === 'link' || !port ? null : Number(port), localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
   const kindSlot = modal.querySelector('[data-portal-kind-dot]');
-  const plainKindDot = kindSlot.firstElementChild.cloneNode(true);
+  const plainKindDot = kindSlot?.firstElementChild?.cloneNode(true) || null;
   let kindOpening = 0;
   function openKindExplanation() {
+    if (!kindSlot) return;
     const opening = ++kindOpening;
-    kindSlot.replaceChildren(plainKindDot.cloneNode(true));
+    if (plainKindDot) kindSlot.replaceChildren(plainKindDot.cloneNode(true));
     fetch('/explain/portal-kind', { cache: 'no-store' })
       .then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); })
       .then(markup => { if (opening === kindOpening && !modal.hidden) kindSlot.innerHTML = markup; })
