@@ -1,13 +1,13 @@
 (() => {
   'use strict';
   const app = document.querySelector('.app');
-  const button = document.querySelector('[data-tab-scope="admin"] [data-tab-id="wifi"]');
-  const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="wifi"]');
+  const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="system"]');
+  const controls = panel.querySelector('[data-wifi-controls]');
   const template = panel.querySelector('[data-wifi-row]');
   const rows = panel.querySelector('[data-wifi-rows]');
   const feedback = panel.querySelector('[data-wifi-feedback]');
   const admin = () => app.dataset.adminMode === 'true';
-  const active = () => admin() && panel.classList.contains('active');
+  const active = () => admin() && panel.classList.contains('active') && !controls.hidden;
   let epoch = 0, busy = false;
 
   function disabled(value) {
@@ -43,17 +43,16 @@
           (hasRadios && (typeof radio.device !== 'string' || !radio.device)))) throw new Error('invalid');
       if (turn !== epoch || !admin()) return 'stale';
       const present = value.present && radios.length > 0;
-      button.hidden = !present;
+      controls.hidden = !present;
       draw(present ? radios : []);
-      disabled(busy);
-      if (!present && active()) document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]').click();
+      disabled(!present || busy);
       return present ? 'present' : 'absent';
     } catch (_) {
       if (turn !== epoch || !admin()) return 'stale';
-      button.hidden = true;
+      controls.hidden = true;
       disabled(true);
+      rows.replaceChildren();
       feedback.textContent = 'Wi-Fi is unavailable. Please try again.';
-      if (active()) document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]').click();
       return 'failed';
     }
   }
@@ -88,11 +87,11 @@
     }
   }
   document.addEventListener('noesis:subtab', event => {
-    if (event.detail.scope === 'admin' && event.detail.id === 'wifi' && active()) { feedback.textContent = ''; refresh(); }
+    if (event.detail.scope === 'admin' && event.detail.id === 'system' && admin()) { feedback.textContent = ''; refresh(); }
   });
   new MutationObserver(() => {
-    if (admin()) { button.hidden = true; refresh(); }
-    else { epoch++; button.hidden = true; disabled(true); }
+    if (admin()) { controls.hidden = true; refresh(); }
+    else { epoch++; controls.hidden = true; disabled(true); rows.replaceChildren(); feedback.textContent = ''; }
   }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
   window.addEventListener('pagehide', () => { epoch++; });
 })();

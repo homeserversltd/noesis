@@ -153,6 +153,13 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
+                div class="modal-backdrop" data-secrets-modal-backdrop aria-hidden="true" {
+                    section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
+                        h2 id="secrets-modal-title" { "Secrets" }
+                        div class="modal-body modal-content" { (secret_tiles(state)) }
+                        div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
+                    }
+                }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
@@ -341,16 +348,20 @@ fn admin_tabs(state: &Document) -> SubTabs {
         template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) }
     });
     updates.count = Some("—".into());
-    let mut wifi = tab("wifi", "Wi-Fi", html! { template data-wifi-row { (switch) } div data-wifi-rows {} p data-wifi-feedback role="status" aria-live="polite" {} });
-    wifi.hidden = true;
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! {
             (system)
-            div class="noesis-restart-action" data-restart-open data-admin-only {
-                (Button { button_type: true, ..Button::new("Restart") })
+            div class="noesis-system-controls" data-admin-only {
+                div class="noesis-restart-action" data-restart-open { (Button { button_type: true, ..Button::new("Restart") }) }
+                div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
+                div class="noesis-wifi-controls" data-wifi-controls hidden {
+                    template data-wifi-row { (switch) }
+                    div class="noesis-wifi-rows" data-wifi-rows {}
+                    p class="noesis-wifi-feedback" data-wifi-feedback role="status" aria-live="polite" {}
+                }
             }
-        }), tab("secrets", "Secrets", secret_tiles(state)), updates,
-        tab("memory", "Memory", html! { input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())]; template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }), wifi,
+        }), updates,
+        tab("memory", "Memory", html! { input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())]; template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }),
     ] }
 }
 fn update_status_card() -> Markup {

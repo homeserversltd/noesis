@@ -7,6 +7,25 @@
 
   const feedback = form => form.querySelector('[data-secret-feedback]');
   const clear = form => form.querySelectorAll('input').forEach(input => { input.value = ''; });
+  const modal = document.querySelector('[data-secrets-modal-backdrop]');
+  const opener = document.querySelector('[data-secrets-open] button');
+  const closeButton = modal.querySelector('[data-modal-close]');
+  function closeModal() {
+    const wasOpen = modal.classList.contains('open');
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    modal.querySelectorAll(selector).forEach(clear);
+    if (wasOpen && opener.getClientRects().length) opener.focus();
+  }
+  opener.addEventListener('click', () => {
+    if (window.noesisAttendanceHeaders() === null || modal.classList.contains('open')) return;
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    closeButton.focus();
+  });
+  closeButton.addEventListener('click', closeModal);
+  document.addEventListener('noesis:admin-exit', closeModal);
+  window.addEventListener('pagehide', closeModal);
   const disable = (form, disabled) => form.querySelectorAll('input, button').forEach(control => { control.disabled = disabled; });
   const posture = form => form.dataset.secretForm === 'named' ? 'saved'
     : form.dataset.secretPresent === 'true' && form.dataset.secretReady === 'true' ? 'ok' : 'unset';
