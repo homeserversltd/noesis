@@ -6,6 +6,15 @@ use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, 
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
+use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
+
+pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
+    let dot = Dot::new("Kind", "What the tile opens and whether the box watches it.", Second::Does("A link only opens a page; an app on this box is kept running and watched; a script-started app needs a restart after a change."));
+    match url {
+        Some(url) => dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("literal explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }),
+        None => dot,
+    }
+}
 
 use crate::living::BuiltinSecret;
 use maud::PreEscaped;
@@ -149,19 +158,19 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
                         div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close data-modal-close aria-label="Close" { "×" } }
                         form class="portal-form" data-portal-add novalidate {
-                            @for (name, label, hint) in [
-                                ("name", "Name", "The name on the tile. Two portals can't share a name."),
-                                ("description", "Description", "One short line under the name, so everyone knows what it's for."),
-                                ("localURL", "Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa, or a page on this box like /manual/.")
+                            @for (name, label, dot) in [
+                                ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")),
+                                ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")),
+                                ("localURL", "Address on your home network", xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."))
                             ] {
                                 div class="form-group" {
-                                    label for=(format!("portal-{name}")) { (label) button type="button" data-explain-dot data-explain-hint=(hint) aria-label=(format!("About {label}")) aria-expanded="false" { "ⓘ" } }
+                                    label for=(format!("portal-{name}")) { (label) (dot) }
                                     input id=(format!("portal-{name}")) name=(name) maxlength="2048";
                                     @if name == "name" { p class="error-text" data-portal-name-error role="alert" hidden {} }
                                 }
                             }
                             div class="form-group" {
-                                label { "Kind" button type="button" data-explain-dot data-explain-hint="What sits behind the tile. Open the list: each choice says what it means." aria-label="About Kind" aria-expanded="false" { "ⓘ" } }
+                                div class="noesis-portal-kind-row" { label { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
                                 (Choice { name: "type".into(), label: "Kind".into(), options: vec![
                                     ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true },
                                     ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. The box keeps an eye on it.".into(), checked: false },
@@ -169,9 +178,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 ], seats: vec![] })
                             }
                             (CollapsibleBubble { title: "More options".into(), line: "Programs, port and outside address".into(), open: false, seats: vec![marker("data-portal-more")], body: html! {
-                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" button type="button" data-explain-dot data-explain-hint="The background programs behind this app, like jellyfin. Separate several with commas. The box watches whether they're running." aria-label="About Programs that run it" aria-expanded="false" { "ⓘ" } } input id="portal-services" name="services"; }
-                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" button type="button" data-explain-dot data-explain-hint="The number the app listens on, like 8096." aria-label="About Port" aria-expanded="false" { "ⓘ" } } input id="portal-port" name="port" type="number" min="1" max="65535"; }
-                                div class="form-group" { label for="portal-remote" { "Address from outside your home" button type="button" data-explain-dot data-explain-hint="Only used when the home address is empty. Leave it blank if you're not sure." aria-label="About Address from outside your home" aria-expanded="false" { "ⓘ" } } input id="portal-remote" name="remoteURL"; }
+                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) } input id="portal-services" name="services"; }
+                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) } input id="portal-port" name="port" type="number" min="1" max="65535"; }
+                                div class="form-group" { label for="portal-remote" { "Address from outside your home" (xenia_kit::explain_dot!("Address from outside your home", "Where the tile takes you when you're away from home.", Limit, "It is only used when the home address is empty; leave it blank if you're not sure.")) } input id="portal-remote" name="remoteURL"; }
                             } })
                             p class="error-text" data-portal-add-error role="alert" hidden {}
                             div class="form-actions" { (Button::new("Add Portal")) }

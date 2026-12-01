@@ -23,6 +23,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/restart", get(restartable))
         .route("/restart/{name}", post(restart_listed))
         .route("/portals", post(portal_add))
+        .route("/explain/portal-kind", get(portal_kind_explain))
         .route("/portals/{slug}", axum::routing::delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
@@ -559,6 +560,18 @@ async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, acti
         }
     }
 }
+async fn portal_kind_explain(State(machine): State<Arc<Machine>>) -> Response {
+    use xenia_kit::Render;
+    let reply = machine.client.post_read(caduceus::MANUAL_PAGES, None).await.ok();
+    let url = reply.as_ref().filter(|value| value.get("ok").and_then(Value::as_bool) == Some(true))
+        .and_then(|value| value.get("pages").and_then(Value::as_array))
+        .and_then(|pages| pages.iter().find_map(|row| {
+            (row.get("page").and_then(Value::as_str) == Some("admin/portals.md"))
+                .then(|| row.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())).flatten()
+        }));
+    page(ui::portal_kind_dot(Some(url)).render(), StatusCode::OK)
+}
+
 async fn portal_add(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     portal_mutation(machine, headers, Method::POST, caduceus::PORTAL_ADD, body.to_vec()).await
 }

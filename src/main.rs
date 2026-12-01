@@ -11,8 +11,26 @@ mod routes;
 #[path = "bands/ui/mod.rs"]
 mod ui;
 
+fn explain_sink(violation: &xenia_kit::explain::Violation) {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static WRITTEN: OnceLock<Mutex<HashSet<(String, String, String)>>> = OnceLock::new();
+    let kind = format!("{:?}", violation.kind).to_lowercase();
+    let key = (kind.clone(), violation.rule.clone(), violation.entry.clone());
+    if let Ok(mut written) = WRITTEN.get_or_init(Default::default).lock() {
+        if written.insert(key) {
+            if violation.rule == "pointer-unplaced" {
+                eprintln!("noesis verb=explain target={kind} outcome=withheld signal={} page={}", violation.rule, violation.entry);
+            } else {
+                eprintln!("noesis verb=explain target={kind} outcome=withheld signal={}", violation.rule);
+            }
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    xenia_kit::explain::set_sink(explain_sink).map_err(|_| "explain sink already installed")?;
     let config = config::Config::from_env()?;
     let client = caduceus::Client::new(&config.caduceus_url)?;
     let machine = living::Machine::new(client, config.poll);

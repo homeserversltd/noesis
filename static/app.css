@@ -18,3 +18,4 @@
 [data-tab-panel="secrets"] .ui-secret-tile { flex: 1 1 min(100%, 24rem); min-width: 0; }
 [data-secret-builtins] { display: contents; }
 [data-secret-named] { display: contents; }
+.noesis-portal-kind-row { display: flex; align-items: baseline; gap: 0.25rem; }

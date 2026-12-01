@@ -8,6 +8,7 @@ pub const DASHBOARD_LOGIN: &str = "/api/v1/hermes/dashboard-login";
 pub const WOODPECKER_AGENT: &str = "/api/v1/woodpecker/agent";
 pub const WOODPECKER_AGENT_TOKEN: &str = "/api/v1/woodpecker/agent-token";
 pub const WOODPECKER_AGENT_SCHEMA: &str = "caduceus.woodpecker.agent.v1";
+pub const MANUAL_PAGES: &str = "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address";
 pub const PORTALS: &str = "/api/v1/appliance/portal-registry/list-every-portal-entry-from-the-household-config";
 pub const PORTAL_ADD: &str = "/api/v1/appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one";
 pub const PORTAL_REMOVE: &str = "/api/v1/appliance/portal-registry/remove-one-portal-entry-by-its-slug";

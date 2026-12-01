@@ -574,6 +574,17 @@
     change(null, 'POST', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
       type, port: type === 'link' || !port ? null : Number(port), localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
   });
+  const kindSlot = modal.querySelector('[data-portal-kind-dot]');
+  const plainKindDot = kindSlot.firstElementChild.cloneNode(true);
+  let kindOpening = 0;
+  function openKindExplanation() {
+    const opening = ++kindOpening;
+    kindSlot.replaceChildren(plainKindDot.cloneNode(true));
+    fetch('/explain/portal-kind', { cache: 'no-store' })
+      .then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); })
+      .then(markup => { if (opening === kindOpening && !modal.hidden) kindSlot.innerHTML = markup; })
+      .catch(() => {});
+  }
   function click(event) {
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
     if (event.target.closest('[data-admin-close]')) { adminModalOpen(false); return; }
@@ -583,7 +594,7 @@
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
 
-    if (event.target.closest('[data-add-portal-open]')) { if (admin()) { resetPortalForm(); modal.hidden = false; modal.querySelector('input[name="name"]').focus(); } return; }
+    if (event.target.closest('[data-add-portal-open]')) { if (admin()) { resetPortalForm(); modal.hidden = false; openKindExplanation(); modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));

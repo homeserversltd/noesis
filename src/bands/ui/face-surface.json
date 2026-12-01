@@ -3,6 +3,7 @@
   "face": "noesis",
   "caduceus": {
     "routes": [
+      "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "access/gate",
       "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
       "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
@@ -56,6 +57,7 @@
       "woodpecker/agent-token"
     ],
     "wire_paths": [
+      "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "/api/v1/access/gate",
       "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
       "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
@@ -127,5 +129,8 @@
       "caduceus.update.history.v1",
       "caduceus.update.status.v1"
     ]
+  },
+  "manual": {
+    "pages": ["admin/portals.md"]
   }
 }
