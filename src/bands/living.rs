@@ -378,6 +378,9 @@ pub async fn power_calibration_read(client: &Client) -> Result<Value, String> {
     if value.get("ok").and_then(Value::as_bool) != Some(true) {
         return Err(caduceus::signal(&value, "caduceus-power-calibration-unavailable"));
     }
+    if value.get("factor").and_then(Value::as_f64).is_none() {
+        return Err("caduceus-power-calibration-invalid".to_owned());
+    }
     Ok(value)
 }
 pub async fn power_factor(client: &Client) -> Result<f64, String> {
