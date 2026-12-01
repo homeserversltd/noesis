@@ -46,8 +46,7 @@
         const model = slotModel(card, conf.value, slot);
         const blockReading = record?.blocks;
         const blocks = !model ? 0 : blockReading != null && Number.isFinite(Number(blockReading)) ? Math.max(0, Math.floor(Number(blockReading))) : null;
-        const save = library.find(x => x.file === model);
-        const held = save ? (Number(save.file_bytes) + Number(record?.ctx ?? save.ctx ?? 0) * Number(record?.kv_bytes_per_ctx ?? save.kv_bytes_per_ctx ?? 0)) / gib : NaN;
+        const held = record?.held_gib != null ? Number(record.held_gib) : NaN;
         const port = conf.value?.value?.slots?.[slot]?.port;
         const bar = clone('[data-memory-slot]');
         bar.dataset.state = model ? 'filled' : 'empty';
@@ -89,9 +88,7 @@
     else if (!library.length) fragment.append(element('p', lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
     else library.forEach((save, index) => {
       const slot = roles[save.role], old = card?.slots?.[slot];
-      const free = Number(card?.free_blocks), needed = Number(save.blocks), reclaim = Number(old?.blocks || 0);
-      const fits = card && slot && Object.hasOwn(card.slots || {}, slot) && Number.isFinite(free) && Number.isFinite(needed) && needed <= free + reclaim;
-      const allowed = fits && save.selectable !== false && old?.model !== save.file;
+      const allowed = save.fits === true && save.selectable !== false && old?.model !== save.file;
       const row = clone('[data-memory-shelf-row]');
       row.querySelector('.ui-setting-row__label').textContent = save.file;
       row.querySelector('.ui-setting-row__status').textContent = `${save.role} · ${save.blocks} blocks`;
