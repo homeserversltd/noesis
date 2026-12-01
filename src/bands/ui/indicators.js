@@ -8,6 +8,13 @@
   const titles = { internet: 'Internet Status', services: 'Services Status', 'power-meter': 'Power Consumption', tailscale: 'Tailscale', openvpn: 'VPN' };
   let selected = null, opener = null, generation = 0, busy = false, again = false;
   let speedRunning = false, speedResult = null;
+  function setPowerRange(input, power) {
+    if (typeof power.minimum === 'number' && typeof power.maximum === 'number') {
+      input.min = power.minimum; input.max = power.maximum;
+    } else {
+      input.removeAttribute('min'); input.removeAttribute('max');
+    }
+  }
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -86,6 +93,7 @@
         existing.querySelector('.power-value-unit').textContent = ` W${suffix}`;
         existing.querySelectorAll('[data-power-average]').forEach(node => { node.textContent = `${reading(data.power[node.dataset.powerAverage])} W`; });
         const input = existing.querySelector('[data-power-factor]');
+        setPowerRange(input, data.power);
         if (input.dataset.dirty !== 'true' && document.activeElement !== input) input.value = data.power.factor;
         return;
       }
@@ -108,7 +116,7 @@
       controls.dataset.adminOnly = '';
       const label = element('label', '', 'Calibration factor ');
       const input = element('input');
-      input.type = 'number'; input.min = '0.1'; input.max = '10'; input.step = '0.01';
+      input.type = 'number'; input.step = '0.01'; setPowerRange(input, data.power);
       input.value = data.power.factor; input.dataset.powerFactor = '';
       input.addEventListener('input', () => { input.dataset.dirty = 'true'; });
       label.append(input);
@@ -118,8 +126,9 @@
         const attendance = window.noesisAttendanceHeaders();
         if (attendance === null || save.disabled) return;
         const factor = input.valueAsNumber;
-        if (!Number.isFinite(factor) || factor < 0.1 || factor > 10 || !input.validity.valid) {
-          status.textContent = 'Enter a factor from 0.1 to 10.'; return;
+        if (input.hasAttribute('min') && input.hasAttribute('max') &&
+            (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
+          status.textContent = `Enter a factor from ${input.min} to ${input.max}.`; return;
         }
         save.disabled = true; input.disabled = true; status.textContent = 'Saving…';
         try {

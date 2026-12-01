@@ -373,13 +373,16 @@ impl Drop for Viewer {
 fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), String> {
     seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
 }
-pub async fn power_factor(client: &Client) -> Result<f64, String> {
-    match client.post_read(caduceus::POWER_CALIBRATION, Some(serde_json::json!({"path":"global.power.calibration"}))).await {
-        Ok(value) => Ok(value.get("value").and_then(Value::as_f64)
-            .filter(|f| f.is_finite() && (0.1..=10.0).contains(f)).unwrap_or(1.0)),
-        Err(signal) if signal == "caduceus-household-config-key-missing" => Ok(1.0),
-        Err(signal) => Err(signal),
+pub async fn power_calibration_read(client: &Client) -> Result<Value, String> {
+    let value = client.post_read(caduceus::POWER_CALIBRATION_READ, None).await?;
+    if value.get("ok").and_then(Value::as_bool) != Some(true) {
+        return Err(caduceus::signal(&value, "caduceus-power-calibration-unavailable"));
     }
+    Ok(value)
+}
+pub async fn power_factor(client: &Client) -> Result<f64, String> {
+    power_calibration_read(client).await?.get("factor").and_then(Value::as_f64)
+        .ok_or_else(|| "caduceus-power-calibration-invalid".to_owned())
 }
 pub fn calibrated_watts(watts: Option<f64>, factor: f64) -> Option<f64> {
     watts.map(|raw| raw * factor)

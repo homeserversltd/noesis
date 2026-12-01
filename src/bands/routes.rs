@@ -297,8 +297,9 @@ async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 
 async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
     let result = async {
-        let (sample, history, factor) = tokio::join!(machine.client.post_read(caduceus::STATS, None), machine.client.post_read(caduceus::STATS_HISTORY, Some(json!({"limit":60}))), crate::living::power_factor(&machine.client));
-        let factor = factor.unwrap_or(1.0);
+        let (sample, history, calibration) = tokio::join!(machine.client.post_read(caduceus::STATS, None), machine.client.post_read(caduceus::STATS_HISTORY, Some(json!({"limit":60}))), crate::living::power_calibration_read(&machine.client));
+        let calibration = calibration.ok();
+        let factor = calibration.as_ref().and_then(|v| v.get("factor")).and_then(Value::as_f64).unwrap_or(1.0);
         let sample = sample?;
         let history = history?;
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
@@ -336,7 +337,8 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": {"watts": crate::living::calibrated_watts(power.get("watts").and_then(|v| v.as_f64()).filter(|v| v.is_finite()), factor),
-                "average5": crate::living::calibrated_watts(average(5), factor), "average30": crate::living::calibrated_watts(average(30), factor), "average60": crate::living::calibrated_watts(average(60), factor), "factor": factor},
+                "average5": crate::living::calibrated_watts(average(5), factor), "average30": crate::living::calibrated_watts(average(30), factor), "average60": crate::living::calibrated_watts(average(60), factor), "factor": factor,
+                "minimum": calibration.as_ref().and_then(|v| v.get("minimum")), "maximum": calibration.as_ref().and_then(|v| v.get("maximum"))},
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
         }))
@@ -504,20 +506,20 @@ async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, bod
 }
 async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let factor = serde_json::from_slice::<serde_json::Value>(&body).ok()
-        .and_then(|value| value.get("factor").and_then(|v| v.as_f64()))
-        .filter(|f| f.is_finite() && (0.1..=10.0).contains(f));
+    let factor = serde_json::from_slice::<Value>(&body).ok()
+        .and_then(|value| value.get("factor").cloned());
     let Some(factor) = factor else { return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"); };
-    let payload = json!({"path":"global.power.calibration", "value":factor}).to_string().into_bytes();
-    let saved = match machine.client.request(Method::POST, caduceus::CONFIG_SET, Some(payload), &headers).await {
-        Ok(reply) => reply.status.is_success() && reply.json().is_ok(),
-        Err(_) => false,
-    };
-    if saved {
-        if let Ok(held) = crate::living::power_factor(&machine.client).await {
-            if (held - factor).abs() <= 0.005 {
-                machine.refresh_portals();
-                return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":held}))).into_response();
+    let payload = json!({"factor":factor}).to_string().into_bytes();
+    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_SET, Some(payload), &headers).await {
+        if reply.status == StatusCode::BAD_REQUEST {
+            return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
+        }
+        if let Ok(value) = reply.json() {
+            if value.get("ok").and_then(Value::as_bool) == Some(true) {
+                if let Some(factor) = value.get("factor") {
+                    machine.refresh_portals();
+                    return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":factor}))).into_response();
+                }
             }
         }
     }
