@@ -392,12 +392,38 @@
     document.dispatchEvent(new CustomEvent('noesis:subtab', {detail: {scope: scope.dataset.tabScope, id}}));
   }
   let idleTimer = null;
+  let idleSeconds = null;
+  let idleReadInFlight = false;
+  let idleRetryAt = 0;
   function resetIdle() {
     clearTimeout(idleTimer);
-    if (admin()) idleTimer = setTimeout(() => setAdmin(false), 15 * 60 * 1000);
+    if (!admin()) return;
+    if (idleSeconds !== null) {
+      idleTimer = setTimeout(() => setAdmin(false), idleSeconds * 1000);
+      return;
+    }
+    if (idleReadInFlight || Date.now() < idleRetryAt) return;
+    idleReadInFlight = true;
+    const attempt = adminAttempt;
+    fetch('/attendance/limit', { cache: 'no-store' })
+      .then(response => {
+        if (!response.ok) throw new Error('attendance-limit-unavailable');
+        return response.json();
+      })
+      .then(answer => {
+        if (answer?.ok !== true || !Number.isSafeInteger(answer.seconds) || answer.seconds <= 0) {
+          throw new Error('attendance-limit-invalid');
+        }
+        if (admin() && attempt === adminAttempt) idleSeconds = answer.seconds;
+      })
+      .catch(() => { idleRetryAt = Date.now() + 60 * 1000; })
+      .finally(() => {
+        idleReadInFlight = false;
+        if (idleSeconds !== null && admin() && attempt === adminAttempt) resetIdle();
+      });
   }
   function setAdmin(enabled) {
-    if (!enabled) { attendance = null; adminAttempt++; }
+    if (!enabled) { attendance = null; adminAttempt++; idleSeconds = null; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);

@@ -33,6 +33,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/headline", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_HEADLINE).await
         }))
+        .route("/attendance/limit", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::ATTENDANCE_LIMIT).await
+        }))
         .route("/update/service", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_SERVICE_STATUS).await
         }))

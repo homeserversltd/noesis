@@ -5,6 +5,7 @@
     "routes": [
       "access/gate",
       "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
+      "appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
       "appliance/restartable",
       "appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name",
       "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
@@ -57,6 +58,7 @@
     "wire_paths": [
       "/api/v1/access/gate",
       "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
+      "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds",
       "/api/v1/appliance/restartable",
       "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name",
       "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
