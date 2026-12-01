@@ -721,7 +721,7 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
                     let maybe_saved = door == caduceus::KEYMAN_SECRET && reply.status == StatusCode::SERVICE_UNAVAILABLE
                         && signal.starts_with("keyman-secret-");
                     // Blank the entire diagnostic before copying any part of it.
-                    let safe = if signal.contains(submitted) { String::new() } else { signal.chars().take(160).collect() };
+                    let safe = if !submitted.is_empty() && signal.contains(submitted) { String::new() } else { signal.chars().take(160).collect() };
                     (reply.status, ok, safe, outcome.restarted.unwrap_or(false), maybe_saved)
                 }
                 Err(_) => {

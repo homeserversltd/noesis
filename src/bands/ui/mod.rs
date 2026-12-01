@@ -249,10 +249,10 @@ fn builtin_tile(entry: &BuiltinSecret, state: &Document) -> SecretTile {
     }
 }
 
-fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind, max: u16, pattern: Option<&str>) -> SecretTileField {
+fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind) -> SecretTileField {
     SecretTileField {
-        field: SettingField { name: name.into(), maxlength: Some(max), ..Default::default() },
-        label: Some(label.into()), kind, pattern: pattern.map(str::to_owned),
+        field: SettingField { name: name.into(), ..Default::default() },
+        label: Some(label.into()), kind, ..Default::default()
     }
 }
 
@@ -263,7 +263,7 @@ pub fn builtin_secret_tiles(state: &Document) -> Markup {
 }
 
 fn secret_tiles(state: &Document) -> Markup {
-    let value_field = || secret_field("value", "Value", SecretTileFieldKind::Password, 511, None);
+    let value_field = || secret_field("value", "Value", SecretTileFieldKind::Password);
     let named = SecretTile {
         about: Some(String::new()), word: Some("Saved".into()), fields: vec![value_field()],
         action: Button::new("Replace"), seats: secret_seats(),
@@ -273,8 +273,8 @@ fn secret_tiles(state: &Document) -> Markup {
     };
     let any = SecretTile {
         label: "Any named key".into(), about: Some("Save a value under a name. Using the same owner name replaces it.".into()),
-        fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text, 64, Some("[A-Za-z0-9_]{1,64}")),
-            secret_field("about", "What it’s for (optional)", SecretTileFieldKind::Text, 200, None), value_field()],
+        fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text),
+            secret_field("about", "What it’s for (optional)", SecretTileFieldKind::Text), value_field()],
         action: Button::new("Put"), seats: secret_seats(),
         form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "any".into())] },
         ..Default::default()
