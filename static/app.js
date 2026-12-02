@@ -134,6 +134,7 @@
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   let updatesGeneration = 0;
   let statusActionBusy = false, timerEnabled = null;
+  let updateWatch = null, updateHistoryIds = null, updateNowLabel = 'Update Now (?)';
   const admin = () => app?.dataset.adminMode === 'true';
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   function formatUpdateTime(value, format, unixSeconds = false) {
@@ -236,18 +237,20 @@
     return Number.isFinite(time) ? time : null;
   }
   function disableUpdateControls(now, timer = now) {
-    updateNow.disabled = now;
+    updateNow.disabled = now || !!updateWatch;
     updateTimer.disabled = timer;
     updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
   }
+  const updateHistoryReady = history => updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
+    Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
+      (run.finished_at == null || typeof run.finished_at === 'string') &&
+      (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
+      Array.isArray(run.failures) && run.failures.every(failure => typeof failure?.module === 'string' && typeof failure.signal === 'string'));
   function renderUpdateStatus(status, history, service, waiting, headline) {
     const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
-    const historyReady = updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
-      Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
-        (run.finished_at == null || typeof run.finished_at === 'string') &&
-        (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
-        Array.isArray(run.failures) && run.failures.every(failure => typeof failure?.module === 'string' && typeof failure.signal === 'string'));
+    const historyReady = updateHistoryReady(history);
+    if (historyReady) updateHistoryIds = new Set(history.runs.map(run => run.run_id));
     const runs = historyReady ? history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
       .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10) : [];
     const latest = runs[0];
@@ -287,7 +290,8 @@
         signals.append(line);
       });
     }
-    updateNow.textContent = `Update Now (${waiting ?? '?'})`;
+    updateNowLabel = `Update Now (${waiting ?? '?'})`;
+    if (!updateWatch) updateNow.textContent = updateNowLabel;
     timerEnabled = updateReplyOK(service) ? [service.enabledBool, service.enabled].find(value => typeof value === 'boolean') ?? null : null;
     updateTimer.checked = timerEnabled === true;
     updateCard.querySelector('[data-update-timer-row]').hidden = timerEnabled === null;
@@ -310,6 +314,138 @@
     if (!admin() || generation !== updatesGeneration) return;
     renderUpdateStatus(status, history, service, count, headline);
     return timerEnabled;
+  }
+  const updateSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const watchCurrent = watch => updateWatch === watch && admin() && watch.attempt === adminAttempt;
+  function watchMessage(watch, message, clock = false) {
+    if (!watchCurrent(watch)) return;
+    updateFeedback.textContent = message;
+    watch.clock = null;
+    if (clock) {
+      const span = document.createElement('span');
+      span.setAttribute('aria-hidden', 'true');
+      updateFeedback.append(span);
+      watch.clock = span;
+      updateClock(watch);
+    }
+  }
+  function updateClock(watch) {
+    if (!watchCurrent(watch) || !watch.clock) return;
+    const seconds = Math.floor((performance.now() - watch.started) / 1000);
+    watch.clock.textContent = ` (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`;
+  }
+  async function readHealth() {
+    try {
+      const response = await fetch('/health', {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(1000)});
+      if (response.status !== 200) return null;
+      const health = await response.json();
+      return typeof health?.source_sha === 'string' && health.source_sha ? health.source_sha : null;
+    } catch (_) { return null; }
+  }
+  async function reconnectUpdate(watch) {
+    watchMessage(watch, 'This page is restarting and will come back by itself.');
+    const deadline = performance.now() + 90000;
+    await updateSleep(5000);
+    while (watchCurrent(watch) && performance.now() < deadline) {
+      const started = performance.now();
+      const sha = await readHealth();
+      if (!watchCurrent(watch)) return false;
+      if (sha !== null) {
+        if (watch.sourceSha !== null && sha !== watch.sourceSha) {
+          location.reload();
+          return false;
+        }
+        watchMessage(watch, watch.runningMessage, true);
+        return true;
+      }
+      await updateSleep(Math.max(0, Math.min(1000, deadline - started) - (performance.now() - started)));
+    }
+    if (watchCurrent(watch)) watchMessage(watch, 'This page did not come back. Please try again later.');
+    return false;
+  }
+  async function watchUpdate(watch) {
+    const deadline = watch.started + 30 * 60 * 1000;
+    while (watchCurrent(watch) && performance.now() < deadline) {
+      await updateSleep(3000);
+      if (!watchCurrent(watch) || performance.now() >= deadline) break;
+      let response;
+      try {
+        response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
+      } catch (_) {
+        if (!watchCurrent(watch) || !await reconnectUpdate(watch)) return;
+        continue;
+      }
+      let history = null;
+      try { if (response.ok) history = await response.json(); } catch (_) { /* Missed look. */ }
+      if (!watchCurrent(watch)) return;
+      if (!updateHistoryReady(history)) continue;
+      const run = history.runs.find(row => !watch.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
+      if (!run) continue;
+      const count = typeof run.updated_count === 'number' && Number.isFinite(run.updated_count) ? ` ${run.updated_count} updated.` : '';
+      watchMessage(watch, run.outcome === 'ok' ? `The update finished.${count}` : 'The update failed.');
+      await loadUpdateStatus();
+      return;
+    }
+    if (watchCurrent(watch)) watchMessage(watch, 'No result has come yet. The history marks will show it.');
+  }
+  async function updateNowAction() {
+    if (!admin() || statusActionBusy || updateWatch || updateNow.disabled) return;
+    const watch = {attempt:adminAttempt, started:performance.now(), ids:updateHistoryIds && new Set(updateHistoryIds), sourceSha:null, clock:null, ownsRequest:true};
+    updateWatch = watch;
+    statusActionBusy = true;
+    disableUpdateControls(true);
+    updateNow.setAttribute('aria-busy', 'true');
+    const spinner = document.createElement('span');
+    spinner.className = 'loading-spinner small';
+    spinner.setAttribute('role', 'progressbar');
+    spinner.setAttribute('aria-label', 'An update is running');
+    updateNow.replaceChildren(spinner);
+    watchMessage(watch, 'Requesting an update…');
+    watch.ticking = setInterval(() => updateClock(watch), 1000);
+    try {
+      const health = readHealth();
+      if (!watch.ids) {
+        try {
+          const response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
+          const history = response.ok ? await response.json() : null;
+          if (updateHistoryReady(history)) watch.ids = new Set(history.runs.map(run => run.run_id));
+        } catch (_) { /* Cannot identify a new run without a baseline. */ }
+      }
+      watch.sourceSha = await health;
+      if (!watchCurrent(watch)) return;
+      if (!watch.ids || !watch.sourceSha) {
+        watchMessage(watch, 'Update request could not be confirmed.');
+        return;
+      }
+      let receipt = null, accepted = false;
+      try {
+        const response = await fetch('/update/now', {method:'POST', headers:actionHeaders()});
+        receipt = await response.json();
+        accepted = response.ok && updateReplyOK(receipt);
+      } catch (_) { /* Do not reissue an uncertain request. */ }
+      if (!watchCurrent(watch)) return;
+      if (!(receipt?.state === 'busy' || (accepted && (receipt?.state === 'started' || receipt?.state === 'unknown')))) {
+        watchMessage(watch, 'Update request could not be confirmed.');
+        return;
+      }
+      statusActionBusy = false;
+      watch.ownsRequest = false;
+      disableUpdateControls(true, timerEnabled === null);
+      watch.runningMessage = receipt.state === 'busy'
+        ? 'An update was already running. Keep this page open and leave the HomeSI powered on.'
+        : 'An update is running. Keep this page open and leave the HomeSI powered on.';
+      watchMessage(watch, watch.runningMessage, true);
+      await watchUpdate(watch);
+    } finally {
+      clearInterval(watch.ticking);
+      if (updateWatch === watch) {
+        updateWatch = null;
+        if (watch.ownsRequest) statusActionBusy = false;
+        updateNow.removeAttribute('aria-busy');
+        updateNow.textContent = updateNowLabel;
+        if (admin() && watch.attempt === adminAttempt) await loadUpdateStatus();
+      }
+    }
   }
   async function updateStatusAction(requested) {
     const toggle = typeof requested === 'boolean';
@@ -334,7 +470,7 @@
     if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
     updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
   }
-  updateNow.addEventListener('click', () => updateStatusAction());
+  updateNow.addEventListener('click', updateNowAction);
   updateTimer.addEventListener('change', () => {
     const requested = updateTimer.checked;
     updateTimer.checked = timerEnabled === true;
@@ -431,6 +567,13 @@
     if (enabled) loadUpdates();
     else {
       updatesGeneration++; modal.hidden = true;
+      if (updateWatch) {
+        clearInterval(updateWatch.ticking);
+        if (updateWatch.ownsRequest) statusActionBusy = false;
+        updateWatch = null;
+        updateNow.removeAttribute('aria-busy');
+      }
+      updateHistoryIds = null;
       document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
