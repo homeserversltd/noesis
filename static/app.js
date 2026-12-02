@@ -134,7 +134,7 @@
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   let updatesGeneration = 0;
   let statusActionBusy = false, timerEnabled = null;
-  let updateWatch = null, updateHistoryIds = null, updateNowLabel = 'Update Now (?)';
+  let updateWatch = null, updateNowLabel = 'Update Now (?)';
   const admin = () => app?.dataset.adminMode === 'true';
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   function formatUpdateTime(value, format, unixSeconds = false) {
@@ -250,7 +250,6 @@
     const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
     const historyReady = updateHistoryReady(history);
-    if (historyReady) updateHistoryIds = new Set(history.runs.map(run => run.run_id));
     const runs = historyReady ? history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
       .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10) : [];
     const latest = runs[0];
@@ -355,6 +354,7 @@
           location.reload();
           return false;
         }
+        if (watch.sourceSha === null) watch.sourceSha = sha;
         watchMessage(watch, watch.runningMessage, true);
         return true;
       }
@@ -375,6 +375,12 @@
         if (!watchCurrent(watch) || !await reconnectUpdate(watch)) return;
         continue;
       }
+      if (!watchCurrent(watch)) return;
+      if (watch.sourceSha === null && !watch.identityRetried) {
+        watch.identityRetried = true;
+        watch.sourceSha = await readHealth();
+        if (!watchCurrent(watch)) return;
+      }
       let history = null;
       try { if (response.ok) history = await response.json(); } catch (_) { /* Missed look. */ }
       if (!watchCurrent(watch)) return;
@@ -390,10 +396,9 @@
   }
   async function updateNowAction() {
     if (!admin() || statusActionBusy || updateWatch || updateNow.disabled) return;
-    const watch = {attempt:adminAttempt, started:performance.now(), ids:updateHistoryIds && new Set(updateHistoryIds), sourceSha:null, clock:null, ownsRequest:true};
+    const watch = {attempt:adminAttempt, started:performance.now(), ids:null, sourceSha:null, clock:null, ownsRequest:false};
     updateWatch = watch;
-    statusActionBusy = true;
-    disableUpdateControls(true);
+    disableUpdateControls(true, updateTimer.disabled);
     updateNow.setAttribute('aria-busy', 'true');
     const spinner = document.createElement('span');
     spinner.className = 'loading-spinner small';
@@ -404,25 +409,33 @@
     watch.ticking = setInterval(() => updateClock(watch), 1000);
     try {
       const health = readHealth();
-      if (!watch.ids) {
-        try {
-          const response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
-          const history = response.ok ? await response.json() : null;
-          if (updateHistoryReady(history)) watch.ids = new Set(history.runs.map(run => run.run_id));
-        } catch (_) { /* Cannot identify a new run without a baseline. */ }
-      }
+      try {
+        const response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
+        const history = response.ok ? await response.json() : null;
+        if (updateHistoryReady(history)) watch.ids = new Set(history.runs.map(run => run.run_id));
+      } catch (_) { /* Cannot identify a new run without a baseline. */ }
       watch.sourceSha = await health;
       if (!watchCurrent(watch)) return;
-      if (!watch.ids || !watch.sourceSha) {
+      if (!watch.ids) {
         watchMessage(watch, 'Update request could not be confirmed.');
         return;
       }
-      let receipt = null, accepted = false;
+      while (watchCurrent(watch) && statusActionBusy) await updateSleep(100);
+      if (!watchCurrent(watch)) return;
+      statusActionBusy = true;
+      watch.ownsRequest = true;
+      disableUpdateControls(true);
+      let receipt = null, accepted = false, response;
       try {
-        const response = await fetch('/update/now', {method:'POST', headers:actionHeaders()});
+        response = await fetch('/update/now', {method:'POST', headers:actionHeaders()});
+      } catch (_) {
+        watchMessage(watch, 'This page did not answer. The update may not have started.');
+        return;
+      }
+      try {
         receipt = await response.json();
         accepted = response.ok && updateReplyOK(receipt);
-      } catch (_) { /* Do not reissue an uncertain request. */ }
+      } catch (_) { /* An unreadable reply is not confirmation. */ }
       if (!watchCurrent(watch)) return;
       if (!(receipt?.state === 'busy' || (accepted && (receipt?.state === 'started' || receipt?.state === 'unknown')))) {
         watchMessage(watch, 'Update request could not be confirmed.');
@@ -454,7 +467,7 @@
     const unable = toggle ? 'Automatic updates change could not be confirmed.' : 'Update request could not be confirmed.';
     let message = unable, accepted = false;
     statusActionBusy = true; disableUpdateControls(true);
-    updateFeedback.textContent = toggle ? 'Saving automatic updates…' : 'Requesting an update…';
+    if (!updateWatch) updateFeedback.textContent = toggle ? 'Saving automatic updates…' : 'Requesting an update…';
     try {
       const response = await fetch(toggle ? '/update/service/toggle' : '/update/now', {
         method: 'POST', headers: actionHeaders(), body: toggle ? JSON.stringify({ state: requested ? 'on' : 'off' }) : undefined,
@@ -468,7 +481,7 @@
     if (!admin()) return;
     const enabled = await loadUpdateStatus();
     if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
-    updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
+    if (!updateWatch) updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
   }
   updateNow.addEventListener('click', updateNowAction);
   updateTimer.addEventListener('change', () => {
@@ -573,7 +586,6 @@
         updateWatch = null;
         updateNow.removeAttribute('aria-busy');
       }
-      updateHistoryIds = null;
       document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
