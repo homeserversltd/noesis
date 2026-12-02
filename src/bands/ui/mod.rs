@@ -188,14 +188,14 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
                         div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close data-modal-close aria-label="Close" { "×" } }
                         form class="portal-form" data-portal-add novalidate {
-                            @for (name, label, dot) in [
-                                ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name.")),
-                                ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for.")),
-                                ("localURL", "Address on your home network", xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."))
+                            @for (name, label, dot, example) in [
+                                ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name."), "Jellyfin"),
+                                ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for."), "Family movies and shows"),
+                                ("localURL", "Address on your home network", xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
                             ] {
                                 div class="form-group" {
                                     label for=(format!("portal-{name}")) { (label) (dot) }
-                                    input id=(format!("portal-{name}")) name=(name) maxlength="2048";
+                                    input id=(format!("portal-{name}")) name=(name) maxlength="2048" placeholder=(example);
                                     @if name == "name" { p class="error-text" data-portal-name-error role="alert" hidden {} }
                                 }
                             }
@@ -208,9 +208,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 ], seats: vec![] })
                             }
                             (CollapsibleBubble { title: "More options".into(), line: "Programs, port and outside address".into(), open: false, seats: vec![marker("data-portal-more")], body: html! {
-                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) } input id="portal-services" name="services"; }
-                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) } input id="portal-port" name="port" type="number" min="1" max="65535"; }
-                                div class="form-group" { label for="portal-remote" { "Address from outside your home" (xenia_kit::explain_dot!("Address from outside your home", "Where the tile takes you when you're away from home.", Limit, "It is only used when the home address is empty; leave it blank if you're not sure.")) } input id="portal-remote" name="remoteURL"; }
+                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) } input id="portal-services" name="services" placeholder="jellyfin"; }
+                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) } input id="portal-port" name="port" type="number" min="1" max="65535" placeholder="8096"; }
+                                div class="form-group" { label for="portal-remote" { "Address from outside your home" (xenia_kit::explain_dot!("Address from outside your home", "Where the tile takes you when you're away from home.", Limit, "It is only used when the home address is empty; leave it blank if you're not sure.")) } input id="portal-remote" name="remoteURL" placeholder="https://jellyfin.example.com"; }
                             } })
                             p class="error-text" data-portal-add-error role="alert" hidden {}
                             div class="form-actions" { (Button::new("Add Portal")) }
@@ -389,7 +389,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
             }
         }), updates,
         tab("memory", "Memory", html! { input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())]; template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }),
-    ] }
+    ], ..Default::default() }
 }
 fn update_status_card() -> Markup {
     let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now (?)") };
