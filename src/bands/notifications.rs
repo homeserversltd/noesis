@@ -381,15 +381,13 @@ async fn action(machine: Arc<Machine>, id: String, action: &str, headers: Header
         Ok(value) if Value::is_object(&value) => value,
         _ => return refusal(StatusCode::BAD_REQUEST, "link-up-request-invalid"),
     };
-    let mut url = reqwest::Url::parse("http://noesis.invalid/api/v1/notifications/").expect("static notification route");
-    url.path_segments_mut().expect("hierarchical notification route").pop_if_empty().push(&id).push(action);
     let (path, payload) = if action == "accept" {
         input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
         ("/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id", serde_json::to_vec(&input).expect("JSON notification request"))
     } else if action == "dismiss" {
         ("/api/v1/appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id", serde_json::to_vec(&json!({"id": id})).expect("JSON notification request"))
     } else {
-        (url.path(), body.to_vec())
+        ("/api/v1/appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb", serde_json::to_vec(&json!({"id": id, "verb": action, "fields": input})).expect("JSON notification request"))
     };
     let started = std::time::Instant::now();
     let result = machine.client.request(Method::POST, path, Some(payload), &headers).await;
