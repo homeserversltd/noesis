@@ -114,7 +114,7 @@
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
           if (typeof item.device !== 'string') return;
-          const button = add(choices, 'button', `${item.model || 'USB drive'} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`);
+          const button = add(choices, 'button', `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`);
           button.type = 'button'; button.addEventListener('click', () => { selectedDevice = item.device; choice.close(); pairYes(false); });
         });
         choice.showModal();
