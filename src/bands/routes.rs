@@ -13,6 +13,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/stage", get(index))
         .route("/api/themes", get(|| async { ([(header::CONTENT_TYPE, "application/json")], xenia_kit::style::THEME_CATALOG) }))
+        .route("/api/backups/drive-card", get(backup_drive_card))
+        .route("/static/backups.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/backups.js")) }))
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
         .route("/state", get(state)).route("/events", get(events))
@@ -451,6 +453,12 @@ async fn update_now(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 }
 async fn update_service_toggle(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
+}
+async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
+    match machine.client.request(Method::GET, "/api/v1/storage/backup/drive/card", None, &HeaderMap::new()).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-drive-unavailable"),
+    }
 }
 async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     match machine.client.request(method, path, body, headers).await {

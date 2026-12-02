@@ -237,7 +237,13 @@ pub async fn pair_yes(State(machine): State<Arc<Machine>>, Path(id): Path<String
             return refusal(StatusCode::FORBIDDEN, "link-up-admin-required");
         }
         let input: Value = match serde_json::from_slice(&body) {
-            Ok(Value::Object(map)) if map.is_empty() || (map.len() == 1 && map.get("flash") == Some(&Value::Bool(true))) => Value::Object(map),
+            Ok(Value::Object(map)) if map.keys().all(|key| key == "flash" || key == "device")
+                && map.get("flash").is_none_or(|v| v == &Value::Bool(true))
+                && map.get("device").is_none_or(|v| v.as_str().is_some_and(|device| {
+                    device.strip_prefix("/dev/").is_some_and(|name| !name.is_empty() && name.len() <= 128
+                        && name != "." && name != ".."
+                        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')))
+                })) => Value::Object(map),
             _ => return refusal(StatusCode::BAD_REQUEST, "pair-yes-request-invalid"),
         };
         let snapshot = machine.snapshot();
@@ -247,6 +253,7 @@ pub async fn pair_yes(State(machine): State<Arc<Machine>>, Path(id): Path<String
         };
         let mut request = json!({"homeserver_mac": row.homeserver_mac, "main_size_bytes": row.main_size_bytes});
         if input.get("flash") == Some(&Value::Bool(true)) { request["flash"] = Value::Bool(true); }
+        if let Some(device) = input.get("device") { request["device"] = device.clone(); }
         let payload = serde_json::to_vec(&request).expect("JSON pairing request");
         match machine.client.request(Method::POST, caduceus::PAIR_YES, Some(payload), &headers).await {
             Ok(reply) => {

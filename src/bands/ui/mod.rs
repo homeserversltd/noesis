@@ -63,6 +63,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/choice.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
+            script src="/static/backups.js" defer {}
         }
         body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
@@ -93,6 +94,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
                     div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
                     div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
+                    div class="tab" role="tab" tabindex="0" aria-controls="pane-backups" aria-selected="false" data-pane="backups" data-admin-only { span class="tab-name" { "Backups" } }
                 }
                 section class="content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
@@ -113,6 +115,27 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                     section class="pane" id="pane-admin" data-pane-panel="admin" aria-label="Admin" data-admin-only {
                         (admin_tabs(state))
+                    }
+                    section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
+                        (xenia_kit::explain_dot!("Backups", "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab.", Does, "Copies mirror here automatically so one lost room does not take every copy."))
+                        button type="button" class="secondary" data-backups-refresh { "Refresh" }
+                        div data-backups-drive role="status" { "Loading…" }
+                        div data-backups-asks {}
+                        p data-backups-feedback role="status" aria-live="polite" {}
+                    }
+                    dialog data-backups-choice data-admin-only aria-label="Choose a USB drive" {
+                        p { "Choose the USB drive to use for your backup." }
+                        div data-backups-choices {}
+                        button type="button" data-backups-cancel { "Cancel" }
+                    }
+                    dialog data-backups-pin data-admin-only aria-label="Confirm drive format" {
+                        form data-backups-pin-form {
+                            p { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
+                            label { "PIN" input name="pin" type="password" autocomplete="off" required; }
+                            p data-backups-pin-feedback role="status" {}
+                            button type="submit" { "Yes" }
+                            button type="button" data-backups-cancel { "Cancel" }
+                        }
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
