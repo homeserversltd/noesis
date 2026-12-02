@@ -49,6 +49,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
+        .route("/pin/required", post(pin_required_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
@@ -66,7 +67,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/exousia/verify", post(crate::notifications::verify))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"))) }))
+        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"), "\n", include_str!("ui/pin.js"))) }))
         .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
         .route("/static/restart.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/restart.js"))
@@ -95,12 +96,15 @@ async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
             if pin.get("readable").and_then(Value::as_bool) != Some(true) { return None; }
             pin.get("pin_required").and_then(Value::as_bool)
         }));
-    let pin_required = if let Some(value) = named_pin { value } else { machine.client.get(caduceus::GATE).await.ok()
+    let pin_required = if let Some(value) = named_pin { Some(value) } else { machine.client.get(caduceus::GATE).await.ok()
         .and_then(|gate| gate.get("pin").and_then(|pin| {
             if pin.get("readable").and_then(|v| v.as_bool()) != Some(true) { return None; }
             pin.get("pin_required").and_then(|v| v.as_bool())
-        })).unwrap_or(true) };
-    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"pin_required":pin_required}))).into_response()
+        })) };
+    match pin_required {
+        Some(value) => ([(header::CACHE_CONTROL, "no-store")], Json(json!({"pin_required":value}))).into_response(),
+        None => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false}))).into_response(),
+    }
 }
 
 async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
@@ -488,6 +492,17 @@ async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<Strin
 async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_EDITION, Some(body.to_vec()), &headers).await
+}
+async fn pin_required_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let required = serde_json::from_slice::<Value>(&body).ok()
+        .and_then(|value| value.as_object().and_then(|object| object.get("pin_required")).and_then(Value::as_bool));
+    let Some(required) = required else { return refusal(StatusCode::BAD_REQUEST, "noesis-pin-required-invalid"); };
+    let payload = json!({"pin_required":required}).to_string().into_bytes();
+    match machine.client.request(Method::POST, caduceus::PIN_REQUIRED_SET, Some(payload), &headers).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"pin-setting-unavailable"}))).into_response(),
+    }
 }
 async fn wifi_read(State(machine): State<Arc<Machine>>) -> Response {
     wifi_proxy(&machine, caduceus::WIFI_RADIO_READ, None, &HeaderMap::new()).await

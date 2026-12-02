@@ -43,6 +43,7 @@ pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
+pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const ATTENDANCE_LIMIT: &str = "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";

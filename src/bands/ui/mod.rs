@@ -382,6 +382,10 @@ fn admin_tabs(state: &Document) -> SubTabs {
                     div class="noesis-wifi-rows" data-wifi-rows {}
                     p class="noesis-wifi-feedback" data-wifi-feedback role="status" aria-live="polite" {}
                 }
+                div class="noesis-pin-controls" {
+                    (Switch { label: "Require PIN".into(), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
+                    p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
+                }
             }
         }), updates,
         tab("memory", "Memory", html! { input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())]; template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }),

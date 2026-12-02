@@ -120,7 +120,7 @@
   const adminInput = adminForm.querySelector('input[name="pin"]');
   const adminFeedback = adminForm.querySelector('[data-admin-feedback]');
   const documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-  let attendance = null, adminAttempt = 0, adminBusy = false;
+  let attendance = null, adminAttempt = 0, adminBusy = false, attendanceRequest = null;
   const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', ...(attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {}) });
   Object.defineProperty(window, 'noesisAttendanceHeaders', {
     value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
@@ -423,6 +423,7 @@
       });
   }
   function setAdmin(enabled) {
+    if (!enabled && attendanceRequest) adminModalOpen(false);
     if (!enabled) { attendance = null; adminAttempt++; idleSeconds = null; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
@@ -443,7 +444,13 @@
     if (!open) { adminAttempt++; adminInput.value = ''; }
     adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
     if (open) { adminFeedback.textContent = ''; adminInput.focus(); }
+    else if (attendanceRequest) { const finish = attendanceRequest; attendanceRequest = null; finish(false); }
   }
+  Object.defineProperty(window, 'noesisRequestAttendance', { value: () => {
+    if (!admin() || adminBusy || attendanceRequest) return Promise.resolve(false);
+    if (attendance) return Promise.resolve(true);
+    return new Promise(resolve => { attendanceRequest = resolve; adminModalOpen(true); });
+  } });
   // Overlay family members name their own close control with data-modal-close.
   const overlayFamily = '.modal-backdrop, .portal-modal-overlay, .ux-modal-backdrop, .ui-modal-backdrop, .modal-overlay';
   function topOverlay() {
@@ -499,7 +506,10 @@
       if (attempt !== adminAttempt) return;
       if (!response.ok) throw new Error(response.status === 401 ? 'refused' : 'unavailable');
       if (typeof receipt.attendance !== 'string' || !receipt.attendance) throw new Error('unavailable');
-      attendance = receipt.attendance; adminModalOpen(false); setAdmin(true);
+      attendance = receipt.attendance;
+      const finish = attendanceRequest; attendanceRequest = null;
+      adminModalOpen(false);
+      if (finish) finish(true); else setAdmin(true);
     } catch (error) { if (attempt === adminAttempt) { adminFeedback.textContent = error.message === 'refused' ? 'PIN not accepted' : 'Admin Mode is unavailable. Please try again.'; adminInput.focus(); } }
     finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
   });
