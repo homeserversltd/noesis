@@ -131,7 +131,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     dialog data-backups-pin data-admin-only aria-label="Confirm drive format" {
                         form data-backups-pin-form {
                             p { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
-                            label { "PIN" input name="pin" type="password" autocomplete="off" required; }
+                            label { "PIN" input class="ui-input" name="pin" type="password" autocomplete="off" required; }
                             p data-backups-pin-feedback role="status" {}
                             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
                                 ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
