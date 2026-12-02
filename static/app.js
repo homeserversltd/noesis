@@ -382,7 +382,8 @@
       let history;
       try {
         history = await readUpdateHistory(() => watchCurrent(watch));
-      } catch (_) {
+      } catch (error) {
+        if (error?.name === 'TimeoutError') continue;
         if (!watchCurrent(watch) || !await reconnectUpdate(watch)) return;
         continue;
       }
