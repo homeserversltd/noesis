@@ -117,11 +117,44 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         (admin_tabs(state))
                     }
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
-                        (xenia_kit::explain_dot!("Backups", "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab.", Does, "Copies mirror here automatically so one lost room does not take every copy."))
+                        (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
                         button type="button" class="secondary" data-backups-refresh { "Refresh" }
+                        section data-box-sync-card aria-labelledby="box-sync-title" {
+                            (Card { body_wrapper: true, body: CardBody::Markup(html! {
+                                p id="box-sync-title" { strong { "Folders saved to HomeServer" } }
+                                div data-box-sync-selection { "Loading…" }
+                                p { small { "Copied automatically when HomeServer backs up." } }
+                                (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
+                                    ..ActionRow::new(Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Choose folders") },
+                                        Button { button_type: true, disabled: true, ..Button::new("Copy to HomeServer now") }) })
+                                p data-box-sync-feedback role="status" aria-live="polite" {}
+                            }), ..Default::default() })
+                        }
                         div data-backups-drive role="status" { "Loading…" }
                         div data-backups-asks {}
                         p data-backups-feedback role="status" aria-live="polite" {}
+                    }
+                    dialog class="crown-dialog" data-size="medium" data-box-sync-dialog data-admin-only aria-labelledby="box-sync-dialog-title" {
+                        h2 class="crown-dialog__title" id="box-sync-dialog-title" { "Choose folders" }
+                        div class="crown-dialog__body" {
+                            div class="ux-stack" data-box-sync-picker {
+                                div data-box-sync-picked hidden {
+                                    p id="box-sync-picked-title" { "Included folders" }
+                                    ul data-box-sync-picked-list aria-labelledby="box-sync-picked-title" {}
+                                }
+                                div class="ux-row" {
+                                    button type="button" class="ui-button secondary" data-box-sync-back disabled { "Back" }
+                                    p data-box-sync-breadcrumb tabindex="-1" { "Personal folders on this box" }
+                                }
+                                div class="ux-stack" data-box-sync-checklist aria-label="Personal folders on this box" role="group" {}
+                                p data-box-sync-browse-feedback role="status" aria-live="polite" {}
+                            }
+                            p data-box-sync-save-feedback role="status" aria-live="polite" {}
+                        }
+                        form class="crown-dialog__actions" data-box-sync-form method="dialog" {
+                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-cancel")], confirm: vec![marker("data-box-sync-save")], ..Default::default() },
+                                ..ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true, ..Button::new("Save") }) })
+                        }
                     }
                     dialog class="crown-dialog" data-size="medium" data-backups-choice data-admin-only aria-label="Choose a USB drive" {
                         p { "Choose the USB drive to use for your backup." }

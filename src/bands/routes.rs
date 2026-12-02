@@ -14,6 +14,15 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/stage", get(index))
         .route("/api/themes", get(|| async { ([(header::CONTENT_TYPE, "application/json")], xenia_kit::style::THEME_CATALOG) }))
         .route("/api/backups/drive-card", get(backup_drive_card))
+        .route("/api/backups/local-folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
+            backup_post(&machine, caduceus::BACKUP_LOCAL_FOLDERS, &headers, body).await
+        }))
+        .route("/api/backups/box-sync/folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
+            backup_post(&machine, caduceus::BOX_SYNC_FOLDERS, &headers, body).await
+        }))
+        .route("/api/backups/box-sync/push", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
+            backup_post(&machine, caduceus::BOX_SYNC_PUSH, &headers, body).await
+        }))
         .route("/static/backups.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/backups.js")) }))
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
@@ -462,6 +471,18 @@ async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     match machine.client.request(Method::GET, "/api/v1/storage/backup/drive/card", None, &HeaderMap::new()).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-drive-unavailable"),
+    }
+}
+async fn backup_post(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Bytes) -> Response {
+    // The shared folders door can also save. Caduceus alone judges attendance
+    // and owns the selection, copy, and their deeds.
+    if path != caduceus::BACKUP_LOCAL_FOLDERS && !mutation_allowed(headers) {
+        return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let body = (!body.is_empty()).then(|| body.to_vec());
+    match machine.client.request(Method::POST, path, body, headers).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-request-unavailable"),
     }
 }
 async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {

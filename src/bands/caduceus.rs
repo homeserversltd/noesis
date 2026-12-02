@@ -30,6 +30,9 @@ pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
 pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first";
+pub const BACKUP_LOCAL_FOLDERS: &str = "/api/v1/storage/backup/local-folders/list";
+pub const BOX_SYNC_FOLDERS: &str = "/api/v1/storage/backup/box-sync/folders";
+pub const BOX_SYNC_PUSH: &str = "/api/v1/storage/backup/box-sync/push";
 pub const EXOUSIA_VERIFY: &str = "/api/v1/exousia/verify";
 pub const INTERACTABLES_LIST: &str = "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable";
 pub const INTERACTABLES_RUN: &str = "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id";
@@ -215,6 +218,7 @@ impl Client {
         if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
+        if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }
