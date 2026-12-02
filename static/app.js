@@ -297,6 +297,17 @@
     updateCard.querySelector('[data-update-timer-unavailable]').hidden = timerEnabled !== null;
     disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
   }
+  let historyTurn = Promise.resolve();
+  function readUpdateHistory(current = () => true) {
+    const turn = historyTurn.then(async () => {
+      if (!current()) return null;
+      const response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
+      try { return response.ok ? await response.json() : null; }
+      catch (_) { return null; }
+    });
+    historyTurn = turn.then(() => undefined, () => undefined);
+    return turn;
+  }
   async function loadUpdateStatus() {
     disableUpdateControls(true);
     const waiting = loadUpdates();
@@ -308,7 +319,7 @@
       } catch (_) { return null; }
     };
     const [status, history, service, count, headline] = await Promise.all([
-      read(updateStatusPath), read(updateHistoryPath), read('/update/service'), waiting, read('/update/headline'),
+      read(updateStatusPath), readUpdateHistory(() => admin() && generation === updatesGeneration).catch(() => null), read('/update/service'), waiting, read('/update/headline'),
     ]);
     if (!admin() || generation !== updatesGeneration) return;
     renderUpdateStatus(status, history, service, count, headline);
@@ -368,9 +379,9 @@
     while (watchCurrent(watch) && performance.now() < deadline) {
       await updateSleep(3000);
       if (!watchCurrent(watch) || performance.now() >= deadline) break;
-      let response;
+      let history;
       try {
-        response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
+        history = await readUpdateHistory(() => watchCurrent(watch));
       } catch (_) {
         if (!watchCurrent(watch) || !await reconnectUpdate(watch)) return;
         continue;
@@ -381,9 +392,6 @@
         watch.sourceSha = await readHealth();
         if (!watchCurrent(watch)) return;
       }
-      let history = null;
-      try { if (response.ok) history = await response.json(); } catch (_) { /* Missed look. */ }
-      if (!watchCurrent(watch)) return;
       if (!updateHistoryReady(history)) continue;
       const run = history.runs.find(row => !watch.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
       if (!run) continue;
@@ -410,8 +418,7 @@
     try {
       const health = readHealth();
       try {
-        const response = await fetch(updateHistoryPath, {cache:'no-store', signal:AbortSignal.timeout(5000)});
-        const history = response.ok ? await response.json() : null;
+        const history = await readUpdateHistory(() => watchCurrent(watch));
         if (updateHistoryReady(history)) watch.ids = new Set(history.runs.map(run => run.run_id));
       } catch (_) { /* Cannot identify a new run without a baseline. */ }
       watch.sourceSha = await health;
