@@ -1,7 +1,7 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{Button, ButtonTone, Card, CardBody};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody};
 use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
@@ -133,22 +133,22 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             p { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
                             label { "PIN" input name="pin" type="password" autocomplete="off" required; }
                             p data-backups-pin-feedback role="status" {}
-                            button type="submit" { "Yes" }
-                            button type="button" data-backups-cancel { "Cancel" }
+                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
+                                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
                         }
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
                     section class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" {
                         h2 id="admin-modal-title" { "Enter Admin Mode" }
-                        div class="modal-body" {
-                            form data-admin-form autocomplete="off" {
+                        form data-admin-form autocomplete="off" {
+                            div class="modal-body" {
                                 label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off" required; }
-                                button type="submit" { "Enter" }
                                 p data-admin-feedback role="status" aria-live="polite" {}
                             }
+                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-admin-close"), marker("data-modal-close")], ..Default::default() },
+                                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Enter")) })
                         }
-                        div class="modal-actions" { button type="button" class="secondary" data-admin-close data-modal-close { "Cancel" } }
                     }
                 }
 
