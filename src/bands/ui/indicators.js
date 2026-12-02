@@ -5,6 +5,7 @@
   const title = modal.querySelector('[data-indicator-title]');
   const content = modal.querySelector('[data-indicator-content]');
   const closeButton = modal.querySelector('[data-indicator-close]');
+  const save = modal.querySelector('[data-power-save]');
   const titles = { internet: 'Internet Status', services: 'Services Status', 'power-meter': 'Power Consumption', tailscale: 'Tailscale', openvpn: 'VPN' };
   let selected = null, opener = null, generation = 0, busy = false, again = false;
   let speedRunning = false, speedResult = null;
@@ -120,36 +121,42 @@
       input.value = data.power.factor; input.dataset.powerFactor = '';
       input.addEventListener('input', () => { input.dataset.dirty = 'true'; });
       label.append(input);
-      const save = element('button', 'button', 'Save'); save.type = 'button';
       const status = element('p', '', ''); status.setAttribute('role', 'status');
-      save.addEventListener('click', async () => {
-        const attendance = window.noesisAttendanceHeaders();
-        if (attendance === null || save.disabled) return;
-        const factor = input.valueAsNumber;
-        if (input.hasAttribute('min') && input.hasAttribute('max') &&
-            (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
-          status.textContent = `Enter a factor from ${input.min} to ${input.max}.`; return;
-        }
-        save.disabled = true; input.disabled = true; status.textContent = 'Saving…';
-        try {
-          const response = await fetch('/power/calibration', {method:'POST', cache:'no-store',
-            headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify({factor})});
-          const result = await response.json();
-          if (!response.ok || typeof result.factor !== 'number') throw new Error('unavailable');
-          input.value = result.factor; input.dataset.dirty = 'false';
-          status.textContent = `Saved: ${result.factor.toFixed(2)}`;
-          refresh();
-        } catch (_) { status.textContent = 'Calibration could not be saved. Please try again.'; }
-        finally { save.disabled = false; input.disabled = false; }
-      });
-      controls.append(label, save, status); body.append(controls);
+      status.dataset.powerStatus = '';
+      controls.append(label, status); body.append(controls);
     } else {
       body = element('div', 'status-section');
       body.append(element('p', 'status-text', data[selected]?.status || 'Unavailable'));
     }
     content.replaceChildren(body);
+    if (selected === 'power-meter') modal.setAttribute('data-power-ready', '');
     if (selected === 'internet') drawSpeed();
   }
+  save.addEventListener('click', async () => {
+    if (selected !== 'power-meter' || document.querySelector('.app')?.dataset.adminMode !== 'true') return;
+    const input = content.querySelector('[data-power-factor]');
+    const status = content.querySelector('[data-power-status]');
+    const attendance = window.noesisAttendanceHeaders();
+    if (!input || !status || attendance === null || save.disabled) return;
+    const factor = input.valueAsNumber;
+    if (input.hasAttribute('min') && input.hasAttribute('max') &&
+        (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
+      status.textContent = `Enter a factor from ${input.min} to ${input.max}.`; return;
+    }
+    const turn = generation;
+    save.disabled = true; input.disabled = true; status.textContent = 'Saving…';
+    try {
+      const response = await fetch('/power/calibration', {method:'POST', cache:'no-store',
+        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify({factor})});
+      const result = await response.json();
+      if (!response.ok || typeof result.factor !== 'number') throw new Error('unavailable');
+      if (generation !== turn) return;
+      input.value = result.factor; input.dataset.dirty = 'false';
+      status.textContent = `Saved: ${result.factor.toFixed(2)}`;
+      refresh();
+    } catch (_) { if (generation === turn) status.textContent = 'Calibration could not be saved. Please try again.'; }
+    finally { if (generation === turn) { save.disabled = false; input.disabled = false; } }
+  });
   async function refresh() {
     if (!selected || document.hidden) return;
     if (busy) { again = true; return; }
@@ -174,6 +181,7 @@
     const id = selected;
     if (id === 'internet') speedResult = null;
     selected = null; generation++; again = false;
+    modal.removeAttribute('data-power-ready'); save.disabled = false;
     modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true');
     content.replaceChildren();
     const current = [...document.querySelectorAll('button[data-indicator]')].find(button => button.dataset.indicator === id);
@@ -186,6 +194,7 @@
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
     selected = chip.dataset.indicator; opener = chip; generation++;
+    modal.removeAttribute('data-power-ready'); save.disabled = false;
     title.textContent = titles[selected]; content.textContent = 'Loading…';
     modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false');
     closeButton.focus(); refresh();

@@ -1,6 +1,8 @@
 /* Noesis composition only: rules the kit does not style. */
 [data-initial-hidden] { display: none !important; }
 [hidden] { display: none !important; }
+[data-power-save] { display: none !important; }
+.app[data-admin-mode="true"] [data-indicator-modal-backdrop][data-power-ready] [data-power-save] { display: inline-flex !important; }
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only],

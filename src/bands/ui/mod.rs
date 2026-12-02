@@ -157,7 +157,11 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     section class="modal" role="dialog" aria-modal="true" aria-labelledby="indicator-modal-title" {
                         h2 id="indicator-modal-title" data-indicator-title {}
                         div class="modal-body modal-content" data-indicator-content role="status" aria-live="polite" {}
-                        div class="modal-actions" { button type="button" class="secondary" data-indicator-close data-modal-close { "Close" } }
+                        (ActionRow { seats: ActionRowSeats {
+                            back: vec![marker("data-indicator-close"), marker("data-modal-close")],
+                            confirm: vec![marker("data-power-save")], ..Default::default()
+                        }, ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") },
+                            Button { button_type: true, ..Button::new("Save") }) })
                     }
                 }
                 div class="modal-backdrop" data-restart-modal-backdrop aria-hidden="true" {
