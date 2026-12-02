@@ -123,10 +123,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div data-backups-asks {}
                         p data-backups-feedback role="status" aria-live="polite" {}
                     }
-                    dialog data-backups-choice data-admin-only aria-label="Choose a USB drive" {
+                    dialog class="crown-dialog" data-size="medium" data-backups-choice data-admin-only aria-label="Choose a USB drive" {
                         p { "Choose the USB drive to use for your backup." }
-                        div data-backups-choices {}
-                        button type="button" data-backups-cancel { "Cancel" }
+                        div class="ux-stack" data-backups-choices {}
+                        div class="crown-dialog__actions" { button type="button" class="ui-button" data-backups-cancel { "Cancel" } }
                     }
                     dialog class="crown-dialog" data-size="small" data-backups-pin data-admin-only aria-label="Confirm drive format" {
                         form data-backups-pin-form {
