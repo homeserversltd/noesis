@@ -1,8 +1,8 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody};
-use xenia_kit::composite::{Choice, ChoiceOption, CollapsibleBubble, EmptyState, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, UsageBar, UsageBars, UsageBarState};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Dialog, DialogId, DialogSize, Size};
+use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
@@ -395,12 +395,6 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let silenced_no_diff = update_card(true, None);
     let update_frame = UpdateCards { label: "Updates".into(), cards: vec![] };
     let silenced_frame = UpdateCards { label: "Updates".into(), cards: vec![silenced.clone()] };
-    let bars = UsageBars { label: "GPU memory".into(), bars: vec![] };
-    let slot_bar = UsageBar { detail: Some(String::new()), action: Some(Button::new("Eject")), ..Default::default() };
-    let used_bar = UsageBar { state: UsageBarState::Total, ..Default::default() };
-    let shelf = SettingRows { label: "Model shelf".into(), rows: vec![] };
-    let shelf_row = SettingRow { label: String::new(), status: Some(String::new()), state: SettingState::Unset, field: None, action: Some(Button::new("Slot in")), form: None, seats: SettingRowSeats::default() };
-    let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
     let mut updates = tab("updates", "Updates", html! {
@@ -425,8 +419,71 @@ fn admin_tabs(state: &Document) -> SubTabs {
                 }
             }
         }), updates,
-        tab("memory", "Memory", html! { input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())]; template data-memory-empty { (empty_gpu) } template data-memory-bars { (bars) } template data-memory-slot { (slot_bar) } template data-memory-used { (used_bar) } template data-memory-shelf { (shelf) } template data-memory-shelf-row { (shelf_row) } div data-memory-content { "Loading…" } p data-memory-feedback role="status" aria-live="polite" {} }),
+        tab("memory", "Memory", memory_panel(state)),
     ], ..Default::default() }
+}
+fn memory_panel(state: &Document) -> Markup {
+    let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
+    let gauge = BlockGauge {
+        seats: BlockGaugeSeats {
+            gauge: vec![marker("data-memory-gauge")],
+            reading: vec![marker("data-memory-reading")],
+            preview: vec![marker("data-memory-preview")],
+        },
+        cells: vec![BlockGaugeCell {
+            seats: vec![marker("data-memory-cell")],
+            release_seats: vec![marker("data-memory-release")],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let rows = |label: &str, rows| SettingRows { label: label.into(), rows };
+    let row = |action| SettingRow {
+        action: Some(Button::new(action)),
+        seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
+        ..Default::default()
+    };
+
+    let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
+    let badge = |state: &str, tone| Button {
+        tone: Some(tone), size: Some(Size::Small), right_icon: Some("ⓘ".into()),
+        crown_dialog_open: Some(id.clone()), aria_label: Some(format!("Memory Max {state}; about Memory Max")),
+        ..Button::new(format!("Memory Max · {state}"))
+    };
+    let switch = Switch { label: "Memory Max".into(), seats: vec![marker("data-memory-edition")], ..Default::default() };
+    let mut dialog = Dialog::new(id.clone(), "Memory Max", DialogSize::Small, html! {
+        p data-memory-explanation { "Memory Max gives your assistant a long-term memory, kept on this box's second drive. It searches that memory with the EMBED slot on this card, and with RERANK when that slot is filled. It can be on only while the second drive is in place." }
+        (switch)
+        p data-memory-edition-reason hidden {}
+        p data-memory-edition-feedback role="status" aria-live="polite" {}
+    });
+    dialog.actions = Some(Button::dismiss("Close").render());
+
+    html! {
+        input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
+        template data-memory-empty { (empty_gpu) }
+        template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
+        template data-memory-badge-on { (badge("on", ButtonTone::Accent)) }
+        template data-memory-badge-off { (badge("off", ButtonTone::Secondary)) }
+        template data-memory-slots { (rows("Model slots", vec![])) }
+        template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
+        template data-memory-shelf {
+            div {
+                h3 class="memory-shelf-title" { "Model shelf" }
+                (rows("Model shelf", vec![]))
+            }
+        }
+        template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
+        @for (slot, tone, word) in [
+            ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
+            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
+        ] {
+            template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
+        }
+        div data-memory-content { "Loading…" }
+        p data-memory-feedback role="status" aria-live="polite" {}
+        (dialog)
+    }
 }
 fn update_status_card() -> Markup {
     let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now (?)") };
@@ -484,7 +541,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 }
 
 const LIBRARY: &[&str] = &[
-    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css", "_usage-bar.css",
+    "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css", "_block-gauge.css", "_scale-strip.css",
     "_notification-tile.css",
     "_secret-tile.css",
     "_badge.css",

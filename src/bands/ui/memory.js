@@ -3,17 +3,33 @@
   const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="memory"]');
   const content = panel.querySelector('[data-memory-content]');
   const feedback = panel.querySelector('[data-memory-feedback]');
-  const empty = panel.querySelector('[data-memory-empty]');
   const revision = panel.querySelector('[data-memory-revision]');
+  const editionDialog = panel.querySelector('#memory-max-dialog');
+  const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
+  const editionReason = editionDialog.querySelector('[data-memory-edition-reason]');
+  const editionFeedback = editionDialog.querySelector('[data-memory-edition-feedback]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank' };
-  const slots = ['brain', 'embed', 'ear', 'rerank'];
+  const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
+    .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
   const gib = 1073741824;
 
+  const template = part => panel.querySelector(`template[data-memory-${part}]`);
+  const clone = part => template(part).content.firstElementChild.cloneNode(true);
+  const paragraph = text => { const node = document.createElement('p'); node.textContent = text; return node; };
+  const blocksOf = value => value != null && Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : null;
+  const shortage = (need, free, back) => Math.max(0, need - free - (back ?? 0));
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
-  function close() { generation++; current = null; pendingRevision = null; }
+  let previewRow = null, editionOn = false;
+  const pointing = new Map();
+  function close() {
+    generation++; current = null; pendingRevision = null;
+    pointing.clear();
+    previewRow?.(); previewRow = null;
+    if (editionDialog.open) editionDialog.close();
+  }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     const s = value?.error || value?.signal || value?.firstMissingSignal;
     if (!s || s === 'none') return fallback;
@@ -27,77 +43,178 @@
     return { ok: response.ok && value.ok !== false, value };
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
+
+  function setData(node, key, value) {
+    if (node.dataset[key] === value) return;
+    if (value === undefined) delete node.dataset[key];
+    else node.dataset[key] = value;
+  }
+  function drawGauge(frame, card, slots, free) {
+    const gauge = frame.querySelector('[data-memory-gauge]');
+    const reading = gauge.querySelector('[data-memory-reading]');
+    const preview = gauge.querySelector('[data-memory-preview]');
+    const cellTemplate = gauge.querySelector('[data-memory-cell]');
+    const track = cellTemplate.parentElement;
+    cellTemplate.remove();
+
+    const total = blocksOf(card.total_blocks) ?? 0;
+    const used = Math.max(0, total - free);
+    const percent = total ? Math.min(100, Math.round(used / total * 100)) : 0;
+    const gpu = `${card.gpu?.name || 'GPU'} · ${(Number(card.gpu?.bytes) / gib).toFixed(1)} GiB`;
+    reading.previousElementSibling.textContent = gpu;
+    reading.textContent = `${used} of ${total} · ${percent}%`;
+    const accessible = `${gpu}: ${used} of ${total} blocks used, ${percent} percent`;
+    const overcommitted = blocksOf(card.overcommitted_blocks) ?? 0;
+    const physical = [], excess = [];
+
+    function addCell(owner) {
+      const node = cellTemplate.cloneNode(true);
+      const cell = { node, release: node.querySelector('[data-memory-release]'), owner };
+      track.append(node);
+      return cell;
+    }
+    function paint({ node, release }, state, slot, givenBack = false) {
+      const tone = marks.get(slot)?.dataset.tone;
+      setData(node, 'role', slot);
+      setData(node, 'tone', state === 'over' ? 'error' : tone);
+      setData(node, 'state', state);
+      setData(release, 'tone', givenBack ? tone : undefined);
+      setData(release, 'state', givenBack ? 'released' : undefined);
+    }
+    for (const [slot, held] of slots) {
+      for (let i = 0; i < held.blocks && physical.length < total; i++) physical.push(addCell(slot));
+    }
+    while (physical.length < total) physical.push(addCell());
+
+    // The owner of each physical cell comes from the card, never a previous preview.
+    function show(save) {
+      const slot = roles[save?.role], held = slots.get(slot);
+      const need = blocksOf(save?.blocks);
+      const trying = !!held && need !== null && held.model !== save.file;
+      const back = held?.blocks ?? 0;
+      const over = trying ? shortage(need, free, back) : overcommitted;
+      let ghosts = trying ? Math.min(need, free + back) : 0;
+      for (const cell of physical) {
+        const own = trying && cell.owner === slot;
+        if (trying && ghosts > 0 && (own || !cell.owner)) {
+          paint(cell, 'ghost', slot, own);
+          ghosts--;
+        } else if (own) paint(cell, 'released', slot);
+        else paint(cell, cell.owner ? 'held' : 'free', cell.owner);
+      }
+      while (excess.length > over) excess.pop().node.remove();
+      while (excess.length < over) {
+        const cell = addCell(); paint(cell, 'over'); excess.push(cell);
+      }
+      const line = trying ? `${name(save.file)} · ${marks.get(slot).textContent} · ${over
+        ? `needs ${over} more block${over === 1 ? '' : 's'}`
+        : `${need} blocks, ${back} given back · fits`}` : '';
+      setData(preview, 'preview', line);
+      gauge.setAttribute('aria-label', line ? `${accessible}. Preview: ${line}` : accessible);
+    }
+    show();
+    return show;
+  }
+
+  function writeRow(row, slot, text, status) {
+    const label = row.querySelector('.ui-setting-row__label');
+    label.textContent = text;
+    const mark = marks.get(slot);
+    if (mark) label.prepend(mark.cloneNode(true), ' · ');
+    row.querySelector('[data-memory-row-status]').textContent = status;
+    return row.querySelector('button');
+  }
   function draw(data) {
     const { card: cr, library: lr, memory: mr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
     const noGpu = !cr.ok && cr.value?.firstMissingSignal === 'local-ai-no-gpu';
+    const free = blocksOf(card?.free_blocks) ?? 0;
+    const slots = new Map([...marks.keys()].filter(slot => Object.hasOwn(card?.slots || {}, slot)).map(slot => {
+      const record = card.slots[slot];
+      const model = slotModel(card, conf.value, slot);
+      return [slot, { model, blocks: model ? blocksOf(record?.blocks) : 0, size: Number(record?.held_gib ?? NaN), port: conf.value?.value?.slots?.[slot]?.port }];
+    }));
     const fragment = document.createDocumentFragment();
-    const element = (tag, text) => { const node = document.createElement(tag); node.textContent = text; return node; };
-    const clone = selector => panel.querySelector(selector).content.firstElementChild.cloneNode(true);
-    if (card) fragment.append(element('p', `${card.gpu?.name || 'GPU'} · ${(Number(card.gpu?.bytes) / gib).toFixed(1)} GiB`));
-    else if (noGpu) fragment.append(empty.content.cloneNode(true));
-    else fragment.append(element('p', sentence(cr.value)));
-    const count = card ? Math.max(0, Math.floor(Number(card.total_blocks) || 0)) : 0;
-    const maximum = Math.max(1, count);
+    const showBadge = mr.ok && card && Number(card.gpu?.bytes) > 0;
+    editionOn = mr.ok && mr.value.edition === 'memory';
+    editionSwitch.checked = editionOn;
+    editionSwitch.disabled = !showBadge;
+    editionReason.hidden = !showBadge || mr.value.reason !== 'drive_required';
+    editionReason.textContent = editionReason.hidden ? '' : sentence({signal: mr.value.reason});
+    if (!showBadge && editionDialog.open) editionDialog.close();
+    pointing.clear();
+    previewRow = null;
     if (card) {
-      const bars = clone('[data-memory-bars]');
-      slots.filter(slot => Object.hasOwn(card.slots || {}, slot)).forEach(slot => {
-        const record = card?.slots?.[slot];
-        const model = slotModel(card, conf.value, slot);
-        const blockReading = record?.blocks;
-        const blocks = !model ? 0 : blockReading != null && Number.isFinite(Number(blockReading)) ? Math.max(0, Math.floor(Number(blockReading))) : null;
-        const held = record?.held_gib != null ? Number(record.held_gib) : NaN;
-        const port = conf.value?.value?.slots?.[slot]?.port;
-        const bar = clone('[data-memory-slot]');
-        bar.dataset.state = model ? 'filled' : 'empty';
-        bar.querySelector('.ui-usage-bar__tag').textContent = slot.toUpperCase();
-        bar.querySelector('.ui-usage-bar__name').textContent = model ? name(model) : 'Empty';
-        bar.querySelector('.ui-usage-bar__reading').textContent = `${blocks ?? '—'} of ${count} blocks`;
-        const meter = bar.querySelector('meter'); meter.max = maximum; meter.setAttribute('aria-label', slot.toUpperCase());
-        if (blocks == null) { meter.removeAttribute('value'); meter.hidden = true; } else meter.value = blocks;
-        const detail = bar.querySelector('.ui-usage-bar__detail');
-        if (model) detail.textContent = `${Number.isFinite(held) ? held.toFixed(1) : '—'} GiB · ${blocks ?? '—'} blocks${port ? ` · :${port}` : ''}`;
-        else detail.remove();
-        const eject = bar.querySelector('button'); eject.dataset.memoryEject = slot; eject.disabled = !card || !model;
-        bars.append(bar);
-      });
-      if (card) {
-        const used = Math.max(0, count - Number(card.free_blocks || 0));
-        const percent = count ? Math.min(100, used / count * 100) : 0;
-        const bar = clone('[data-memory-used]');
-        bar.querySelector('.ui-usage-bar__tag').textContent = 'USED';
-        bar.querySelector('.ui-usage-bar__reading').textContent = `${used} of ${count} · ${Math.round(percent)}%`;
-        const meter = bar.querySelector('meter'); meter.max = maximum; meter.value = used; meter.setAttribute('aria-label', 'USED');
-        bars.append(bar);
+      const frame = clone('card');
+      const show = drawGauge(frame, card, slots, free);
+      previewRow = row => show(row ? library[Number(row.dataset.memoryPreviewRow)] : undefined);
+      if (showBadge) {
+        const badge = clone(editionOn ? 'badge-on' : 'badge-off');
+        badge.dataset.memoryBadge = '';
+        badge.dataset.lit = String(editionOn);
+        badge.setAttribute('aria-haspopup', 'dialog');
+        badge.setAttribute('aria-controls', editionDialog.id);
+        frame.append(badge);
       }
-      fragment.append(bars);
-    }
-    if (mr.ok) {
-      const reason = mr.value.reason;
-      if (card && Number(card.gpu?.bytes) > 0) {
-        const label = document.createElement('label'), input = document.createElement('input');
-        input.type = 'checkbox'; input.dataset.memoryEdition = ''; input.checked = mr.value.edition === 'memory';
-        label.append(input, document.createTextNode(' Memory Max')); fragment.append(label);
-        if (reason && reason !== 'none' && reason !== 'not-chosen') fragment.append(element('p', sentence({signal:reason})));
+      const rows = clone('slots');
+      for (const [slot, held] of slots) {
+        const row = clone('slot').firstElementChild;
+        const label = held.model ? name(held.model) : `Empty · room for ${free} blocks`;
+        const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${held.blocks ?? '—'} blocks${held.port ? ` · :${held.port}` : ''}` : '';
+        const eject = writeRow(row, slot, label, status);
+        eject.dataset.memoryEject = slot; eject.disabled = !held.model;
+        rows.append(row);
       }
-    } else fragment.append(element('p', sentence(mr.value)));
-    const shelf = clone('[data-memory-shelf]');
-    const title = element('h3', 'Model shelf'); title.className = 'memory-shelf-title'; fragment.append(title);
+      fragment.append(frame, rows);
+    } else if (noGpu) fragment.append(template('empty').content.cloneNode(true));
+    else fragment.append(paragraph(sentence(cr.value)));
+    if (!mr.ok) fragment.append(paragraph(sentence(mr.value)));
+
+    const shelf = clone('shelf');
+    const list = shelf.querySelector('ul');
     fragment.append(shelf);
-    if (!lr.ok) fragment.append(element('p', sentence(lr.value)));
-    else if (!library.length) fragment.append(element('p', lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
+    if (!lr.ok) shelf.append(paragraph(sentence(lr.value)));
+    else if (!library.length) shelf.append(paragraph(lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
     else library.forEach((save, index) => {
       const slot = roles[save.role], old = card?.slots?.[slot];
       const allowed = save.fits === true && save.selectable !== false && old?.model !== save.file;
-      const row = clone('[data-memory-shelf-row]');
-      row.querySelector('.ui-setting-row__label').textContent = save.file;
-      row.querySelector('.ui-setting-row__status').textContent = `${save.role} · ${save.blocks} blocks`;
-      const button = row.querySelector('button'); button.dataset.memorySave = index; button.disabled = !allowed;
-      if (row.matches('li.ui-setting-rows__item')) shelf.append(row);
-      else { const item = document.createElement('li'); item.className = 'ui-setting-rows__item'; item.append(row); shelf.append(item); }
+      const held = slots.get(slot), need = blocksOf(save.blocks);
+      const word = marks.get(slot)?.textContent;
+      const over = need !== null && held ? shortage(need, free, held.blocks) : 0;
+      let status;
+      if (held?.model && held.model === save.file) status = `in ${word}`;
+      else if (need === null) status = 'Block count unavailable';
+      else if (held && save.fits === true) status = `fits · ${need} blocks`;
+      else status = over ? `${over} over · ${need} blocks` : `${need} blocks`;
+      const row = clone('shelf-row').firstElementChild;
+      row.dataset.memoryPreviewRow = index;
+      row.tabIndex = 0;
+      const label = word || !save.role ? save.file : `${save.role} · ${save.file}`;
+      const button = writeRow(row, slot, label, status);
+      button.dataset.memorySave = index; button.disabled = !allowed;
+      list.append(row);
     });
     content.replaceChildren(fragment);
   }
+
+  function aim(source, row) {
+    if (!row && !pointing.has(source)) return;
+    pointing.delete(source);
+    if (row) pointing.set(source, row);
+    previewRow?.([...pointing.values()].at(-1));
+  }
+  const shelfRow = event => event.target.closest('[data-memory-preview-row]');
+  function boundary(event, source, entering) {
+    const row = shelfRow(event);
+    if (row && !row.contains(event.relatedTarget)) aim(source, entering ? row : null);
+  }
+  content.addEventListener('pointerover', event => { if (event.pointerType !== 'touch') boundary(event, 'pointer', true); });
+  content.addEventListener('pointerout', event => { if (event.pointerType !== 'touch') boundary(event, 'pointer', false); });
+  content.addEventListener('focusin', event => boundary(event, 'focus', true));
+  content.addEventListener('focusout', event => boundary(event, 'focus', false));
+  document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? shelfRow(event) : null));
+  content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
+
   async function refresh() {
     current = null;
     const turn = ++generation;
@@ -111,12 +228,12 @@
     } catch (_) { if (active() && turn === generation) { current = null; content.textContent = 'Memory is unavailable. Please try again.'; } }
     finally { if (turn === generation) pendingRevision = null; }
   }
-  async function change(path, payload) {
+  async function change(path, payload, report = feedback) {
     // No action, including eject, may reach Caduceus without a successful GPU card read.
     if (!active() || busy || !current?.card?.ok) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
-    busy = true; feedback.textContent = 'Working…';
+    busy = true; feedback.textContent = report.textContent = 'Working…';
     let message = '';
     try {
       const response = await fetch(path, { method:'PUT', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload) });
@@ -124,22 +241,30 @@
       if (!response.ok || value.ok === false || value.converged === false) message = sentence(value);
     } catch (_) { message = 'Memory could not be changed. Please try again.'; }
     await refresh();
-    if (active()) feedback.textContent = message;
+    if (active()) feedback.textContent = report.textContent = message;
     busy = false;
   }
   document.addEventListener('click', event => {
-    {
-      const eject = event.target.closest('[data-memory-eject]');
-      const save = event.target.closest('[data-memory-save]');
-      if (eject && !eject.disabled) change(`/memory/slot/${eject.dataset.memoryEject}`, {model:null});
-      if (save && !save.disabled) {
-        const item = current?.library?.value?.saves?.[Number(save.dataset.memorySave)], slot = roles[item?.role];
-        if (item && slot) change(`/memory/slot/${slot}`, {model:item.file});
-      }
+    const eject = event.target.closest('[data-memory-eject]');
+    const save = event.target.closest('[data-memory-save]');
+    if (eject && !eject.disabled) change(`/memory/slot/${eject.dataset.memoryEject}`, {model:null});
+    if (save && !save.disabled) {
+      const item = current?.library?.value?.saves?.[Number(save.dataset.memorySave)], slot = roles[item?.role];
+      if (item && slot) change(`/memory/slot/${slot}`, {model:item.file});
     }
   });
-  panel.addEventListener('change', event => {
-    if (event.target.matches('[data-memory-edition]')) change('/memory/edition', {edition:event.target.checked ? 'memory' : null});
+  content.addEventListener('click', event => {
+    if (active() && event.target.closest('[data-memory-badge]') && !editionDialog.open) {
+      editionFeedback.textContent = '';
+      editionDialog.showModal();
+    }
+  });
+  editionDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) editionDialog.close(); });
+  editionDialog.addEventListener('close', () => { if (active()) content.querySelector('[data-memory-badge]')?.focus(); });
+  editionSwitch.addEventListener('change', () => {
+    const requested = editionSwitch.checked;
+    editionSwitch.checked = editionOn;
+    if (requested !== editionOn) change('/memory/edition', {edition:requested ? 'memory' : null}, editionFeedback);
   });
   document.addEventListener('noesis:subtab', event => {
     if (event.detail.scope !== 'admin') return;

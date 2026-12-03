@@ -13,6 +13,15 @@
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
 .memory-shelf-title { margin: var(--theme-spacing-md) 0 var(--theme-spacing-sm); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; }
+/* Share the kit gauge's first row without nesting an interactive badge in role=img. */
+.memory-gauge-frame { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(3, auto); column-gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-sm); }
+.memory-gauge-frame > [data-memory-gauge] { grid-area: 1 / 1 / -1 / -1; grid-template-columns: subgrid; grid-template-rows: subgrid; }
+.memory-gauge-frame .ui-block-gauge__head { grid-area: 1 / 1; align-items: center; }
+.memory-gauge-frame .ui-block-gauge__cells { grid-area: 2 / 1 / 3 / -1; }
+.memory-gauge-frame [data-memory-preview] { grid-area: 3 / 1 / 4 / -1; display: block; min-block-size: 1lh; }
+.memory-gauge-frame > [data-memory-badge] { grid-area: 1 / 2; align-self: center; white-space: nowrap; }
+[data-memory-edition-feedback]:empty { display: none; }
+[data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
 .noesis-system-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); margin-top: var(--theme-spacing-md); }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }
