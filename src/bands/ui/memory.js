@@ -8,16 +8,29 @@
   const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
   const editionReason = editionDialog.querySelector('[data-memory-edition-reason]');
   const editionFeedback = editionDialog.querySelector('[data-memory-edition-feedback]');
+  const saveDialog = panel.querySelector('#memory-save-dialog');
+  const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank' };
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
     .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
   const gib = 1073741824;
+  const digits = new Intl.NumberFormat('en-US');
+  // llama.cpp include/llama.h @ 0693dbfb915f33233818373b5f6969396658d02c: llama_ftype, excluding the GUESSED flag.
+  const fileTypes = {
+    0: 'F32', 1: 'F16', 2: 'Q4_0', 3: 'Q4_1', 7: 'Q8_0', 8: 'Q5_0', 9: 'Q5_1',
+    10: 'Q2_K', 11: 'Q3_K_S', 12: 'Q3_K_M', 13: 'Q3_K_L', 14: 'Q4_K_S', 15: 'Q4_K_M',
+    16: 'Q5_K_S', 17: 'Q5_K_M', 18: 'Q6_K', 19: 'IQ2_XXS', 20: 'IQ2_XS', 21: 'Q2_K_S',
+    22: 'IQ3_XS', 23: 'IQ3_XXS', 24: 'IQ1_S', 25: 'IQ4_NL', 26: 'IQ3_S', 27: 'IQ3_M',
+    28: 'IQ2_S', 29: 'IQ2_M', 30: 'IQ4_XS', 31: 'IQ1_M', 32: 'BF16',
+    36: 'TQ1_0', 37: 'TQ2_0', 38: 'MXFP4_MOE', 39: 'NVFP4', 40: 'Q1_0', 41: 'Q2_0',
+  };
 
   const template = part => panel.querySelector(`template[data-memory-${part}]`);
   const clone = part => template(part).content.firstElementChild.cloneNode(true);
   const paragraph = text => { const node = document.createElement('p'); node.textContent = text; return node; };
   const blocksOf = value => value != null && Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : null;
+  const blockCount = count => `${count} block${count === 1 ? '' : 's'}`;
   const shortage = (need, free, back) => Math.max(0, need - free - (back ?? 0));
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
@@ -29,6 +42,7 @@
     pointing.clear();
     previewRow?.(); previewRow = null;
     if (editionDialog.open) editionDialog.close();
+    if (saveDialog.open) saveDialog.close();
   }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     const s = value?.error || value?.signal || value?.firstMissingSignal;
@@ -63,7 +77,7 @@
     const gpu = `${card.gpu?.name || 'GPU'} · ${(Number(card.gpu?.bytes) / gib).toFixed(1)} GiB`;
     reading.previousElementSibling.textContent = gpu;
     reading.textContent = `${used} of ${total} · ${percent}%`;
-    const accessible = `${gpu}: ${used} of ${total} blocks used, ${percent} percent`;
+    const accessible = `${gpu}: ${used} of ${blockCount(total)} used, ${percent} percent`;
     const overcommitted = blocksOf(card.overcommitted_blocks) ?? 0;
     const physical = [], excess = [];
 
@@ -108,7 +122,7 @@
       }
       const line = trying ? `${name(save.file)} · ${marks.get(slot).textContent} · ${over
         ? `needs ${over} more block${over === 1 ? '' : 's'}`
-        : `${need} blocks, ${back} given back · fits`}` : '';
+        : `${blockCount(need)}, ${back} given back · fits`}` : '';
       setData(preview, 'preview', line);
       gauge.setAttribute('aria-label', line ? `${accessible}. Preview: ${line}` : accessible);
     }
@@ -118,12 +132,60 @@
 
   function writeRow(row, slot, text, status) {
     const label = row.querySelector('.ui-setting-row__label');
-    label.textContent = text;
+    label.replaceChildren(text);
     const mark = marks.get(slot);
     if (mark) label.prepend(mark.cloneNode(true), ' · ');
     row.querySelector('[data-memory-row-status]').textContent = status;
-    return row.querySelector('button');
+    return row.querySelector('.ui-setting-row__control button');
   }
+
+  function openSaveSheet(save, need, status, rowAction) {
+    if (!active() || saveDialog.open) return;
+    const sheet = clone('save-sheet'), header = save.sheet;
+    const part = key => sheet.querySelector(`[data-memory-sheet-${key}]`);
+    const modelName = header?.name;
+    part('name').textContent = typeof modelName === 'string' && modelName.trim() ? modelName : save.file;
+    part('subtitle').textContent = save.file;
+    const mark = marks.get(roles[save.role]), role = part('role');
+    if (mark) role.replaceWith(mark.cloneNode(true));
+    else if (save.role) role.querySelector('.ui-status-mark__word').textContent = save.role;
+    else role.remove();
+
+    const context = Number.isInteger(save.ctx) ? ` at ${digits.format(save.ctx)} context` : '';
+    const type = header?.file_type;
+    const facts = {
+      architecture: save.architecture,
+      bytes: Number.isFinite(save.bytes) ? `${(save.bytes / gib).toFixed(1)} GiB` : null,
+      blocks: need === null ? null : `${blockCount(need)}${context}`,
+      parameters: header?.size_label,
+      context: Number.isInteger(header?.context_length) ? `${digits.format(header.context_length)} tokens` : null,
+      quantisation: Number.isInteger(type) ? fileTypes[type] ?? `type ${type}` : null,
+      licence: header?.licence,
+    };
+    const group = part('facts');
+    for (const fact of group.querySelectorAll('[data-memory-sheet-fact]')) {
+      const value = facts[fact.dataset.memorySheetFact];
+      if (value == null || (typeof value === 'string' && !value.trim())) fact.parentElement.remove();
+      else fact.textContent = value;
+    }
+    if (!group.querySelector('dd')) group.remove();
+
+    part('status').querySelector('.ui-status-mark__word').textContent = status;
+    const slotIn = part('slot');
+    slotIn.disabled = rowAction.disabled;
+    slotIn.addEventListener('click', () => {
+      saveDialog.close();
+      rowAction.click();
+    });
+    saveSheetBody.replaceChildren(sheet);
+    saveDialog.showModal();
+  }
+
+  function replaceRows(rendered) {
+    if (saveDialog.open) saveDialog.close();
+    content.replaceChildren(rendered);
+  }
+
   function draw(data) {
     const { card: cr, library: lr, memory: mr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
@@ -159,8 +221,8 @@
       const rows = clone('slots');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
-        const label = held.model ? name(held.model) : `Empty · room for ${free} blocks`;
-        const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${held.blocks ?? '—'} blocks${held.port ? ` · :${held.port}` : ''}` : '';
+        const label = held.model ? name(held.model) : `Empty · room for ${blockCount(free)}`;
+        const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}${held.port ? ` · :${held.port}` : ''}` : '';
         const eject = writeRow(row, slot, label, status);
         eject.dataset.memoryEject = slot; eject.disabled = !held.model;
         rows.append(row);
@@ -184,17 +246,20 @@
       let status;
       if (held?.model && held.model === save.file) status = `in ${word}`;
       else if (need === null) status = 'Block count unavailable';
-      else if (held && save.fits === true) status = `fits · ${need} blocks`;
-      else status = over ? `${over} over · ${need} blocks` : `${need} blocks`;
+      else if (held && save.fits === true) status = `fits · ${blockCount(need)}`;
+      else status = over ? `${over} over · ${blockCount(need)}` : blockCount(need);
       const row = clone('shelf-row').firstElementChild;
       row.dataset.memoryPreviewRow = index;
       row.tabIndex = 0;
-      const label = word || !save.role ? save.file : `${save.role} · ${save.file}`;
-      const button = writeRow(row, slot, label, status);
+      const opener = clone('save-opener');
+      opener.textContent = word || !save.role ? save.file : `${save.role} · ${save.file}`;
+      opener.setAttribute('aria-label', `Open model details for ${opener.textContent}`);
+      const button = writeRow(row, slot, opener, status);
       button.dataset.memorySave = index; button.disabled = !allowed;
+      opener.addEventListener('click', () => openSaveSheet(save, need, status, button));
       list.append(row);
     });
-    content.replaceChildren(fragment);
+    replaceRows(fragment);
   }
 
   function aim(source, row) {
@@ -225,7 +290,7 @@
       if (!active() || turn !== generation) return;
       current = {card, library, memory, config}; draw(current);
       drawnRevision = readingRevision;
-    } catch (_) { if (active() && turn === generation) { current = null; content.textContent = 'Memory is unavailable. Please try again.'; } }
+    } catch (_) { if (active() && turn === generation) { current = null; replaceRows('Memory is unavailable. Please try again.'); } }
     finally { if (turn === generation) pendingRevision = null; }
   }
   async function change(path, payload, report = feedback) {
@@ -260,6 +325,7 @@
     }
   });
   editionDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) editionDialog.close(); });
+  saveDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) saveDialog.close(); });
   editionDialog.addEventListener('close', () => { if (active()) content.querySelector('[data-memory-badge]')?.focus(); });
   editionSwitch.addEventListener('change', () => {
     const requested = editionSwitch.checked;
@@ -268,7 +334,7 @@
   });
   document.addEventListener('noesis:subtab', event => {
     if (event.detail.scope !== 'admin') return;
-    if (event.detail.id === 'memory' && active()) { feedback.textContent = ''; content.textContent = 'Loading…'; refresh(); }
+    if (event.detail.id === 'memory' && active()) { feedback.textContent = ''; replaceRows('Loading…'); refresh(); }
     else close();
   });
   document.addEventListener('noesis:projected', () => {

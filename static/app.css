@@ -22,6 +22,9 @@
 .memory-gauge-frame > [data-memory-badge] { grid-area: 1 / 2; align-self: center; white-space: nowrap; }
 [data-memory-edition-feedback]:empty { display: none; }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
+[data-memory-save-opener] { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+[data-memory-save-opener]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }
 .noesis-system-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); margin-top: var(--theme-spacing-md); }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }

@@ -423,6 +423,8 @@ fn admin_tabs(state: &Document) -> SubTabs {
     ], ..Default::default() }
 }
 fn memory_panel(state: &Document) -> Markup {
+    use xenia_kit::composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus, MarkTone, StatusMark};
+
     let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let gauge = BlockGauge {
         seats: BlockGaugeSeats {
@@ -459,6 +461,36 @@ fn memory_panel(state: &Document) -> Markup {
     });
     dialog.actions = Some(Button::dismiss("Close").render());
 
+    let seat = |name| vec![marker(name)];
+    let sheet = DetailSheet {
+        role: Some(StatusMark::new(MarkTone::Idle, "Role")),
+        groups: vec![DetailGroup {
+            label: "File facts".into(),
+            facts: [("Architecture", "architecture"), ("Size on disk", "bytes"), ("Blocks on this card", "blocks"),
+                ("Parameters", "parameters"), ("Trained context", "context"), ("Quantisation", "quantisation"),
+                ("Licence", "licence")].into_iter().map(|(label, key)| DetailFact {
+                    label: label.into(), value: String::new(), seats: vec![data("data-memory-sheet-fact", key.into())],
+                }).collect(),
+            seats: seat("data-memory-sheet-facts"),
+        }],
+        status: Some(DetailStatus { label: "Card status".into(), mark: StatusMark::new(MarkTone::Idle, "Card status"), action: None }),
+        actions: Some(html! {
+            (Button::dismiss("Close"))
+            (xenia_kit::fragment::seat(Button { button_type: true, disabled: true, ..Button::new("Slot in") }.render(), &seat("data-memory-sheet-slot")))
+        }),
+        seats: DetailSheetSeats {
+            name: seat("data-memory-sheet-name"), subtitle: seat("data-memory-sheet-subtitle"),
+            role: seat("data-memory-sheet-role"), status: seat("data-memory-sheet-status"),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let save_id = DialogId::new("memory-save-dialog").expect("literal dialog id");
+    let save_dialog = Dialog::new(save_id, "Model details", DialogSize::Small, html! {
+        template data-memory-save-sheet { (sheet) }
+        div data-memory-sheet-body {}
+    });
+
     html! {
         input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
         template data-memory-empty { (empty_gpu) }
@@ -474,6 +506,9 @@ fn memory_panel(state: &Document) -> Markup {
             }
         }
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
+        template data-memory-save-opener {
+            button type="button" data-memory-save-opener aria-haspopup="dialog" aria-controls="memory-save-dialog" {}
+        }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
             ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
@@ -483,6 +518,7 @@ fn memory_panel(state: &Document) -> Markup {
         div data-memory-content { "Loading…" }
         p data-memory-feedback role="status" aria-live="polite" {}
         (dialog)
+        (save_dialog)
     }
 }
 fn update_status_card() -> Markup {
@@ -552,6 +588,7 @@ const LIBRARY: &[&str] = &[
     "_checkbox.css",
     "_collapsible.css",
     "_choice.css",
+    "_detail-sheet.css",
     "_editable-field.css",
     "_file-input.css",
     "_icon-button.css",
