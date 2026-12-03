@@ -474,10 +474,10 @@ fn memory_panel(state: &Document) -> Markup {
             seats: seat("data-memory-sheet-facts"),
         }],
         status: Some(DetailStatus { label: "Card status".into(), mark: StatusMark::new(MarkTone::Idle, "Card status"), action: None }),
-        actions: Some(html! {
-            (Button::dismiss("Close"))
-            (xenia_kit::fragment::seat(Button { button_type: true, disabled: true, ..Button::new("Slot in") }.render(), &seat("data-memory-sheet-slot")))
-        }),
+        actions: Some(ActionRow {
+            seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
+            ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Slot in") })
+        }.render()),
         seats: DetailSheetSeats {
             name: seat("data-memory-sheet-name"), subtitle: seat("data-memory-sheet-subtitle"),
             role: seat("data-memory-sheet-role"), status: seat("data-memory-sheet-status"),
