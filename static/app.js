@@ -505,10 +505,26 @@
     if (!admin() || updateBusy) return;
     const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
     if (!row || !['run', 'silence', 'unsilence'].includes(action)) return;
-    updateBusy = true; const status = row.querySelector('[data-update-feedback]');
+    const targetPath = row.querySelector('.ui-update-card__path')?.textContent?.trim() || '';
+    const rowButtons = [...row.querySelectorAll('[data-update-action]')];
+    const status = row.querySelector('[data-update-feedback]');
+    const label = button.textContent;
+    const [spinnerLabel, pendingMessage, confirmation] = {
+      run: ['Applying update', 'Applying…', targetPath ? `Applied ${targetPath}.` : 'Update applied.'],
+      silence: ['Silencing update', 'Silencing…', targetPath ? `Silenced ${targetPath}.` : 'Update silenced.'],
+      unsilence: ['Unsilencing update', 'Unsilencing…', targetPath ? `Unsilenced ${targetPath}.` : 'Update unsilenced.'],
+    }[action];
     const attempt = adminAttempt;
     let failed = false;
-    status.textContent = 'Working…';
+    updateBusy = true;
+    rowButtons.forEach(control => { control.disabled = true; });
+    button.setAttribute('aria-busy', 'true');
+    const spinner = document.createElement('span');
+    spinner.className = 'loading-spinner small';
+    spinner.setAttribute('role', 'progressbar');
+    spinner.setAttribute('aria-label', spinnerLabel);
+    button.replaceChildren(spinner);
+    if (status) status.textContent = pendingMessage;
     try {
       const response = await fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: actionHeaders(), body: '{}' });
       if (!response.ok) throw new Error('update unavailable');
@@ -518,11 +534,18 @@
     } catch (_) { failed = true; }
     finally {
       updateBusy = false;
+      button.removeAttribute('aria-busy');
+      button.textContent = label;
+      rowButtons.forEach(control => { control.disabled = false; });
       if (admin() && attempt === adminAttempt) {
         await loadUpdateStatus();
-        if (failed && admin() && attempt === adminAttempt) {
-          const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
-          (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
+        if (admin() && attempt === adminAttempt) {
+          if (failed) {
+            const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
+            (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
+          } else if (!updateWatch) {
+            updateFeedback.textContent = confirmation;
+          }
         }
       }
     }
