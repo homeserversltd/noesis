@@ -23,9 +23,13 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/backups/box-sync/push", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BOX_SYNC_PUSH, &headers, body).await
         }))
-        .route("/static/backups.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/backups.js")) }))
+        .route("/static/backups.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/backups.js"))
+        }))
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
-        .route("/static/vault.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("ui/vault.js")) }))
+        .route("/static/vault.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/vault.js"))
+        }))
         .route("/state", get(state)).route("/events", get(events))
         .route("/indicator-panels", get(indicator_panels))
         .route("/indicator-panels/speed-test", post(speed_test))
@@ -76,8 +80,12 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/exousia/verify", post(crate::notifications::verify))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async { ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"), "\n", include_str!("ui/pin.js"))) }))
-        .route("/static/app.css", get(|| async { ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../static/app.css")) }))
+        .route("/static/app.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"), "\n", include_str!("ui/pin.js")))
+        }))
+        .route("/static/app.css", get(|| async {
+            ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../../static/app.css"))
+        }))
         .route("/static/restart.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/restart.js"))
         }))
