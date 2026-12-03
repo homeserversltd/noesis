@@ -604,6 +604,7 @@ const LIBRARY: &[&str] = &[
     "_skeleton.css",
     "_slider.css",
     "_slot.css",
+    "_status-tile.css",
     "_table.css",
     "_tabs.css",
     "_text-box.css",

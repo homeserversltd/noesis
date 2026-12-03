@@ -144,8 +144,11 @@
     const sheet = clone('save-sheet'), header = save.sheet;
     const part = key => sheet.querySelector(`[data-memory-sheet-${key}]`);
     const modelName = header?.name;
-    part('name').textContent = typeof modelName === 'string' && modelName.trim() ? modelName : save.file;
-    part('subtitle').textContent = save.file;
+    const title = typeof modelName === 'string' && modelName.trim() ? modelName : save.file;
+    part('name').textContent = title;
+    const subtitle = part('subtitle');
+    if (title === save.file) subtitle.remove();
+    else subtitle.textContent = save.file;
     const mark = marks.get(roles[save.role]), role = part('role');
     if (mark) role.replaceWith(mark.cloneNode(true));
     else if (save.role) role.querySelector('.ui-status-mark__word').textContent = save.role;
