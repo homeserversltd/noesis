@@ -1,8 +1,8 @@
 mod assets;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Dialog, DialogId, DialogSize, Size};
-use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Size};
+use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::Render;
@@ -119,35 +119,65 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
                         (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
                         button type="button" class="secondary" data-backups-refresh { "Refresh" }
-                        section data-box-sync-card aria-labelledby="box-sync-title" {
-                            (Card { body_wrapper: true, body: CardBody::Markup(html! {
-                                p id="box-sync-title" { strong { "Folders saved to HomeServer" } }
-                                div data-box-sync-selection { "Loading…" }
-                                p { small { "Copied automatically when HomeServer backs up." } }
+                        div data-backups-places {
+                            section data-backups-place="folders" aria-labelledby="box-sync-title" {
+                                div class="noesis-place-label" {
+                                    span id="box-sync-title" { "Folders copied to your HomeServer" }
+                                    (xenia_kit::explain_dot!("Folders copied to your HomeServer", "The folders of this box that are kept on your HomeServer.", Does, "A copy only adds files, so nothing already on your HomeServer is removed.", Put, "Choose folders sets which ones are copied, and Copy to HomeServer now sends them at once."))
+                                }
+                                div data-box-sync-state hidden {}
+                                template data-box-sync-mark { (StatusMark::new(MarkTone::Idle, "Not copied")) }
+                                div data-box-sync-selection {}
                                 (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
                                     ..ActionRow::new(Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Choose folders") },
                                         Button { button_type: true, disabled: true, ..Button::new("Copy to HomeServer now") }) })
-                                p data-box-sync-feedback role="status" aria-live="polite" {}
-                            }), ..Default::default() })
+                                p data-box-sync-feedback role="status" aria-live="polite" hidden {
+                                    span data-box-sync-result {}
+                                    span data-box-sync-readout {}
+                                }
+                                div data-box-sync-record hidden {
+                                    dl class="noesis-backup-facts" data-box-sync-facts hidden {
+                                        div { dt { "Last copied" } dd data-box-sync-last-copied {} }
+                                        div data-box-sync-not-copied hidden {
+                                            dt { "Not copied since" }
+                                            dd { span data-box-sync-failed-at {} p data-box-sync-failed-reason {} }
+                                        }
+                                    }
+                                    p data-box-sync-record-feedback role="status" aria-live="polite" {}
+                                }
+                            }
                         }
                         div data-backups-drive role="status" { "Loading…" }
                         div data-backups-asks {}
                         p data-backups-feedback role="status" aria-live="polite" {}
                     }
                     dialog class="crown-dialog" data-size="medium" data-box-sync-dialog data-admin-only aria-labelledby="box-sync-dialog-title" {
-                        h2 class="crown-dialog__title" id="box-sync-dialog-title" { "Choose folders" }
+                        h2 class="crown-dialog__title" id="box-sync-dialog-title" tabindex="-1" { "Choose folders" }
                         div class="crown-dialog__body" {
-                            div class="ux-stack" data-box-sync-picker {
-                                div data-box-sync-picked hidden {
-                                    p id="box-sync-picked-title" { "Included folders" }
-                                    ul data-box-sync-picked-list aria-labelledby="box-sync-picked-title" {}
+                            div class="ux-stack" data-box-sync-editor {
+                                ul class="noesis-folder-rows" data-box-sync-house role="list" {}
+                                p data-box-sync-house-feedback role="status" aria-live="polite" {}
+                                ul class="noesis-folder-rows" data-box-sync-typed role="list" {}
+                                template data-box-sync-house-template { li { (Checkbox::default()) } }
+                                template data-box-sync-typed-template {
+                                    li class="noesis-typed-folder" {
+                                        code class="noesis-path" {}
+                                        small class="noesis-typed-tag" { "typed" }
+                                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Remove") })
+                                    }
                                 }
-                                div class="ux-row" {
-                                    button type="button" class="ui-button secondary" data-box-sync-back disabled { "Back" }
-                                    p data-box-sync-breadcrumb tabindex="-1" { "Personal folders on this box" }
+                                form data-box-sync-add-form {
+                                    label for="box-sync-typed-path" { "Another folder: type its full path" }
+                                    div class="noesis-typed-input-row" {
+                                        input class="ui-input" id="box-sync-typed-path" type="text" autocomplete="off" spellcheck="false" data-box-sync-path disabled;
+                                        (Button { disabled: true, ..Button::new("Add") })
+                                    }
                                 }
-                                div class="ux-stack" data-box-sync-checklist aria-label="Personal folders on this box" role="group" {}
-                                p data-box-sync-browse-feedback role="status" aria-live="polite" {}
+                                div class="noesis-typed-result" data-box-sync-typed-result role="status" aria-live="polite" hidden {
+                                    span data-box-sync-typed-glyph aria-hidden="true" {}
+                                    code class="noesis-path" data-box-sync-typed-path {}
+                                    span data-box-sync-typed-message {}
+                                }
                             }
                             p data-box-sync-save-feedback role="status" aria-live="polite" {}
                         }
