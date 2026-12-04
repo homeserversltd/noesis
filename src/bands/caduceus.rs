@@ -65,6 +65,8 @@ pub const PID2_NAP_STATUS: &str = "/api/v1/pid2/status/nap";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
 pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-on";
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
+pub const GIT_IDENTITY_READ: &str = "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner";
+pub const GIT_IDENTITY_SET: &str = "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
@@ -246,7 +248,12 @@ impl Client {
     }
 
     pub async fn post_read(&self, path: &str, body: Option<Value>) -> Result<Value, String> {
-        self.request(Method::POST, path, body.map(|value| value.to_string().into_bytes()), &HeaderMap::new()).await?.json()
+        self.post_read_reply(path, body).await?.json()
+    }
+
+    // Receipt relays need the original HTTP status and bytes, including refusals.
+    pub async fn post_read_reply(&self, path: &str, body: Option<Value>) -> Result<Reply, String> {
+        self.request(Method::POST, path, body.map(|value| value.to_string().into_bytes()), &HeaderMap::new()).await
     }
 
     pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {

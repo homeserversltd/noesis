@@ -69,6 +69,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
+        .route("/git-identity", get(git_identity_read).post(git_identity_write))
         .route("/pin/required", post(pin_required_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
@@ -95,6 +96,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/static/restart.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/restart.js"))
+        }))
+        .route("/static/git-identity.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/git-identity.js"))
         }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -594,6 +598,19 @@ async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, header
     match machine.client.request(Method::POST, path, body, headers).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "wifi-unavailable"),
+    }
+}
+async fn git_identity_read(State(machine): State<Arc<Machine>>) -> Response {
+    git_identity_reply(machine.client.post_read_reply(caduceus::GIT_IDENTITY_READ, None).await)
+}
+async fn git_identity_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    git_identity_reply(machine.client.request(Method::POST, caduceus::GIT_IDENTITY_SET, Some(body.to_vec()), &headers).await)
+}
+fn git_identity_reply(result: Result<caduceus::Reply, String>) -> Response {
+    match result {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"git-identity-unavailable"}))).into_response(),
     }
 }
 async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap) -> Response {

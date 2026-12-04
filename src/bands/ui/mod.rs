@@ -64,6 +64,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/choice.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
+            script src="/static/git-identity.js" defer {}
             script src="/static/backups.js" defer {}
         }
         body {
@@ -300,6 +301,22 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
+                div class="modal-backdrop" data-git-identity-modal-backdrop aria-hidden="true" {
+                    section class="modal noesis-git-identity-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="git-identity-modal-title" {
+                        h2 id="git-identity-modal-title" { "Git Identity" }
+                        form data-git-identity-form action="/git-identity" method="post" autocomplete="off" {
+                            div class="modal-body" {
+                                label class="ui-input-wrapper ui-input-label" { "Name" input class="ui-input" name="name" type="text" required disabled; }
+                                label class="ui-input-wrapper ui-input-label" { "Email" input class="ui-input" name="email" type="email" required disabled; }
+                                p data-git-identity-feedback role="status" aria-live="polite" {}
+                            }
+                            (ActionRow { seats: ActionRowSeats {
+                                back: vec![marker("data-modal-close")], confirm: vec![marker("data-git-identity-save")], ..Default::default()
+                            }, ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") },
+                                Button { disabled: true, ..Button::new("Save") }) })
+                        }
+                    }
+                }
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
@@ -488,6 +505,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
             div class="noesis-system-controls" data-admin-only {
                 div class="noesis-restart-action" data-restart-open { (Button { button_type: true, ..Button::new("Restart") }) }
                 div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
+                div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, ..Button::new("Git Identity") }) }
                 div class="noesis-wifi-controls" data-wifi-controls hidden {
                     template data-wifi-row { (switch) }
                     div class="noesis-wifi-rows" data-wifi-rows {}
