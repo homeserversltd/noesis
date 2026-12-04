@@ -265,8 +265,11 @@
       lastCopied.textContent = failedAt.textContent = failedReason.textContent = recordFeedback.textContent = '';
       drawState();
     }
-    function recordTime(entry) {
-      if (typeof entry?.at !== 'string' || !/(?:Z|\+00:00)$/.test(entry.at)) throw Error();
+    function recordTime(entry, outcomes) {
+      if (entry === null) return null;
+      if (typeof entry?.at !== 'string' || !/(?:Z|\+00:00)$/.test(entry.at) || !outcomes.includes(entry.outcome) ||
+          typeof entry.signal !== 'string' || !/^[a-z0-9-]{1,40}$/.test(entry.signal) ||
+          !Number.isInteger(entry.durationMs) || entry.durationMs < 0) throw Error();
       const date = new Date(entry.at);
       if (!Number.isFinite(date.getTime())) throw Error();
       return date.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -281,8 +284,9 @@
         const answer = await response.json();
         if (!inView() || recordTurn !== turn) return;
         if (answer?.ok !== true || answer.firstMissingSignal !== 'none') throw Error();
-        const copiedAt = answer.lastCopy === null ? null : recordTime(answer.lastCopy);
-        const stoppedAt = answer.lastTry === null || answer.lastTry?.outcome === 'ok' ? null : recordTime(answer.lastTry);
+        const copiedAt = recordTime(answer.lastCopy, ['ok']);
+        const triedAt = recordTime(answer.lastTry, ['ok', 'failed', 'refused']);
+        const stoppedAt = answer.lastTry?.outcome === 'ok' ? null : triedAt;
         // Keep only what the state mark needs between reads, not the record body.
         copyRecord = {copied: copiedAt !== null, stopped: stoppedAt !== null};
         if (copiedAt === null) line(lastCopied, "No copy on this box's record.", 'empty');
@@ -394,6 +398,7 @@
         const {ok, value, signal, forbidden} = await post(listPath, {path: input});
         if (draft !== editing || !inView()) return;
         const full = fullPath(value?.fullPath) ? value.fullPath : null;
+        // Echo the input on refusal, never use it as a confirmed folder's full path.
         if (ok && relativePath(value.path) && full !== null) {
           let message;
           if (editing.folders.has(value.path)) {
