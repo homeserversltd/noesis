@@ -289,6 +289,7 @@
     const copyFailures = new Map([
       ['box-sync-home-unproven', messages['mirror-home-unproven']],
       ['box-sync-credential-unavailable', 'This box could not connect securely to HomeServer. Check that this box is linked to your HomeServer.'],
+      ['box-sync-peer-unknown', 'Your HomeServer does not know this box yet. On your HomeServer, open Backups and add this box.'],
       ['box-sync-rsync-failed', 'The copy did not finish. Try again.'],
     ]);
     const pathFailures = new Map([
