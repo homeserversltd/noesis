@@ -58,7 +58,13 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/update/now", post(update_now))
         .route("/update/service/toggle", post(update_service_toggle))
-        .route("/memory/{kind}", get(memory_read))
+        .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
+            memory_read(&machine, &kind).await
+        }))
+        // The literal path takes precedence over /memory/{kind} for both verbs.
+        .route("/memory/nap", post(memory_nap).get(|State(machine): State<Arc<Machine>>| async move {
+            memory_read(&machine, "nap").await
+        }))
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
@@ -496,22 +502,22 @@ async fn backup_post(machine: &Machine, path: &'static str, headers: &HeaderMap,
 async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     match machine.client.request(method, path, body, headers).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
-        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "memory-unavailable"),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"memory-unavailable"}))).into_response(),
     }
 }
-async fn memory_read(State(machine): State<Arc<Machine>>, Path(kind): Path<String>) -> Response {
+async fn memory_read(machine: &Machine, kind: &str) -> Response {
     if kind == "config" {
-        return memory_proxy(&machine, Method::POST, caduceus::LOCAL_AI_CONFIG,
+        return memory_proxy(machine, Method::POST, caduceus::LOCAL_AI_CONFIG,
             Some(json!({"path":"local_ai"}).to_string().into_bytes()), &HeaderMap::new()).await;
     }
-    let path = match kind.as_str() {
+    let path = match kind {
         "card" => caduceus::LOCAL_AI_CARD,
         "library" => caduceus::LOCAL_AI_LIBRARY,
         "memory" => caduceus::LOCAL_AI_MEMORY,
-
+        "nap" => caduceus::PID2_NAP_STATUS,
         _ => return refusal(StatusCode::NOT_FOUND, "memory-read-unavailable"),
     };
-    memory_proxy(&machine, Method::GET, path, None, &HeaderMap::new()).await
+    memory_proxy(machine, Method::GET, path, None, &HeaderMap::new()).await
 }
 async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
@@ -521,6 +527,11 @@ async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<Strin
 async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_EDITION, Some(body.to_vec()), &headers).await
+}
+async fn memory_nap(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let body = if body.is_empty() { br#"{"payload":{}}"#.to_vec() } else { body.to_vec() };
+    memory_proxy(&machine, Method::POST, caduceus::LOCAL_AI_NAP, Some(body), &headers).await
 }
 async fn pin_required_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }

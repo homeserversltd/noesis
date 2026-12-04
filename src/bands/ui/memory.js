@@ -8,6 +8,9 @@
   const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
   const editionReason = editionDialog.querySelector('[data-memory-edition-reason]');
   const editionFeedback = editionDialog.querySelector('[data-memory-edition-feedback]');
+  const napSection = editionDialog.querySelector('[data-memory-nap]');
+  const napStatus = editionDialog.querySelector('[data-memory-nap-status]');
+  const napRun = editionDialog.querySelector('[data-memory-nap-run]');
   const saveDialog = panel.querySelector('#memory-save-dialog');
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
@@ -35,7 +38,7 @@
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
-  let previewRow = null, editionOn = false;
+  let previewRow = null, editionOn = false, napRead = 0;
   const pointing = new Map();
   function close() {
     generation++; current = null; pendingRevision = null;
@@ -55,6 +58,26 @@
     const response = await fetch(`/memory/${kind}`, { cache: 'no-store' });
     const value = await response.json();
     return { ok: response.ok && value.ok !== false, value };
+  }
+  const showingNap = () => active() && editionDialog.open && !napSection.hidden;
+  function napStatusText(value) {
+    if (value.registration === null) return 'Nap: not registered';
+    if (value.registration?.enabled === false) return 'Nap: paused';
+    const line = Array.isArray(value.lines) ? value.lines.find(row => row?.line === 'nap-rested') : null;
+    if (value.registration?.enabled === true) {
+      if (line?.state === 'Done') return 'Nap: rested';
+      if (line?.state === 'Held') return line.reason ? `Nap: held (${line.reason})` : 'Nap: held';
+    }
+    return 'Nap: status unavailable';
+  }
+  async function refreshNap() {
+    const turn = ++napRead;
+    if (!showingNap()) return;
+    napStatus.textContent = 'Nap: checking…';
+    const result = await read('nap').catch(() => null);
+    if (showingNap() && turn === napRead) {
+      napStatus.textContent = result?.ok ? napStatusText(result.value) : 'Nap: status unavailable';
+    }
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
 
@@ -202,6 +225,7 @@
     const fragment = document.createDocumentFragment();
     const showBadge = mr.ok && card && Number(card.gpu?.bytes) > 0;
     editionOn = mr.ok && mr.value.edition === 'memory';
+    napSection.hidden = !editionOn;
     editionSwitch.checked = editionOn;
     editionSwitch.disabled = !showBadge;
     editionReason.hidden = !showBadge || mr.value.reason !== 'drive_required';
@@ -283,7 +307,7 @@
   document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? shelfRow(event) : null));
   content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
 
-  async function refresh() {
+  async function refresh(afterEdition = false) {
     current = null;
     const turn = ++generation;
     const readingRevision = revision.value;
@@ -291,26 +315,52 @@
     try {
       const [card, library, memory, config] = await Promise.all(['card', 'library', 'memory', 'config'].map(read));
       if (!active() || turn !== generation) return;
+      const napWasHidden = napSection.hidden;
       current = {card, library, memory, config}; draw(current);
       drawnRevision = readingRevision;
-    } catch (_) { if (active() && turn === generation) { current = null; replaceRows('Memory is unavailable. Please try again.'); } }
+      if (afterEdition || (napWasHidden && !napSection.hidden)) refreshNap();
+    } catch (_) { if (active() && turn === generation) { current = null; napSection.hidden = true; replaceRows('Memory is unavailable. Please try again.'); } }
     finally { if (turn === generation) pendingRevision = null; }
+  }
+  function setBusy(value) {
+    busy = napRun.disabled = value;
   }
   async function change(path, payload, report = feedback) {
     // No action, including eject, may reach Caduceus without a successful GPU card read.
     if (!active() || busy || !current?.card?.ok) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
-    busy = true; feedback.textContent = report.textContent = 'Working…';
+    setBusy(true); feedback.textContent = report.textContent = 'Working…';
     let message = '';
     try {
       const response = await fetch(path, { method:'PUT', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload) });
       const value = await response.json();
       if (!response.ok || value.ok === false || value.converged === false) message = sentence(value);
     } catch (_) { message = 'Memory could not be changed. Please try again.'; }
-    await refresh();
+    await refresh(path === '/memory/edition');
     if (active()) feedback.textContent = report.textContent = message;
-    busy = false;
+    setBusy(false);
+  }
+  async function runNap() {
+    if (!showingNap() || busy || !current?.card?.ok) return;
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    setBusy(true);
+    editionFeedback.textContent = 'Running Nap…';
+    const unavailable = 'Could not confirm the Nap result.';
+    let message = unavailable;
+    try {
+      const response = await fetch('/memory/nap', { method:'POST', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify({payload:{}}) });
+      const value = await response.json();
+      if (response.ok && value?.ok === true && value.converged !== false) {
+        const { judged, folded, stale } = value;
+        message = [judged, folded, stale].every(Number.isInteger)
+          ? `Nap finished: ${judged} judged, ${folded} folded, ${stale} stale.` : 'Nap finished.';
+      } else message = sentence(value, unavailable);
+    } catch (_) { /* The result could not be confirmed. */ }
+    if (active() && editionDialog.open) editionFeedback.textContent = message;
+    setBusy(false);
+    refreshNap();
   }
   document.addEventListener('click', event => {
     const eject = event.target.closest('[data-memory-eject]');
@@ -323,13 +373,15 @@
   });
   content.addEventListener('click', event => {
     if (active() && event.target.closest('[data-memory-badge]') && !editionDialog.open) {
-      editionFeedback.textContent = '';
+      if (!busy) editionFeedback.textContent = '';
       editionDialog.showModal();
+      refreshNap();
     }
   });
   editionDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) editionDialog.close(); });
   saveDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) saveDialog.close(); });
   editionDialog.addEventListener('close', () => { if (active()) content.querySelector('[data-memory-badge]')?.focus(); });
+  napRun.addEventListener('click', runNap);
   editionSwitch.addEventListener('change', () => {
     const requested = editionSwitch.checked;
     editionSwitch.checked = editionOn;

@@ -453,10 +453,18 @@ fn memory_panel(state: &Document) -> Markup {
         ..Button::new(format!("Memory Max · {state}"))
     };
     let switch = Switch { label: "Memory Max".into(), seats: vec![marker("data-memory-edition")], ..Default::default() };
+    let mut nap = Button { button_type: true, size: Some(Size::Small), ..Button::new("Nap now") }.render();
+    // The pinned kit's standalone Button has no delegated data seats.
+    let end = nap.0.find('>').expect("kit button start tag");
+    nap.0.insert_str(end, " data-memory-nap-run");
     let mut dialog = Dialog::new(id.clone(), "Memory Max", DialogSize::Small, html! {
         p data-memory-explanation { "Memory Max gives your assistant a long-term memory, kept on this box's second drive. It searches that memory with the EMBED slot on this card, and with RERANK when that slot is filled. It can be on only while the second drive is in place." }
         (switch)
         p data-memory-edition-reason hidden {}
+        div data-memory-nap hidden {
+            p data-memory-nap-status role="status" aria-live="polite" { "Nap: checking…" }
+            (nap)
+        }
         p data-memory-edition-feedback role="status" aria-live="polite" {}
     });
     dialog.actions = Some(Button::dismiss("Close").render());
