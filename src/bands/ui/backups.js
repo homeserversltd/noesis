@@ -15,25 +15,123 @@
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
   const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
+  const boxNode = pane.querySelector('[data-backups-node="box"]');
+  const boxName = boxNode.querySelector('[data-node-first]'), boxFolders = boxNode.querySelector('[data-node-second]');
+  const driveNode = pane.querySelector('[data-backups-node="drive"]');
+  const drivePresence = driveNode.querySelector('[data-node-second]');
+  const driveState = pane.querySelector('[data-backups-drive-state]'), driveMark = pane.querySelector('[data-backups-drive-mark]');
+  const usage = pane.querySelector('[data-backups-drive-usage]'), driveCopy = pane.querySelector('[data-backups-drive-copy]');
+  const guide = pane.querySelector('[data-backups-guide]'), seen = guide.querySelector('[data-guide-seen]');
+  const [seenStep, askedStep] = guide.children;
+  let cardRead = false, drivePresent = null, seenCount = 0, askCount = 0;
+  let driveTurn = 0, asksTurn = 0, pageAway = false;
+  const viewActive = () => !pageAway && active();
   function add(parent, tag, text) {
     const node = document.createElement(tag);
     node.textContent = text;
     parent.appendChild(node);
     return node;
   }
+  function line(slot, text, kind = 'line') {
+    const rule = window.CrownExplainLint?.(kind, text);
+    slot.textContent = rule ? '' : text;
+    if (rule) console.warn(`explain: withheld backup ${kind} (${rule})`);
+  }
+  function recordTime(entry, outcomes) {
+    if (entry === null) return null;
+    if (typeof entry?.at !== 'string' || !/(?:Z|\+00:00)$/.test(entry.at) || !outcomes.includes(entry.outcome) ||
+        typeof entry.signal !== 'string' || !/^[a-z0-9-]{1,40}$/.test(entry.signal) ||
+        !Number.isInteger(entry.durationMs) || entry.durationMs < 0) throw Error();
+    const date = new Date(entry.at);
+    if (!Number.isFinite(date.getTime())) throw Error();
+    return date.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+      year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'});
+  }
+  function sizeText(value) {
+    if (!Number.isFinite(value)) return '';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+    let size = value, unit = 0;
+    while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
+    return `${size.toLocaleString('en-US', {maximumFractionDigits: 1})} ${units[unit]}`;
+  }
+  function drawMark(slot, template, tone, word) {
+    slot.hidden = true;
+    slot.replaceChildren();
+    if (!word) return;
+    const instance = template.content.firstElementChild.cloneNode(true);
+    instance.dataset.tone = tone;
+    instance.lastElementChild.textContent = word;
+    slot.appendChild(instance);
+    slot.hidden = false;
+  }
+  function drawDriveNode() {
+    drivePresence.textContent = drivePresent === false ? 'no drive yet' : 'in this box';
+    if (drivePresent === null) delete driveNode.dataset.nodeState;
+    else driveNode.dataset.nodeState = drivePresent ? 'present' : 'absent';
+  }
+  function drawStep(step, word) {
+    step.querySelector('[data-guide-mark]').textContent = word;
+    if (word) step.dataset.stepState = 'done';
+    else delete step.dataset.stepState;
+  }
+  function drawGuide() {
+    guide.hidden = !cardRead || drivePresent === true;
+    drawStep(seenStep, !guide.hidden && seenCount > 0 ? 'Seen' : '');
+    drawStep(askedStep, !guide.hidden && askCount > 0 ? 'Asked' : '');
+  }
+  function drawDriveSpace({sizeBytes, usedBytes, freeBytes}) {
+    if (!Number.isFinite(usedBytes) || !Number.isFinite(sizeBytes) || sizeBytes <= 0 || usedBytes < 0 || usedBytes > sizeBytes) {
+      line(add(drive, 'p', ''), 'This drive did not report its space.');
+      return;
+    }
+    const bar = usage.content.cloneNode(true);
+    bar.querySelector('[data-drive-used]').textContent = sizeText(usedBytes);
+    bar.querySelector('[data-drive-size]').textContent = `of ${sizeText(sizeBytes)}`;
+    const free = sizeText(freeBytes);
+    bar.querySelector('[data-drive-free]').textContent = free ? `${free} free` : '';
+    bar.querySelector('meter').value = Math.round(usedBytes / sizeBytes * 100);
+    drive.appendChild(bar);
+  }
+  function drawDriveCopy(lastCopy) {
+    const outcomes = {ok: 'done', failed: 'did not finish', refused: 'refused'};
+    let at;
+    try { at = recordTime(lastCopy, Object.keys(outcomes)); }
+    catch (_) { return; }
+    const fact = driveCopy.content.cloneNode(true);
+    const value = fact.querySelector('dd');
+    if (at === null) line(value, "No copy from your HomeServer on this box's record.", 'empty');
+    else value.textContent = `${at} · ${outcomes[lastCopy.outcome]}`;
+    drive.appendChild(fact);
+  }
   function displayDrive(card) {
+    cardRead = card !== null;
+    drivePresent = typeof card?.present === 'boolean' ? card.present : null;
+    boxName.textContent = typeof card?.box?.hostname === 'string' ? card.box.hostname : '';
+    drawDriveNode();
     drive.replaceChildren();
-    if (card.present === true) {
-      const last = card.lastCopy;
-      add(drive, 'p', `Drive: ${card.model || 'USB drive'} · ${bytes(card.sizeBytes)}`);
-      add(drive, 'p', `Used: ${bytes(card.usedBytes)} · Free: ${bytes(card.freeBytes)}`);
-      add(drive, 'p', `Health: ${typeof card.health === 'string' ? card.health : 'Unavailable'}`);
-      const when = last && typeof last === 'object' ? (last.time || last.at || last.timestamp || '') : '';
-      const outcome = last && typeof last === 'object' ? (last.outcome || last.status || '') : (typeof last === 'string' ? last : '');
-      add(drive, 'p', `Last copy: ${[when, outcome].filter(Boolean).join(' · ') || 'No copy yet'}`);
-    } else if (Array.isArray(card.candidates) && card.candidates.length) {
-      card.candidates.forEach(item => add(drive, 'p', `${item.model || 'USB drive'} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`));
-    } else add(drive, 'p', 'No USB backup drive plugged in yet.');
+    seen.replaceChildren();
+    seenCount = 0;
+    if (!cardRead) {
+      line(drive, 'The backup drive is unavailable. Try again.', 'refusal');
+      drawMark(driveState);
+    } else if (drivePresent === true) {
+      const transport = typeof card.transport === 'string' ? card.transport.toUpperCase() : '';
+      add(drive, 'p', [card.model || 'USB drive', sizeText(card.sizeBytes), transport].filter(Boolean).join(' · '));
+      drawDriveSpace(card);
+      drawDriveCopy(card.lastCopy);
+      const [tone, word] = card.health === 'passed' ? ['good', 'Healthy']
+        : card.health === 'failed' ? ['stopped', 'Failing'] : ['idle', 'Unknown'];
+      drawMark(driveState, driveMark, tone, word);
+    } else {
+      drawMark(driveState, driveMark, 'idle', 'None yet');
+      for (const item of Array.isArray(card.candidates) ? card.candidates : []) {
+        const label = [item.model || 'USB drive', sizeText(item.sizeBytes)].filter(Boolean).join(' · ');
+        const entry = add(seen, 'li', `${label} · `);
+        line(add(entry, 'span', ''), item.blank === true ? 'Blank, ready to format.' : 'Has files, so it will be erased when paired.');
+        seenCount++;
+      }
+    }
+    drawGuide();
   }
   function headers() {
     const attendance = window.noesisAttendanceHeaders();
@@ -47,46 +145,64 @@
     if (pinDialog.open) pinDialog.close();
     activeId = null; selectedDevice = null;
   }
-  function displayAsks(stateResult) {
+  function displayAsks(state) {
     asks.replaceChildren();
-    if (stateResult.status !== 'fulfilled') { add(asks, 'p', 'Requests are unavailable. Try again.'); return; }
-    const notifications = stateResult.value.notifications;
+    askCount = 0;
+    if (state === null) {
+      line(add(asks, 'p', ''), 'Requests are unavailable. Try again.', 'refusal');
+      drawGuide();
+      return;
+    }
+    const notifications = state.notifications;
     const rows = [...(notifications?.rows || []), ...(notifications?.hidden_rows || [])];
-    rows.filter(row => row.act_verb === 'pair-yes' && row.has_act === true).forEach(row => {
+    rows.filter(row => row.act_verb === 'pair-yes' && row.has_act === true).forEach(({id, title, body}) => {
       const item = document.createElement('div');
-      add(item, 'p', row.title || 'Your HomeServer asks to use a backup drive on this box.');
-      if (row.body) add(item, 'p', row.body);
+      const heading = add(item, 'p', title || '');
+      if (!title) line(heading, 'Your HomeServer asks to use a backup drive on this box.');
+      if (body) add(item, 'p', body);
       const button = add(item, 'button', 'Yes'); button.type = 'button';
-      button.addEventListener('click', () => { if (!busy && active()) { clearDialogs(); activeId = row.id; pairYes(false); } });
+      button.addEventListener('click', () => { if (!busy && active()) { clearDialogs(); activeId = id; pairYes(false); } });
       asks.appendChild(item);
+      askCount++;
     });
+    drawGuide();
+  }
+  async function read(path) {
+    try {
+      const response = await fetch(path, {cache: 'no-store'});
+      return response.ok ? await response.json() : null;
+    } catch (_) { return null; }
+  }
+  async function refreshAsks() {
+    if (!viewActive()) return;
+    const turn = ++asksTurn, pairing = generation;
+    const state = await read('/state');
+    if (viewActive() && turn === asksTurn && pairing === generation) displayAsks(state);
+  }
+  async function refreshDrive() {
+    const turn = ++driveTurn, pairing = generation;
+    const card = await read('/api/backups/drive-card');
+    if (viewActive() && turn === driveTurn && pairing === generation) displayDrive(card?.ok === true ? card : null);
   }
   async function refresh() {
-    if (!active()) return;
-    const turn = generation;
+    if (!viewActive()) return;
+    drawDriveNode();
     void boxSync.refresh();
     document.dispatchEvent(new Event('noesis:refresh'));
-    const [cardResult, stateResult] = await Promise.allSettled([
-      fetch('/api/backups/drive-card', {cache: 'no-store'}).then(r => { if (!r.ok) throw Error(); return r.json(); }),
-      fetch('/state', {cache: 'no-store'}).then(r => { if (!r.ok) throw Error(); return r.json(); }),
-    ]);
-    if (!active() || turn !== generation) return;
-    if (cardResult.status === 'fulfilled' && cardResult.value.ok === true) displayDrive(cardResult.value);
-    else drive.textContent = 'The backup drive is unavailable. Try again.';
-    displayAsks(stateResult);
+    await Promise.all([refreshDrive(), refreshAsks()]);
   }
-  document.addEventListener('noesis:projected', async () => {
-    if (!active()) return;
-    const turn = generation;
-    try {
-      const response = await fetch('/state', {cache: 'no-store'});
-      if (!response.ok) throw Error();
-      const value = await response.json();
-      if (active() && turn === generation) displayAsks({status: 'fulfilled', value});
-    } catch (_) {
-      if (active() && turn === generation) displayAsks({status: 'rejected'});
-    }
-  });
+  function leaveDrive() {
+    driveTurn++; asksTurn++;
+    cardRead = false; drivePresent = null; seenCount = askCount = 0;
+    boxName.textContent = boxFolders.textContent = drivePresence.textContent = '';
+    delete driveNode.dataset.nodeState;
+    drive.replaceChildren();
+    drawMark(driveState);
+    seen.replaceChildren();
+    drawGuide();
+    asks.replaceChildren();
+    feedback.textContent = '';
+  }
   const messages = {
     'backup-pair-drive-absent': 'Plug a USB drive into this box, then try again.',
     'backup-pair-ask-not-standing': 'Your HomeServer is no longer asking this box.',
@@ -188,11 +304,6 @@
     let saving = false, copying = false;
     const inView = () => showing && active();
 
-    function line(slot, text, kind = 'line') {
-      const rule = window.CrownExplainLint?.(kind, text);
-      slot.textContent = rule ? '' : text;
-      if (rule) console.warn(`explain: withheld backup ${kind} (${rule})`);
-    }
     function controls() {
       choose.disabled = saved === null || copying || saving;
       copy.disabled = !saved?.size || copying || saving;
@@ -223,18 +334,12 @@
       add(parent, 'code', path).className = 'noesis-path';
     }
     function drawState() {
-      state.hidden = true;
-      state.replaceChildren();
-      if (!inView() || (!copying && (saved === null || copyRecord === null))) return;
+      if (!inView() || (!copying && (saved === null || copyRecord === null))) { drawMark(state); return; }
       const [tone, word] = copying ? ['moving', 'Copying']
         : !saved.size ? ['idle', 'Not copied']
         : copyRecord.stopped ? ['stopped', 'Not copied']
         : copyRecord.copied ? ['good', 'Ready'] : ['idle', 'Not copied'];
-      const instance = mark.content.firstElementChild.cloneNode(true);
-      instance.dataset.tone = tone;
-      instance.lastElementChild.textContent = word;
-      state.appendChild(instance);
-      state.hidden = false;
+      drawMark(state, mark, tone, word);
     }
     function projectSaved(folders, message, kind) {
       saved = folders;
@@ -264,16 +369,6 @@
       record.hidden = facts.hidden = notCopied.hidden = true;
       lastCopied.textContent = failedAt.textContent = failedReason.textContent = recordFeedback.textContent = '';
       drawState();
-    }
-    function recordTime(entry, outcomes) {
-      if (entry === null) return null;
-      if (typeof entry?.at !== 'string' || !/(?:Z|\+00:00)$/.test(entry.at) || !outcomes.includes(entry.outcome) ||
-          typeof entry.signal !== 'string' || !/^[a-z0-9-]{1,40}$/.test(entry.signal) ||
-          !Number.isInteger(entry.durationMs) || entry.durationMs < 0) throw Error();
-      const date = new Date(entry.at);
-      if (!Number.isFinite(date.getTime())) throw Error();
-      return date.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-        year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'});
     }
     async function refreshRecord() {
       const turn = ++recordTurn;
@@ -420,7 +515,7 @@
           let message = checkFailed;
           if (ok && value.path === '') message = 'Type the full path of a folder to add.';
           else if (!forbidden && signal === 'agathodaimon-backup-local-folders-path-invalid' && fullPath(value?.root)) {
-            message = `That path is not inside ${value.root}. Type a full path that starts there.`;
+            message = `That path cannot be copied. Type a full path inside ${value.root}, with no hidden folders in it.`;
           } else if (!forbidden) message = pathFailures.get(signal) || checkFailed;
           showTypedResult(false, full ?? input, message);
         }
@@ -489,12 +584,8 @@
     function copyNumbers({fileCount, totalBytes}) {
       const parts = [];
       if (Number.isFinite(fileCount)) parts.push(`${fileCount.toLocaleString('en-US')} ${fileCount === 1 ? 'file' : 'files'}`);
-      if (Number.isFinite(totalBytes)) {
-        const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
-        let size = totalBytes, unit = 0;
-        while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
-        parts.push(`${size.toLocaleString('en-US', {maximumFractionDigits: 1})} ${units[unit]}`);
-      }
+      const size = sizeText(totalBytes);
+      if (size) parts.push(size);
       return parts.join(' · ');
     }
     copy.addEventListener('click', async () => {
@@ -527,12 +618,19 @@
   }
 
   const boxSync = wireBoxSync();
+  document.addEventListener('noesis:backups-folders', event => {
+    if (!viewActive()) return;
+    const count = event.detail?.count;
+    boxFolders.textContent = count === 0 ? 'No folders yet' : count === 1 ? `${count} folder`
+      : Number.isInteger(count) && count > 1 ? `${count} folders` : '';
+  });
+  document.addEventListener('noesis:projected', refreshAsks);
   document.querySelectorAll('[data-backups-cancel]').forEach(button => button.addEventListener('click', clearDialogs));
   pinDialog.addEventListener('cancel', clearDialogs);
   choice.addEventListener('cancel', clearDialogs);
   pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
-  document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); drive.replaceChildren(); asks.replaceChildren(); feedback.textContent = ''; });
-  new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});
-  window.addEventListener('pagehide', boxSync.leave);
-  window.addEventListener('pageshow', event => { if (event.persisted && active()) boxSync.refresh(); });
+  document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });
+  new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); leaveDrive(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});
+  window.addEventListener('pagehide', () => { pageAway = true; boxSync.leave(); leaveDrive(); });
+  window.addEventListener('pageshow', event => { pageAway = false; if (event.persisted && active()) refresh(); });
 })();

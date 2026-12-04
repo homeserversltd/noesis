@@ -5,6 +5,7 @@ use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBod
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
+use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::Render;
 use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 
@@ -119,6 +120,28 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
                         (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
                         button type="button" class="secondary" data-backups-refresh { "Refresh" }
+                        div data-backups-strip {
+                            div data-backups-node="box" {
+                                span data-node-caption { "This box" }
+                                span data-node-first {} span data-node-second {}
+                            }
+                            div data-backups-link {
+                                span { "your folders" }
+                                span data-backups-arrow aria-hidden="true" {}
+                            }
+                            div data-backups-node="homeserver" {
+                                span data-node-caption { "Your HomeServer" }
+                                span data-node-first { "HomeServer" } span data-node-second {}
+                            }
+                            div data-backups-link {
+                                span { "a full copy" }
+                                span data-backups-arrow aria-hidden="true" {}
+                            }
+                            div data-backups-node="drive" {
+                                span data-node-caption { "USB drive" }
+                                span data-node-first { "USB drive" } span data-node-second {}
+                            }
+                        }
                         div data-backups-places {
                             section data-backups-place="folders" aria-labelledby="box-sync-title" {
                                 div class="noesis-place-label" {
@@ -146,10 +169,37 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                     p data-box-sync-record-feedback role="status" aria-live="polite" {}
                                 }
                             }
+                            section data-backups-place="drive" aria-labelledby="backups-drive-title" {
+                                div class="noesis-place-label" {
+                                    span id="backups-drive-title" { "USB drive in this box" }
+                                    (xenia_kit::explain_dot!("USB drive in this box", "The backup drive that your HomeServer fills with a full copy.", Does, "Your HomeServer copies to it, and this box only shows what is on it.", Put, "Plug a drive into this box, then add this box from your HomeServer's Backups tab."))
+                                }
+                                div data-backups-drive-state hidden {}
+                                template data-backups-drive-mark { (StatusMark::new(MarkTone::Idle, "None yet")) }
+                                div data-backups-drive role="status" { "Loading…" }
+                                ol data-backups-guide hidden {
+                                    li { "Plug a USB drive into this box." span data-guide-mark {} ul data-guide-seen {} }
+                                    li { "On your HomeServer, open Backups and add this box." span data-guide-mark {} }
+                                    li { "Press Yes here when it asks." span data-guide-mark {} }
+                                }
+                                div data-backups-asks {}
+                                p data-backups-feedback role="status" aria-live="polite" {}
+                                template data-backups-drive-usage {
+                                    (UsageBars { label: "USB drive".into(), bars: vec![UsageBar {
+                                        tag: "Used".into(), max: 100,
+                                        seats: UsageBarSeats {
+                                            name: vec![marker("data-drive-used")], reading: vec![marker("data-drive-size")],
+                                            detail: vec![marker("data-drive-free")], ..Default::default()
+                                        }, ..Default::default()
+                                    }] })
+                                }
+                                template data-backups-drive-copy {
+                                    dl class="noesis-backup-facts" {
+                                        div { dt { "Copied from your HomeServer" } dd {} }
+                                    }
+                                }
+                            }
                         }
-                        div data-backups-drive role="status" { "Loading…" }
-                        div data-backups-asks {}
-                        p data-backups-feedback role="status" aria-live="polite" {}
                     }
                     dialog class="crown-dialog" data-size="medium" data-box-sync-dialog data-admin-only aria-labelledby="box-sync-dialog-title" {
                         h2 class="crown-dialog__title" id="box-sync-dialog-title" tabindex="-1" { "Choose folders" }
@@ -649,6 +699,7 @@ const LIBRARY: &[&str] = &[
     "_time-picker.css",
     "_toast.css",
     "_toggle.css",
+    "_usage-bar.css",
     "_visibility-toggle.css",
 ];
 
