@@ -33,6 +33,7 @@ pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeser
 pub const BACKUP_LOCAL_FOLDERS: &str = "/api/v1/storage/backup/local-folders/list";
 pub const BOX_SYNC_FOLDERS: &str = "/api/v1/storage/backup/box-sync/folders";
 pub const BOX_SYNC_PUSH: &str = "/api/v1/storage/backup/box-sync/push";
+pub const BOX_SYNC_LAST_COPY: &str = "/api/v1/storage/backup/box-sync/last-copy";
 pub const EXOUSIA_VERIFY: &str = "/api/v1/exousia/verify";
 pub const INTERACTABLES_LIST: &str = "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable";
 pub const INTERACTABLES_RUN: &str = "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id";

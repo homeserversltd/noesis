@@ -23,6 +23,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/backups/box-sync/push", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BOX_SYNC_PUSH, &headers, body).await
         }))
+        .route("/api/backups/box-sync/last-copy", get(backup_last_copy))
         .route("/static/backups.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/backups.js"))
         }))
@@ -482,9 +483,15 @@ async fn update_service_toggle(State(machine): State<Arc<Machine>>, headers: Hea
     update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
 }
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
-    match machine.client.request(Method::GET, "/api/v1/storage/backup/drive/card", None, &HeaderMap::new()).await {
+    backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await
+}
+async fn backup_last_copy(State(machine): State<Arc<Machine>>) -> Response {
+    backup_get(&machine, caduceus::BOX_SYNC_LAST_COPY, "backup-last-copy-unavailable").await
+}
+async fn backup_get(machine: &Machine, path: &'static str, unavailable: &str) -> Response {
+    match machine.client.request(Method::GET, path, None, &HeaderMap::new()).await {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
-        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-drive-unavailable"),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, unavailable),
     }
 }
 async fn backup_post(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Bytes) -> Response {
