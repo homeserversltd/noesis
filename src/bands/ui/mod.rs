@@ -62,6 +62,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/theme.js" defer {}
             script src="/static/crown/explain.js" defer {}
             script src="/static/crown/choice.js" defer {}
+            script src="/static/crown/folder-picker.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
@@ -702,6 +703,7 @@ const LIBRARY: &[&str] = &[
     "_ip-calendar.css",
     "_loading-spinner.css",
     "_modal.css",
+    "_folder-picker.css",
     "_nested-button.css",
     "_plus-button.css",
     "_progress-bar.css",

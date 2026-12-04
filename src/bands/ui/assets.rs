@@ -3,6 +3,7 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/theme.js" { return Some(("text/javascript", xenia_kit::style::THEME_SCRIPT.as_bytes())); }
     if path == "crown/explain.js" { return Some(("text/javascript", xenia_kit::style::EXPLAIN_SCRIPT.as_bytes())); }
     if path == "crown/choice.js" { return Some(("text/javascript", xenia_kit::style::CHOICE_SCRIPT.as_bytes())); }
+    if path == "crown/folder-picker.js" { return Some(("text/javascript", xenia_kit::style::FOLDER_PICKER_SCRIPT.as_bytes())); }
     if let Some(sheet) = path.strip_prefix("crown/").and_then(xenia_kit::style::sheet) {
         return Some(("text/css", sheet.as_bytes()));
     }
