@@ -65,7 +65,7 @@
     slot.hidden = false;
   }
   function drawDriveNode() {
-    drivePresence.textContent = drivePresent === false ? 'no drive yet' : 'in this box';
+    drivePresence.textContent = drivePresent === true ? 'in this box' : (drivePresent === false ? 'no drive yet' : '');
     if (drivePresent === null) delete driveNode.dataset.nodeState;
     else driveNode.dataset.nodeState = drivePresent ? 'present' : 'absent';
   }
