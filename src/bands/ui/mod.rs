@@ -298,7 +298,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 div class="modal-backdrop" data-secrets-modal-backdrop aria-hidden="true" {
                     section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
                         h2 id="secrets-modal-title" { "Secrets" }
-                        div class="modal-body modal-content" { (secret_tiles(state)) }
+                        div class="modal-body modal-content" {
+                            p { "Use your saved keys in local scripts with " code { "cli.py keyman secret get <name> --raw" } "." }
+                            (secret_tiles(state))
+                        }
                         div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
@@ -446,6 +449,12 @@ fn secret_tiles(state: &Document) -> Markup {
             data("data-bind-attr", "data-secret-name:name,data-secret-label:label,data-secret-about:about".into())] },
         ..Default::default()
     };
+    // The kit tile has one submit action. Add the separate action to the
+    // named template's form only, without reshaping the tile or its fields.
+    let mut named = named.render().into_string();
+    let delete = html! { button type="button" class="ui-button ui-button--danger" data-secret-delete { "Delete" } };
+    let end = named.strip_suffix("</form>").expect("SecretTile form root").len();
+    named.insert_str(end, &delete.into_string());
     let any = SecretTile {
         label: "Any named key".into(), about: Some("Save a value under a name. Using the same owner name replaces it.".into()),
         fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text),
@@ -457,7 +466,7 @@ fn secret_tiles(state: &Document) -> Markup {
     let tail = html! {
         div data-secret-builtins data-secret-version=[state.secrets.builtin_version.as_deref()]
             data-bind-attr="data-secret-version:secrets.builtin_version" { (builtin_secret_tiles(state)) }
-        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (named) } }
+        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (PreEscaped(named)) } }
         (any)
     };
     let mut grid = SecretTiles { label: "Secrets".into(), tiles: Vec::new() }.render().into_string();

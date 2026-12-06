@@ -26,6 +26,7 @@ pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
 pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const KEYMAN_SECRET: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
+pub const KEYMAN_SECRET_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
 pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
@@ -226,6 +227,8 @@ impl Client {
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
+        // Leave room for the delete door's declared 60-second deadline.
+        if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

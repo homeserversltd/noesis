@@ -81,6 +81,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/secret/{name}", post(builtin_secret))
         .route("/secrets/builtin-tiles", get(builtin_secret_tiles))
         .route("/keyman/secret", post(named_secret))
+        .route("/keyman/secret/delete", post(delete_named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
         .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/notifications/{id}/hide", post(crate::notifications::hide))
@@ -143,8 +144,8 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
-    // This handler checks the same vault stage only after local validation.
-    if request.method() == Method::POST && path == "/update/module-mode" {
+    // These handlers check the same vault stage only after local validation.
+    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/keyman/secret/delete") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
@@ -730,6 +731,20 @@ struct SecretOutcome {
     first_missing_signal: Option<caduceus::Secret>,
 }
 
+#[derive(serde::Deserialize)]
+struct SecretDeleteInput {
+    name: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SecretDeleteOutcome {
+    ok: Option<bool>,
+    converged: Option<bool>,
+    deleted: Option<bool>,
+    first_missing_signal: Option<caduceus::Secret>,
+}
+
 fn secret_response(status: StatusCode, ok: bool, signal: &str, restarted: bool, maybe_saved: bool) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
         "ok": ok, "firstMissingSignal": signal, "restarted": restarted, "maybeSaved": maybe_saved,
@@ -803,6 +818,61 @@ async fn named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, b
     let value = value.unwrap_or_else(|| caduceus::Secret(Vec::new()));
     let fields = BTreeMap::from([("name", name.as_deref()), ("about", about.as_deref())]);
     forward_secret(&machine, &headers, caduceus::KEYMAN_SECRET, value, "value", fields).await
+}
+
+async fn delete_named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    fn outcome(status: StatusCode, ok: bool, signal: &'static str) -> Response {
+        (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":ok,"signal":signal}))).into_response()
+    }
+
+    if !mutation_allowed(&headers) {
+        return outcome(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required");
+    }
+    let input = serde_json::from_slice::<SecretDeleteInput>(&body);
+    drop(body);
+    let Ok(SecretDeleteInput { name }) = input else {
+        return outcome(StatusCode::BAD_REQUEST, false, "keyman-secret-request-invalid");
+    };
+    if !crate::living::secret_name_valid(&name) {
+        return outcome(StatusCode::BAD_REQUEST, false, "keyman-secret-name-invalid");
+    }
+    if matches!(stage(&machine).await, Ok(true)) {
+        return outcome(StatusCode::LOCKED, false, "face-stage-vault");
+    }
+
+    let payload = json!({"name": name}).to_string().into_bytes();
+    let Ok(reply) = machine.client.request(Method::POST, caduceus::KEYMAN_SECRET_DELETE, Some(payload), &headers).await else {
+        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, "caduceus-unreachable");
+    };
+    let status = reply.status;
+    let (ok, signal) = {
+        let bytes = caduceus::Secret(reply.bytes);
+        let receipt = serde_json::from_slice::<SecretDeleteOutcome>(bytes.as_ref()).ok();
+        let ok = status.is_success() && receipt.as_ref().is_some_and(|value| {
+            value.ok == Some(true) && value.converged != Some(false) && value.deleted != Some(false)
+        });
+        // Pass only fixed refusal words, never diagnostics or other receipt fields.
+        let signal = match status {
+            _ if ok => "none",
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "noesis-admin-attendance-required",
+            StatusCode::LOCKED => "face-stage-vault",
+            _ => match receipt {
+                Some(value) => match value.first_missing_signal.as_ref().map(caduceus::Secret::as_ref) {
+                    Some(b"keyman-secret-name-builtin") => "keyman-secret-name-builtin",
+                    Some(b"keyman-secret-not-found") => "keyman-secret-not-found",
+                    Some(b"keyman-secret-name-invalid") => "keyman-secret-name-invalid",
+                    _ => "noesis-secret-delete-refused",
+                },
+                None => "noesis-secret-delete-reply-invalid",
+            },
+        };
+        (ok, signal)
+    };
+    let _ = machine.refresh_secrets().await;
+    let status = if ok { StatusCode::OK }
+        else if status.is_client_error() || status.is_server_error() { status }
+        else { StatusCode::BAD_GATEWAY };
+    outcome(status, ok, signal)
 }
 
 async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static str, value: caduceus::Secret, field: &str, fields: BTreeMap<&str, Option<&str>>) -> Response {

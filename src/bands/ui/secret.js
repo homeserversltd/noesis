@@ -29,9 +29,9 @@
   const disable = (form, disabled) => form.querySelectorAll('input, button').forEach(control => { control.disabled = disabled; });
   const posture = form => form.dataset.secretForm === 'named' ? 'saved'
     : form.dataset.secretPresent === 'true' && form.dataset.secretReady === 'true' ? 'ok' : 'unset';
-  function state(form, value) {
+  function state(form, value, word = words[value]) {
     form.dataset.state = value;
-    form.querySelector('[data-secret-word]').textContent = words[value];
+    form.querySelector('[data-secret-word]').textContent = word;
   }
   function error(form, message) {
     state(form, 'error');
@@ -101,6 +101,9 @@
       case 'keyman-secret-about-invalid': return 'Use up to 200 characters without control characters for what it’s for.';
       case 'keyman-secret-value-invalid': return "The value can't contain quotes or line breaks, and is at most 511 bytes.";
       case 'keyman-secret-request-invalid': return 'Check the name, description and value, then try again.';
+      case 'keyman-secret-not-found': return 'That key no longer exists.';
+      case 'noesis-secret-delete-refused':
+      case 'noesis-secret-delete-reply-invalid': return 'The box did not confirm deletion. Please try again.';
       case 'noesis-secret-register-unavailable':
       case 'caduceus-unreachable': return 'The box’s settings are unavailable. Please try again.';
       default: return 'This secret could not be confirmed. Please try again.';
@@ -111,6 +114,44 @@
     // JS strings are immutable; discard each reference, including before await.
     for (const key of Object.keys(body)) body[key] = '';
   }
+
+  modal.addEventListener('click', async event => {
+    const button = event.target.closest('[data-secret-delete]');
+    const form = button?.closest('[data-secret-form="named"]');
+    if (!form || button.disabled || pending.has(form)) return;
+    const name = form.dataset.secretName;
+    if (!name) return;
+    const headers = window.noesisAttendanceHeaders();
+    if (!headers) { error(form, refusal(null, 401)); return; }
+    if (!window.confirm('Delete the key ' + name + '?')) return;
+
+    const generation = adminGeneration;
+    clear(form);
+    pending.add(form);
+    disable(form, true);
+    state(form, 'saving', 'Deleting');
+    feedback(form).textContent = '';
+    try {
+      const response = await fetch('/keyman/secret/delete', {
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
+        body: JSON.stringify({ name }),
+      });
+      const receipt = await response.json().catch(() => null);
+      if (generation !== adminGeneration || !form.isConnected) return;
+      if (response.ok && receipt?.ok === true) form.remove();
+      else error(form, refusal(receipt?.signal ?? 'noesis-secret-delete-reply-invalid', response.status));
+    } catch (_) {
+      if (generation === adminGeneration && form.isConnected) error(form, refusal('caduceus-unreachable'));
+    } finally {
+      pending.delete(form);
+      if (form.isConnected) {
+        disable(form, false);
+        if (generation !== adminGeneration) state(form, posture(form));
+      }
+      document.dispatchEvent(new Event('noesis:refresh'));
+    }
+  });
 
   document.addEventListener('submit', async event => {
     const form = event.target.closest(selector);
