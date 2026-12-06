@@ -35,6 +35,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/indicator-panels", get(indicator_panels))
         .route("/indicator-panels/speed-test", post(speed_test))
         .route("/power/calibration", post(power_calibration))
+        .route("/power/calibration/reset", post(power_calibration_reset))
         .route("/admin/entry", get(admin_entry))
         .route("/restart", get(restartable))
         .route("/restart/{name}", post(restart_listed))
@@ -375,6 +376,10 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
                 "average30": power.pointer("/calibratedAverages/30s").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "average60": power.pointer("/calibratedAverages/60s").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "factor": power.pointer("/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "default": power.pointer("/calibration/default").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "processor": power.pointer("/calibration/processor").and_then(Value::as_str),
+                "known": power.pointer("/calibration/known").and_then(Value::as_bool),
+                "overridden": power.pointer("/calibration/overridden").and_then(Value::as_bool),
                 "minimum": power.pointer("/calibration/minimum"), "maximum": power.pointer("/calibration/maximum")},
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
@@ -602,16 +607,31 @@ async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderM
         if reply.status == StatusCode::BAD_REQUEST {
             return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
         }
-        if let Ok(value) = reply.json() {
-            if value.get("ok").and_then(Value::as_bool) == Some(true) {
-                if let Some(factor) = value.get("factor") {
-                    machine.refresh_portals();
-                    return (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"factor":factor}))).into_response();
-                }
-            }
+        if let Some(response) = power_calibration_success(&machine, reply) {
+            return response;
         }
     }
     (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be saved. Please try again."}))).into_response()
+}
+async fn power_calibration_reset(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_RESET, Some(b"{}".to_vec()), &headers).await {
+        if let Some(response) = power_calibration_success(&machine, reply) {
+            return response;
+        }
+    }
+    (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be reset. Please try again."}))).into_response()
+}
+fn power_calibration_success(machine: &Machine, reply: caduceus::Reply) -> Option<Response> {
+    let value = reply.json().ok()?;
+    if value.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
+    let factor = value.get("factor").filter(|value| value.is_number())?;
+    let mut result = json!({"factor":factor});
+    for key in ["default", "processor", "known", "overridden"] {
+        if let Some(field) = value.get(key) { result[key] = field.clone(); }
+    }
+    machine.refresh_portals();
+    Some((StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(result)).into_response())
 }
 async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     match machine.client.request(Method::POST, path, body, headers).await {

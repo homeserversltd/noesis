@@ -58,6 +58,7 @@ pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";
 pub const LOCAL_AI_CONFIG: &str = "/api/v1/appliance/household-config/read-one-public-household-config-value-by-its-path";
 pub const POWER_CALIBRATION_SET: &str = "/api/v1/appliance/power-calibration/set-the-power-calibration-factor-by-its-value";
+pub const POWER_CALIBRATION_RESET: &str = "/api/v1/appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default";
 pub const SECRETS_REGISTER: &str = LOCAL_AI_CONFIG;
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
