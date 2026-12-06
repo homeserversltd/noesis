@@ -73,6 +73,7 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
             .filter(|row| row.is_object()).map(|row| {
                 let text = |key| row.get(key).and_then(Value::as_str).unwrap_or("").to_owned();
                 let id = text("id");
+                let house_link_up = row.get("kind").and_then(Value::as_str) == Some("house-link-up");
                 let title = row.get("title").and_then(Value::as_str).unwrap_or("Household notification").to_owned();
                 let name_fields: Vec<_> = row.get("names").and_then(Value::as_array).into_iter().flatten()
                     .filter_map(Value::as_str).map(|name| Name { name: name.to_owned() }).collect();
@@ -80,9 +81,16 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                 let tag = row.pointer("/from/hostname").and_then(Value::as_str)
                     .or_else(|| row.pointer("/from/body").and_then(Value::as_str)).unwrap_or("").to_owned();
                 let tone = NoticeTone::from_color(&text("color"));
-                let body = row.get("body").and_then(Value::as_str).unwrap_or(&names).to_owned();
+                let (body, name_fields) = if house_link_up {
+                    let body = if names.is_empty() { "Accept on your HomeServer.".into() }
+                        else { format!("{names} — accept on your HomeServer.") };
+                    (body, Vec::new())
+                } else {
+                    (row.get("body").and_then(Value::as_str).unwrap_or(&names).to_owned(), name_fields)
+                };
                 let hidden = row.get("hidden").and_then(Value::as_bool).unwrap_or(false);
                 let declared = row.get("act").filter(|act| {
+                    if house_link_up { return false; }
                     let target = act.pointer("/target/mac").and_then(Value::as_str).unwrap_or("");
                     let from = row.pointer("/from/mac").and_then(Value::as_str).unwrap_or("");
                     let label = act.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty());
@@ -94,7 +102,7 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
                         _ => false,
                     }
                 });
-                let act = declared.or_else(|| (row.pointer("/act/verb").and_then(Value::as_str) != Some("pair-yes")).then(|| row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
+                let act = declared.or_else(|| (!house_link_up && row.pointer("/act/verb").and_then(Value::as_str) != Some("pair-yes")).then(|| row.get("actions").and_then(Value::as_array).into_iter().flatten().find(|action| {
                     action.get("verb").and_then(Value::as_str) == Some("accept") &&
                     action.get("label").and_then(Value::as_str).is_some_and(|label| !label.is_empty())
                 })).flatten());
