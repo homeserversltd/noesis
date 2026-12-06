@@ -635,6 +635,11 @@ fn update_status_card() -> Markup {
         description: Some("Install available updates automatically on schedule.".into()),
         disabled: true, seats: vec![marker("data-update-timer")], ..Default::default()
     };
+    let safe_mode = Switch {
+        label: "Safe mode".into(),
+        description: Some("Hold core appliance updates to the signed Fire Seal with automatic rollback.".into()),
+        disabled: true, seats: vec![marker("data-update-safe-mode")], ..Default::default()
+    };
     html! { section data-update-status-card aria-label="Update status" {
         (Card { body_wrapper: true, body: CardBody::Markup(html! {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
@@ -644,6 +649,8 @@ fn update_status_card() -> Markup {
             p data-update-now { (now) }
             p data-update-timer-unavailable { "Automatic updates status unavailable" }
             div data-update-timer-row hidden { (timer) }
+            p data-update-safe-mode-unavailable { "Safe mode status unavailable" }
+            div data-update-safe-mode-row hidden { (safe_mode) }
             p data-update-status-feedback role="status" aria-live="polite" {}
         }), ..Default::default() })
     } }

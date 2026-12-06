@@ -59,6 +59,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/update/now", post(update_now))
         .route("/update/service/toggle", post(update_service_toggle))
+        .route("/update/module-mode", post(update_module_mode))
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
             memory_read(&machine, &kind).await
         }))
@@ -141,6 +142,10 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
+    // This handler checks the same vault stage only after local validation.
+    if request.method() == Method::POST && path == "/update/module-mode" {
+        return next.run(request).await;
+    }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
     // Refuse an unmarked restart before even reading the vault gate upstream.
     if route == Some("/restart/{name}") && request.method() == Method::POST && !mutation_allowed(request.headers()) {
@@ -149,9 +154,12 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
         Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
-        Ok(true) => (StatusCode::LOCKED, Json(json!({"code":"face-stage-vault"}))).into_response(),
+        Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
     }
+}
+fn vault_stage_locked() -> Response {
+    (StatusCode::LOCKED, Json(json!({"code":"face-stage-vault"}))).into_response()
 }
 
 async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
@@ -485,6 +493,17 @@ async fn update_now(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
 }
 async fn update_service_toggle(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
+}
+async fn update_module_mode(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let valid = serde_json::from_slice::<serde_json::Map<String, Value>>(&body).is_ok_and(|payload| {
+        payload.is_empty() || (payload.len() == 2
+            && payload.get("module").and_then(Value::as_str).is_some_and(|module| !module.is_empty())
+            && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer")))
+    });
+    if !valid { return refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid"); }
+    if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
+    update_post(&machine, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await
 }
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await

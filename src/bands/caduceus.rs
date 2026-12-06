@@ -45,6 +45,7 @@ pub const UPDATE_HEADLINE: &str = "/api/v1/appliance/harmonia-update-engine/read
 pub const UPDATE_SERVICE_STATUS: &str = "/api/v1/update/service/status";
 pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
+pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
 pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";

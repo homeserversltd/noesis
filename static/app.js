@@ -131,11 +131,15 @@
   const updateCard = document.querySelector('[data-update-status-card]');
   const updateNow = updateCard.querySelector('[data-update-now] button');
   const updateTimer = updateCard.querySelector('[data-update-timer]');
+  const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   let updatesGeneration = 0;
   let statusActionBusy = false, timerEnabled = null;
+  let safeMode = null, safeModeReading = false;
   let updateWatch = null, updateNowLabel = 'Update Now (?)';
   const admin = () => app?.dataset.adminMode === 'true';
+  const updatesActive = () => admin() && updateCard.closest('[data-pane-panel]').classList.contains('active') &&
+    updateCard.closest('[data-tab-panel]').classList.contains('active');
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   function formatUpdateTime(value, format, unixSeconds = false) {
     if (typeof value !== 'string') return '';
@@ -215,7 +219,7 @@
     } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
     return null;
   }
-  const updateStatusPath = '/update/status', updateHistoryPath = '/update/history';
+  const updateStatusPath = '/update/status', updateHistoryPath = '/update/history', updateModuleModePath = '/update/module-mode';
   const updateStatusDoor = '/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence';
   const updateHistoryDoor = '/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry';
   function updateReplyMatches(value, former, path) {
@@ -236,10 +240,25 @@
     const time = Date.parse(clock ? `${day}T${clock}${zone || 'Z'}` : day);
     return Number.isFinite(time) ? time : null;
   }
+  function disableUpdateSwitch(control, disabled) {
+    control.disabled = disabled;
+    control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
+  }
+  function syncSafeModeControl() {
+    disableUpdateSwitch(updateSafeMode, safeMode === null || safeModeReading || statusActionBusy || !!updateWatch);
+  }
   function disableUpdateControls(now, timer = now) {
     updateNow.disabled = now || !!updateWatch;
-    updateTimer.disabled = timer;
-    updateTimer.closest('.ui-switch').classList.toggle('ui-switch--disabled', timer);
+    disableUpdateSwitch(updateTimer, timer);
+    syncSafeModeControl();
+  }
+  function renderSafeMode(mode) {
+    safeModeReading = false;
+    safeMode = mode;
+    updateSafeMode.checked = mode === 'safe';
+    updateCard.querySelector('[data-update-safe-mode-row]').hidden = mode === null;
+    updateCard.querySelector('[data-update-safe-mode-unavailable]').hidden = mode !== null;
+    syncSafeModeControl();
   }
   const updateHistoryReady = history => updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
     Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
@@ -308,22 +327,43 @@
     historyTurn = turn.then(() => undefined, () => undefined);
     return turn;
   }
-  async function loadUpdateStatus() {
+  function loadUpdateStatus() {
     disableUpdateControls(true);
     const waiting = loadUpdates();
     const generation = updatesGeneration;
+    const current = () => admin() && generation === updatesGeneration;
     const read = async path => {
       try {
         const response = await fetch(path, { cache: 'no-store' });
         return response.ok ? await response.json() : null;
       } catch (_) { return null; }
     };
-    const [status, history, service, count, headline] = await Promise.all([
-      read(updateStatusPath), readUpdateHistory(() => admin() && generation === updatesGeneration).catch(() => null), read('/update/service'), waiting, read('/update/headline'),
-    ]);
-    if (!admin() || generation !== updatesGeneration) return;
-    renderUpdateStatus(status, history, service, count, headline);
-    return timerEnabled;
+    const status = Promise.all([
+      read(updateStatusPath), readUpdateHistory(current).catch(() => null), read('/update/service'), waiting, read('/update/headline'),
+    ]).then(([status, history, service, count, headline]) => {
+      if (!current()) return;
+      renderUpdateStatus(status, history, service, count, headline);
+      return timerEnabled;
+    });
+    // A separate read keeps the other controls independent of this door.
+    const mode = updatesActive() ? (async () => {
+      safeModeReading = true;
+      syncSafeModeControl();
+      let observed = null;
+      try {
+        const response = await fetch(updateModuleModePath, {
+          method: 'POST', headers: actionHeaders(), body: '{}',
+        });
+        const receipt = response.ok ? await response.json() : null;
+        if (updateReplyOK(receipt) && Array.isArray(receipt.safe_modules)) {
+          observed = receipt.safe_modules.includes('harmonia') ? 'safe' : 'developer';
+        }
+      } catch (_) { /* Only Safe mode is unavailable. */ }
+      if (!current() || !updatesActive()) return;
+      renderSafeMode(observed);
+      return observed;
+    })() : null;
+    return { status, mode };
   }
   const updateSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const watchCurrent = watch => updateWatch === watch && admin() && watch.attempt === adminAttempt;
@@ -398,7 +438,7 @@
       if (!run) continue;
       const count = typeof run.updated_count === 'number' && Number.isFinite(run.updated_count) ? ` ${run.updated_count} updated.` : '';
       watchMessage(watch, run.outcome === 'ok' ? `The update finished.${count}` : 'The update failed.');
-      await loadUpdateStatus();
+      await loadUpdateStatus().status;
       return;
     }
     if (watchCurrent(watch)) watchMessage(watch, 'No result has come yet. The history marks will show it.');
@@ -464,7 +504,7 @@
         if (watch.ownsRequest) statusActionBusy = false;
         updateNow.removeAttribute('aria-busy');
         updateNow.textContent = updateNowLabel;
-        if (admin() && watch.attempt === adminAttempt) await loadUpdateStatus();
+        if (admin() && watch.attempt === adminAttempt) await loadUpdateStatus().status;
       }
     }
   }
@@ -487,7 +527,7 @@
     } catch (_) { /* Read back without reissuing an uncertain action. */ }
     statusActionBusy = false;
     if (!admin()) return;
-    const enabled = await loadUpdateStatus();
+    const enabled = await loadUpdateStatus().status;
     if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
     if (!updateWatch) updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
   }
@@ -496,6 +536,29 @@
     const requested = updateTimer.checked;
     updateTimer.checked = timerEnabled === true;
     if (timerEnabled !== null && requested !== timerEnabled) updateStatusAction(requested);
+  });
+  async function updateSafeModeAction(requested) {
+    if (!updatesActive() || statusActionBusy || updateSafeMode.disabled) return;
+    const attempt = adminAttempt;
+    statusActionBusy = true;
+    disableUpdateControls(true);
+    updateFeedback.textContent = '';
+    let accepted = false;
+    try {
+      const response = await fetch(updateModuleModePath, {
+        method: 'POST', headers: actionHeaders(), body: JSON.stringify({ module: 'harmonia', mode: requested }),
+      });
+      accepted = response.ok && updateReplyOK(await response.json());
+    } catch (_) { /* Read back without reissuing an uncertain action. */ }
+    statusActionBusy = false;
+    const observed = updatesActive() ? await loadUpdateStatus().mode : null;
+    if (!admin() || attempt !== adminAttempt || statusActionBusy || updateWatch) return;
+    updateFeedback.textContent = accepted && observed === requested ? '' : 'Safe mode change could not be confirmed.';
+  }
+  updateSafeMode.addEventListener('change', () => {
+    const requested = updateSafeMode.checked ? 'safe' : 'developer';
+    updateSafeMode.checked = safeMode === 'safe';
+    if (safeMode !== null && requested !== safeMode) updateSafeModeAction(requested);
   });
   document.addEventListener('noesis:subtab', event => {
     if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
@@ -538,7 +601,7 @@
       button.textContent = label;
       rowButtons.forEach(control => { control.disabled = false; });
       if (admin() && attempt === adminAttempt) {
-        await loadUpdateStatus();
+        await loadUpdateStatus().status;
         if (admin() && attempt === adminAttempt) {
           if (failed) {
             const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
@@ -620,7 +683,7 @@
       document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
-      renderUpdateStatus(null, null, null, null); updateFeedback.textContent = '';
+      renderUpdateStatus(null, null, null, null); renderSafeMode(null); updateFeedback.textContent = '';
       selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
     }
     resetIdle();
