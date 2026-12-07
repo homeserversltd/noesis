@@ -87,7 +87,11 @@
     }
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
-  const filledNonBrain = () => ['ear', 'embed', 'rerank'].filter(slot => current?.card?.ok && current.card.value.slots?.[slot]?.model);
+  function filledNonBrain() {
+    if (!current?.card?.ok) return [];
+    const {card, config} = current;
+    return ['ear', 'embed', 'rerank'].filter(slot => slotModel(card.value, config.value, slot));
+  }
 
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
