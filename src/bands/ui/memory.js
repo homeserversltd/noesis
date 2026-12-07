@@ -3,6 +3,7 @@
   const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="memory"]');
   const content = panel.querySelector('[data-memory-content]');
   const feedback = panel.querySelector('[data-memory-feedback]');
+  const hermesSection = panel.querySelector('[data-memory-hermes]');
   const hermesToggle = panel.querySelector('[data-memory-hermes-local-brain]');
   const hermesStatus = panel.querySelector('[data-memory-hermes-status]');
   const hermesRestart = panel.querySelector('[data-memory-hermes-restart]');
@@ -162,15 +163,16 @@
     while (physical.length < total) physical.push(addCell());
 
     // The owner of each physical cell comes from the card, never a previous preview.
-    function show(save) {
-      const slot = roles[save?.role], held = slots.get(slot);
+    function show(save, ejectSlot) {
+      const slot = ejectSlot ?? roles[save?.role], held = slots.get(slot);
       const need = blocksOf(save?.blocks);
       const trying = !!held && need !== null && held.model !== save.file;
+      const ejecting = !!ejectSlot && !!held?.model;
       const back = held?.blocks ?? 0;
       const over = trying ? shortage(need, free, back) : overcommitted;
       let ghosts = trying ? Math.min(need, free + back) : 0;
       for (const cell of physical) {
-        const own = trying && cell.owner === slot;
+        const own = (trying || ejecting) && cell.owner === slot;
         if (trying && ghosts > 0 && (own || !cell.owner)) {
           paint(cell, 'ghost', slot, own);
           ghosts--;
@@ -181,9 +183,11 @@
       while (excess.length < over) {
         const cell = addCell(); paint(cell, 'over'); excess.push(cell);
       }
-      const line = trying ? `${name(save.file)} · ${marks.get(slot).textContent} · ${over
-        ? `needs ${over} more block${over === 1 ? '' : 's'}`
-        : `${blockCount(need)}, ${back} given back · fits`}` : '';
+      const word = marks.get(slot)?.textContent;
+      const line = ejecting ? `${name(held.model)} · ${word} · eject frees ${blockCount(held.blocks ?? '—')}`
+        : trying ? `${name(save.file)} · ${word} · ${over
+          ? `needs ${over} more block${over === 1 ? '' : 's'}`
+          : `${blockCount(need)}, ${back} given back · fits`}` : '';
       setData(preview, 'preview', line);
       gauge.setAttribute('aria-label', line ? `${accessible}. Preview: ${line}` : accessible);
     }
@@ -390,8 +394,12 @@
   }
 
   function replaceRows(rendered) {
+    previewRow = null;
     if (saveDialog.open) saveDialog.close();
+    // Move the live controls out of the retiring rows before replacing them.
+    if (content.contains(hermesSection)) feedback.after(hermesSection);
     content.replaceChildren(rendered);
+    pointing.clear();
   }
 
   function draw(data) {
@@ -405,6 +413,9 @@
       return [slot, { model, blocks: model ? blocksOf(record?.blocks) : 0, size: Number(record?.held_gib ?? NaN), port: conf.value?.value?.slots?.[slot]?.port }];
     }));
     const fragment = document.createDocumentFragment();
+    const panes = clone('panes');
+    const onCard = panes.querySelector('[data-memory-slots]');
+    const shelf = panes.querySelector('[data-memory-shelf]');
     const showBadge = mr.ok && card && Number(card.gpu?.bytes) > 0;
     editionOn = mr.ok && mr.value.edition === 'memory';
     napSection.hidden = !editionOn;
@@ -413,12 +424,15 @@
     editionReason.hidden = !showBadge || mr.value.reason !== 'drive_required';
     editionReason.textContent = editionReason.hidden ? '' : sentence({signal: mr.value.reason});
     if (!showBadge && editionDialog.open) editionDialog.close();
-    pointing.clear();
-    previewRow = null;
+    let preview = null;
     if (card) {
       const frame = clone('card');
       const show = drawGauge(frame, card, slots, free);
-      previewRow = row => show(row ? library[Number(row.dataset.memoryPreviewRow)] : undefined);
+      preview = row => {
+        const slot = row?.dataset.memorySlotRow;
+        if (slot) show(undefined, slot);
+        else show(row ? library[Number(row.dataset.memoryPreviewRow)] : undefined);
+      };
       if (showBadge) {
         const badge = clone(editionOn ? 'badge-on' : 'badge-off');
         badge.dataset.memoryBadge = '';
@@ -427,13 +441,14 @@
         badge.setAttribute('aria-controls', editionDialog.id);
         frame.append(badge);
       }
-      const slotSection = clone('slots');
-      const rows = slotSection.querySelector('ul');
+      const rows = onCard.querySelector('ul');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
         let label = `Empty · room for ${blockCount(free)}`;
         const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}${held.port ? ` · :${held.port}` : ''}` : '';
         if (held.model) {
+          row.dataset.memorySlotRow = slot;
+          row.tabIndex = 0;
           const record = card.slots[slot];
           const save = library.find(item => item.file === held.model && roles[item.role] === slot) ?? {
             file: held.model, role: record?.role, blocks: held.blocks, ctx: record?.ctx,
@@ -450,25 +465,23 @@
         eject.dataset.memoryEject = slot; eject.disabled = !held.model;
         rows.append(row);
       }
-      fragment.append(frame, slotSection);
+      fragment.append(frame, panes);
     } else if (noGpu) fragment.append(template('empty').content.cloneNode(true));
     else fragment.append(paragraph(sentence(cr.value)));
     if (!mr.ok) fragment.append(paragraph(sentence(mr.value)));
+    if (!card) fragment.append(shelf);
 
-    const shelf = clone('shelf');
     const list = shelf.querySelector('ul');
-    fragment.append(shelf);
-    if (!lr.ok) shelf.append(paragraph(sentence(lr.value)));
-    else if (!library.length) shelf.append(paragraph(lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
-    else library.forEach((save, index) => {
+    library.forEach((save, index) => {
       const slot = roles[save.role];
-      const held = slots.get(slot), need = blocksOf(save.blocks);
-      const allowed = !!held && save.fits === true && save.selectable !== false && held.model !== save.file;
+      const held = slots.get(slot);
+      if (held?.model && held.model === save.file) return;
+      const need = blocksOf(save.blocks);
+      const allowed = !!held && save.fits === true && save.selectable !== false;
       const word = marks.get(slot)?.textContent;
       const over = need !== null && held ? shortage(need, free, held.blocks) : 0;
       let status;
-      if (held?.model && held.model === save.file) status = `in ${word}`;
-      else if (need === null) status = 'Block count unavailable';
+      if (need === null) status = 'Block count unavailable';
       else if (held && save.fits === true) status = `fits · ${blockCount(need)}`;
       else status = over ? `${over} over · ${blockCount(need)}` : blockCount(need);
       if (save.role === 'embedding' && positiveInt(save.sheet?.embedding_length)) status = `${dims(save.sheet.embedding_length)} · ${status}`;
@@ -487,7 +500,16 @@
       opener.addEventListener('click', () => openSaveSheet(save, slot, status, data));
       list.append(row);
     });
+    if (!list.childElementCount) {
+      list.hidden = true;
+      const message = !lr.ok ? sentence(lr.value)
+        : library.length ? 'All shelf models are loaded on the card.'
+        : lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.';
+      shelf.append(paragraph(message));
+    }
     replaceRows(fragment);
+    if (card) onCard.append(hermesSection);
+    previewRow = preview;
   }
 
   function aim(source, row) {
@@ -496,16 +518,19 @@
     if (row) pointing.set(source, row);
     previewRow?.([...pointing.values()].at(-1));
   }
-  const shelfRow = event => event.target.closest('[data-memory-preview-row]');
+  function memoryRow(target) {
+    const row = target?.closest?.('[data-memory-preview-row], [data-memory-slot-row]');
+    return row && content.contains(row) ? row : null;
+  }
   function boundary(event, source, entering) {
-    const row = shelfRow(event);
-    if (row && !row.contains(event.relatedTarget)) aim(source, entering ? row : null);
+    const row = memoryRow(event.target), other = memoryRow(event.relatedTarget);
+    if (row && row !== other) aim(source, entering ? row : other);
   }
   content.addEventListener('pointerover', event => { if (event.pointerType !== 'touch') boundary(event, 'pointer', true); });
   content.addEventListener('pointerout', event => { if (event.pointerType !== 'touch') boundary(event, 'pointer', false); });
   content.addEventListener('focusin', event => boundary(event, 'focus', true));
   content.addEventListener('focusout', event => boundary(event, 'focus', false));
-  document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? shelfRow(event) : null));
+  document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? memoryRow(event.target) : null));
   content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
 
   async function refresh(afterEdition = false) {

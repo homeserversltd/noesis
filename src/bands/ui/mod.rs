@@ -669,19 +669,24 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
         template data-memory-badge-on { (badge("on", ButtonTone::Accent)) }
         template data-memory-badge-off { (badge("off", ButtonTone::Secondary)) }
-        template data-memory-slots {
-            section aria-label="Model slots" {
-                (rows("Model slots", vec![]))
-                (clear_non_brain)
+        template data-memory-panes {
+            div class="memory-panes" data-memory-panes {
+                section data-memory-slots data-memory-pane="on-card" aria-labelledby="memory-on-card-title" {
+                    div class="memory-pane__head" {
+                        span id="memory-on-card-title" { "On card" }
+                        (clear_non_brain)
+                    }
+                    (rows("Model slots", vec![]))
+                }
+                section data-memory-shelf data-memory-pane="shelf" aria-labelledby="memory-shelf-title" {
+                    div class="memory-pane__head" {
+                        span id="memory-shelf-title" { "Model shelf" }
+                    }
+                    (rows("Model shelf", vec![]))
+                }
             }
         }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
-        template data-memory-shelf {
-            div {
-                h3 class="memory-shelf-title" { "Model shelf" }
-                (rows("Model shelf", vec![]))
-            }
-        }
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
         template data-memory-save-opener {
             button type="button" data-memory-save-opener aria-haspopup="dialog" aria-controls="memory-save-dialog" {}
@@ -694,7 +699,7 @@ fn memory_panel(state: &Document) -> Markup {
         }
         div data-memory-content { "Loading…" }
         p data-memory-feedback role="status" aria-live="polite" {}
-        section class="ux-stack" aria-label="Hermes local brain" {
+        section class="memory-hermes ux-stack" data-memory-hermes aria-label="Hermes local brain" {
             (hermes_brain)
             p data-memory-hermes-status aria-live="polite" { "Checking Hermes model…" }
             (hermes_restart)

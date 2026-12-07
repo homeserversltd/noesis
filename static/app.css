@@ -13,7 +13,6 @@
 .modal-body form label, [data-admin-form] .modal-body label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
-.memory-shelf-title { margin: var(--theme-spacing-md) 0 var(--theme-spacing-sm); color: var(--text-secondary); font-size: var(--font-size-sm); font-weight: 600; }
 /* Share the kit gauge's first row without nesting an interactive badge in role=img. */
 .memory-gauge-frame { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: repeat(3, auto); column-gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-sm); }
 .memory-gauge-frame > [data-memory-gauge] { grid-area: 1 / 1 / -1 / -1; grid-template-columns: subgrid; grid-template-rows: subgrid; }
@@ -21,6 +20,34 @@
 .memory-gauge-frame .ui-block-gauge__cells { grid-area: 2 / 1 / 3 / -1; }
 .memory-gauge-frame [data-memory-preview] { grid-area: 3 / 1 / 4 / -1; display: block; min-block-size: 1lh; }
 .memory-gauge-frame > [data-memory-badge] { grid-area: 1 / 2; align-self: center; white-space: nowrap; }
+.memory-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--theme-spacing-md);
+  align-items: start;
+}
+[data-memory-pane] {
+  display: grid;
+  align-content: start;
+  gap: var(--theme-spacing-sm);
+  min-width: 0;
+  padding: var(--theme-spacing-md);
+  border: 1px solid var(--border);
+  border-inline-start-width: .25rem;
+  border-radius: var(--border-radius);
+  background: var(--background);
+}
+[data-memory-pane="on-card"] { border-inline-start-color: var(--accent); }
+[data-memory-pane="shelf"] { border-inline-start-color: color-mix(in srgb, var(--accent) 50%, var(--success)); }
+[data-memory-pane] > p { margin: 0; }
+.memory-pane__head { justify-content: space-between; flex-wrap: wrap; }
+.memory-pane__head > [data-memory-clear-non-brain] { margin-inline-start: auto; }
+[data-memory-pane="on-card"] .memory-hermes {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: var(--theme-spacing-md);
+  margin-block-start: var(--theme-spacing-xs);
+  overflow-wrap: anywhere;
+}
 [data-memory-edition-feedback]:empty { display: none; }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
 [data-memory-save-opener] { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
@@ -115,7 +142,7 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   border-radius: var(--border-radius);
   background: var(--background);
 }
-.noesis-place-label {
+.noesis-place-label, .memory-pane__head {
   display: flex;
   align-items: center;
   gap: var(--theme-spacing-sm);
@@ -124,7 +151,7 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   border-radius: var(--border-radius);
   color: var(--text-muted);
 }
-.noesis-place-label > span { text-transform: uppercase; font-size: var(--font-size-sm); font-weight: 600; }
+.noesis-place-label > span, .memory-pane__head > span { text-transform: uppercase; font-size: var(--font-size-sm); font-weight: 600; }
 [data-box-sync-selection], [data-box-sync-feedback] { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); margin: 0; }
 [data-box-sync-selection]:empty, [data-box-sync-readout]:empty { display: none; }
 .noesis-path {
@@ -202,7 +229,7 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   overflow-wrap: anywhere;
 }
 @media (max-width: 48rem) {
-  [data-backups-places] { grid-template-columns: minmax(0, 1fr); }
+  [data-backups-places], .memory-panes { grid-template-columns: minmax(0, 1fr); }
   [data-backups-strip] { grid-template-columns: minmax(0, 1fr); }
   [data-backups-link] { display: flex; align-items: center; justify-content: center; }
   [data-backups-arrow] { inline-size: 1.5rem; transform: rotate(90deg); }
