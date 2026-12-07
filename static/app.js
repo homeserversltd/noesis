@@ -931,10 +931,11 @@
     }
   }
   function selectTab(id) {
-    if (id === 'admin' && !admin()) return;
+    if (id !== 'portals' && !admin()) return;
     tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
     panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
     if (id === 'admin' && updateCard.closest('[data-tab-panel]').classList.contains('active')) loadUpdateStatus();
+    document.dispatchEvent(new CustomEvent('noesis:pane', { detail: { id } }));
   }
   function selectScopedTab(button) {
     const scope = button?.closest('[data-tab-scope]');

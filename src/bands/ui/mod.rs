@@ -97,6 +97,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 } }
                 nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
                     div class="tab active" role="tab" tabindex="0" aria-controls="pane-portals" aria-selected="true" data-pane="portals" { span class="tab-name" { "Portals" } }
+                    div class="tab" role="tab" tabindex="0" aria-controls="pane-si" aria-selected="false" data-pane="si" data-admin-only { span class="tab-name" { "SI" } }
                     div class="tab" role="tab" tabindex="0" aria-controls="pane-admin" aria-selected="false" data-pane="admin" data-admin-only { span class="tab-name" { "Admin" } }
                     div class="tab" role="tab" tabindex="0" aria-controls="pane-backups" aria-selected="false" data-pane="backups" data-admin-only { span class="tab-name" { "Backups" } }
                 }
@@ -116,6 +117,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             } })
                             p id="action-status" class="noesis-feedback" role="status" aria-live="polite" {}
                         }
+                    }
+                    section class="pane" id="pane-si" data-pane-panel="si" aria-label="SI" data-admin-only {
+                        (memory_panel(state))
                     }
                     section class="pane" id="pane-admin" data-pane-panel="admin" aria-label="Admin" data-admin-only {
                         (admin_tabs(state))
@@ -529,13 +533,12 @@ fn admin_tabs(state: &Document) -> SubTabs {
                 }
             }
         }), updates,
-        tab("memory", "Memory", memory_panel(state)),
     ], ..Default::default() }
 }
 fn memory_panel(state: &Document) -> Markup {
     use xenia_kit::composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus, MarkTone, StatusMark};
 
-    let empty_gpu = EmptyState { title: "No GPU on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
+    let empty_gpu = EmptyState { title: "No graphics card on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let gauge = BlockGauge {
         seats: BlockGaugeSeats {
             gauge: vec![marker("data-memory-gauge")],
@@ -555,40 +558,49 @@ fn memory_panel(state: &Document) -> Markup {
         seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
         ..Default::default()
     };
-    let hermes_brain = Switch { label: "Use local brain".into(), disabled: true,
+    let hermes_brain = Switch { label: "Use local model from BRAIN slot".into(), disabled: true,
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
-    let mut hermes_restart = Checkbox { label: "Restart Hermes gateway".into(), checked: true,
+    let mut hermes_restart = Checkbox { label: "Restart assistant after switching".into(), checked: true, disabled: true,
         ..Default::default() }.render();
     // The pinned kit's standalone controls have no delegated data seats.
     let input = hermes_restart.0.find("<input ").expect("kit checkbox input");
-    hermes_restart.0.insert_str(input + "<input".len(), " data-memory-hermes-restart");
-    let mut clear_non_brain = Button { button_type: true, disabled: true, size: Some(Size::Small),
-        ..Button::new("Clear non-brain slots") }.render();
-    let end = clear_non_brain.0.find('>').expect("kit button start tag");
-    clear_non_brain.0.insert_str(end, " data-memory-clear-non-brain");
-
-    let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
-    let badge = |state: &str, tone| Button {
-        tone: Some(tone), size: Some(Size::Small), right_icon: Some("ⓘ".into()),
-        crown_dialog_open: Some(id.clone()), aria_label: Some(format!("Memory Max {state}; about Memory Max")),
-        ..Button::new(format!("Memory Max · {state}"))
+    hermes_restart.0.insert_str(input + "<input".len(), " data-memory-hermes-restart aria-describedby=\"memory-assistant-restart-note\"");
+    let button = |label: &str, disabled, attrs: &str| {
+        let mut markup = Button { button_type: true, disabled, size: Some(Size::Small),
+            ..Button::new(label) }.render();
+        let end = markup.0.find('>').expect("kit button start tag");
+        markup.0.insert_str(end, attrs);
+        markup
     };
-    let switch = Switch { label: "Memory Max".into(), seats: vec![marker("data-memory-edition")], ..Default::default() };
-    let mut nap = Button { button_type: true, size: Some(Size::Small), ..Button::new("Nap now") }.render();
-    // The pinned kit's standalone Button has no delegated data seats.
-    let end = nap.0.find('>').expect("kit button start tag");
-    nap.0.insert_str(end, " data-memory-nap-run");
-    let mut dialog = Dialog::new(id.clone(), "Memory Max", DialogSize::Small, html! {
-        p data-memory-explanation { "Memory Max gives your assistant a long-term memory, kept on this box's second drive. It searches that memory with the EMBED slot on this card, and with RERANK when that slot is filled. It can be on only while the second drive is in place." }
-        (switch)
-        p data-memory-edition-reason hidden {}
-        div data-memory-nap hidden {
-            p data-memory-nap-status role="status" aria-live="polite" { "Nap: checking…" }
-            (nap)
+    let clear_non_brain = button("Clear non-brain slots", true, " data-memory-clear-non-brain");
+    let assistant_open = button("Change model…", false,
+        " data-memory-assistant-open aria-haspopup=\"dialog\" aria-controls=\"memory-assistant-dialog\"");
+    let edition_open = button("Configure…", false,
+        " data-memory-edition-open aria-haspopup=\"dialog\" aria-controls=\"memory-max-dialog\"");
+    let nap = button("Nap now", true, " data-memory-nap-run hidden");
+    let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
+    let mut assistant_dialog = Dialog::new(assistant_id, "Assistant model", DialogSize::Small, html! {
+        div class="ux-stack" {
+            p { "Choose whether your assistant uses your cloud provider or the local model loaded in your BRAIN slot. Switching is always manual — it never falls back automatically." }
+            (hermes_brain)
+            (hermes_restart)
+            p id="memory-assistant-restart-note" { "Applies the model change right away to active chats." }
+            p data-memory-hermes-dialog-status role="status" { "Checking which model your assistant uses…" }
+            p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
         }
+    });
+    assistant_dialog.actions = Some(Button::dismiss("Close").render());
+
+    let switch = Switch { label: "Memory Max".into(), disabled: true,
+        seats: vec![marker("data-memory-edition")], ..Default::default() };
+    let edition_id = DialogId::new("memory-max-dialog").expect("literal dialog id");
+    let mut edition_dialog = Dialog::new(edition_id, "Memory Max", DialogSize::Small, html! {
+        p data-memory-explanation { "Memory Max uses this box's second drive to keep your assistant's long-term memories." }
+        (switch)
+        p data-memory-edition-reason role="status" hidden {}
         p data-memory-edition-feedback role="status" aria-live="polite" {}
     });
-    dialog.actions = Some(Button::dismiss("Close").render());
+    edition_dialog.actions = Some(Button::dismiss("Close").render());
 
     let seat = |name| vec![marker(name)];
     let sheet = DetailSheet {
@@ -665,12 +677,11 @@ fn memory_panel(state: &Document) -> Markup {
         div data-memory-sheet-body {}
     });
 
+    let gpu = state.system.gpu.as_ref();
     html! {
         input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
         template data-memory-empty { (empty_gpu) }
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
-        template data-memory-badge-on { (badge("on", ButtonTone::Accent)) }
-        template data-memory-badge-off { (badge("off", ButtonTone::Secondary)) }
         template data-memory-panes {
             div class="memory-panes" data-memory-panes {
                 section data-memory-slots data-memory-pane="on-card" aria-labelledby="memory-on-card-title" {
@@ -699,15 +710,51 @@ fn memory_panel(state: &Document) -> Markup {
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
-        div data-memory-content { "Loading…" }
-        p data-memory-feedback role="status" aria-live="polite" {}
-        section class="memory-hermes ux-stack" data-memory-hermes aria-label="Hermes local brain" {
-            (hermes_brain)
-            p data-memory-hermes-status aria-live="polite" { "Checking Hermes model…" }
-            (hermes_restart)
+        section class="memory-assistant" data-memory-assistant aria-labelledby="memory-assistant-label" {
+            div class="memory-control-row" {
+                div {
+                    strong id="memory-assistant-label" { "Assistant model" }
+                    p data-memory-hermes-status aria-live="polite" { "Checking which model your assistant uses…" }
+                }
+                (assistant_open)
+            }
+            p class="memory-copy" { "Switch between your cloud provider and the local model loaded in your BRAIN slot." }
             p data-memory-hermes-feedback role="status" aria-live="polite" {}
         }
-        (dialog)
+        div class="memory-gpu-live" data-memory-gpu-live data-bind-show="system.gpu" hidden[gpu.is_none()] {
+            strong { "GPU activity" }
+            meter class="memory-gpu-meter" min="0" max="100" high="85" aria-label="GPU load"
+                hidden[gpu.and_then(|g| g.width).is_none()]
+                data-bind-attr="value:system.gpu.width" value=[gpu.and_then(|g| g.width)] {}
+            span data-bind="system.gpu.label" { (gpu.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
+            span data-bind="system.gpu.details" { (gpu.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
+        }
+        div data-memory-content { "Loading…" }
+        p data-memory-feedback role="status" aria-live="polite" {}
+        section class="memory-longterm" data-memory-longterm aria-labelledby="memory-longterm-label" {
+            div class="memory-control-row" {
+                strong id="memory-longterm-label" { "Memory Max" }
+                span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
+                (edition_open)
+            }
+            p class="memory-copy" { "Long-term memory for your assistant, stored on this box's second drive and searched locally using your EMBED and RERANK slots. Requires a second drive." }
+            section class="memory-longterm__row" data-memory-nap aria-labelledby="memory-nap-label" {
+                div class="memory-control-row" {
+                    strong id="memory-nap-label" { "Nap · Free local cleanup" }
+                    span data-memory-nap-status role="status" hidden { "Checking Nap status…" }
+                    (nap)
+                }
+                p class="memory-copy" { "Runs locally on this box to filter out noise using JSON filter rules and softly expire duplicate or stale memories without deleting them." }
+                p class="memory-copy" data-memory-nap-note hidden { "Turn on Memory Max to use Nap." }
+                p data-memory-nap-feedback role="status" aria-live="polite" {}
+            }
+            section class="memory-longterm__row" aria-labelledby="memory-dream-label" {
+                strong id="memory-dream-label" { "Dream · Optional paid service by Mem0" }
+                p class="memory-copy" { "Cloud-hosted deep consolidation and retrieval filtering from Mem0 if you choose to connect a paid Mem0 account. Local Memory Max and Nap stay your default." }
+            }
+        }
+        (assistant_dialog)
+        (edition_dialog)
         (save_dialog)
     }
 }

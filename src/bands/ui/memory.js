@@ -1,21 +1,28 @@
 (() => {
   'use strict';
-  const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="memory"]');
+  const panel = document.querySelector('#pane-si');
   const content = panel.querySelector('[data-memory-content]');
   const feedback = panel.querySelector('[data-memory-feedback]');
-  const hermesSection = panel.querySelector('[data-memory-hermes]');
-  const hermesToggle = panel.querySelector('[data-memory-hermes-local-brain]');
+  const assistantOpen = panel.querySelector('[data-memory-assistant-open]');
+  const assistantDialog = panel.querySelector('#memory-assistant-dialog');
+  const hermesToggle = assistantDialog.querySelector('[data-memory-hermes-local-brain]');
   const hermesStatus = panel.querySelector('[data-memory-hermes-status]');
-  const hermesRestart = panel.querySelector('[data-memory-hermes-restart]');
+  const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart]');
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
+  const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
+  const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const revision = panel.querySelector('[data-memory-revision]');
+  const editionOpen = panel.querySelector('[data-memory-edition-open]');
+  const editionState = panel.querySelector('[data-memory-longterm-state]');
   const editionDialog = panel.querySelector('#memory-max-dialog');
   const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
   const editionReason = editionDialog.querySelector('[data-memory-edition-reason]');
   const editionFeedback = editionDialog.querySelector('[data-memory-edition-feedback]');
-  const napSection = editionDialog.querySelector('[data-memory-nap]');
-  const napStatus = editionDialog.querySelector('[data-memory-nap-status]');
-  const napRun = editionDialog.querySelector('[data-memory-nap-run]');
+  const napSection = panel.querySelector('[data-memory-nap]');
+  const napStatus = napSection.querySelector('[data-memory-nap-status]');
+  const napRun = napSection.querySelector('[data-memory-nap-run]');
+  const napNote = napSection.querySelector('[data-memory-nap-note]');
+  const napFeedback = napSection.querySelector('[data-memory-nap-feedback]');
   const saveDialog = panel.querySelector('#memory-save-dialog');
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
@@ -46,48 +53,57 @@
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
+  let visit = 0;
   let hermesBrain = null, hermesReading = true;
-  let previewRow = null, editionOn = false, napRead = 0;
+  let previewRow = null, edition = null, napRead = 0;
+  const editionSelected = () => edition?.ok === true && edition.value.edition === 'memory';
+  const editionOn = () => edition?.ok === true && (edition.value.state === 'on' ||
+    (edition.value.state == null && editionSelected() && edition.value.worker_drive_mounted !== false && edition.value.reason !== 'drive_required'));
+  const showingNap = () => active() && editionOn();
   const pointing = new Map();
   function close() {
+    visit++;
     generation++; current = null; pendingRevision = null;
     hermesBrain = null; hermesReading = true;
-    syncActions();
+    renderEdition(null);
     pointing.clear();
     previewRow?.(); previewRow = null;
-    if (editionDialog.open) editionDialog.close();
-    if (saveDialog.open) saveDialog.close();
+    for (const dialog of [assistantDialog, editionDialog, saveDialog]) {
+      if (dialog.open) dialog.close();
+    }
   }
+  const driveRequired = 'Add a second drive to turn on Memory Max.';
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
-    const s = value?.error || value?.signal || value?.firstMissingSignal;
-    if (!s || s === 'none') return fallback;
-    if (s === 'local-ai-no-gpu') return 'No GPU on this box.';
-    const words = String(s).replace(/[-_]+/g, ' ').trim();
-    return words ? words[0].toUpperCase() + words.slice(1).replace(/[.!?]*$/, '.') : fallback;
+    switch (value?.signal || value?.firstMissingSignal || value?.error) {
+      case 'local-ai-no-gpu': return 'No graphics card on this box.';
+      case 'drive_required': return driveRequired;
+      case 'card-too-small': return 'There is not enough graphics card memory to turn on Memory Max.';
+      case 'edition-change-in-progress': return 'Memory Max is already being changed. Please try again.';
+      default: return fallback;
+    }
   }
   async function read(kind) {
     const response = await fetch(`/memory/${kind}`, { cache: 'no-store' });
     const value = await response.json();
-    return { ok: response.ok && value.ok !== false, value };
+    return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
   }
-  const showingNap = () => active() && editionDialog.open && !napSection.hidden;
   function napStatusText(value) {
-    if (value.registration === null) return 'Nap: not registered';
-    if (value.registration?.enabled === false) return 'Nap: paused';
+    if (value.registration === null) return 'Automatic cleanup is not set up.';
+    if (value.registration?.enabled === false) return 'Automatic cleanup is paused.';
     const line = Array.isArray(value.lines) ? value.lines.find(row => row?.line === 'nap-rested') : null;
     if (value.registration?.enabled === true) {
-      if (line?.state === 'Done') return 'Nap: rested';
-      if (line?.state === 'Held') return line.reason ? `Nap: held (${line.reason})` : 'Nap: held';
+      if (line?.state === 'Done') return 'Last automatic cleanup finished.';
+      if (line?.state === 'Held') return 'Automatic cleanup is waiting to run.';
+      return 'Automatic cleanup is on.';
     }
-    return 'Nap: status unavailable';
+    return 'Nap status is unavailable.';
   }
   async function refreshNap() {
-    const turn = ++napRead;
     if (!showingNap()) return;
-    napStatus.textContent = 'Nap: checking…';
+    const turn = ++napRead;
     const result = await read('nap').catch(() => null);
     if (showingNap() && turn === napRead) {
-      napStatus.textContent = result?.ok ? napStatusText(result.value) : 'Nap: status unavailable';
+      setText(napStatus, result?.ok ? napStatusText(result.value) : 'Nap status is unavailable.');
     }
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
@@ -97,27 +113,61 @@
     return ['ear', 'embed', 'rerank'].filter(slot => slotModel(card.value, config.value, slot));
   }
 
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+  function disableSwitch(control, disabled) {
+    control.disabled = disabled;
+    control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
+  }
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
     let hint = '';
-    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Slot a brain model first';
-    if (local && hermesBrain.saved_config_present !== true) hint = 'No saved prior config to restore';
+    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a model into the BRAIN slot before switching.';
+    if (local && hermesBrain.saved_config_present !== true) hint = 'There is no saved cloud model to switch back to.';
     hermesToggle.checked = local;
-    hermesToggle.disabled = !active() || busy || hermesReading || !hermesBrain || !!hint;
-    hermesToggle.closest('.ui-switch').classList.toggle('ui-switch--disabled', hermesToggle.disabled);
+    disableSwitch(hermesToggle, !active() || busy || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
 
-    let status = hermesReading ? 'Checking Hermes model…' : 'Hermes model status unavailable.';
+    let status = hermesReading ? 'Checking which model your assistant uses…' : 'Assistant model status is unavailable.';
     if (hermesBrain) {
       const {provider, model, brain_slot_model} = hermesBrain;
       const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' / ');
-      status = local ? ['Local brain (:8100)', model || brain_slot_model].filter(Boolean).join(' · ')
-        : `Configured: ${configured || 'provider/model unavailable'}`;
+      status = local ? ['Using local BRAIN slot', model || name(brain_slot_model)].filter(Boolean).join(' · ')
+        : ['Using cloud provider', configured].filter(Boolean).join(' · ');
     }
-    if (hint) status += ` · ${hint}`;
-    if (hermesStatus.textContent !== status) hermesStatus.textContent = status;
+    setText(hermesStatus, status);
+    setText(hermesDialogStatus, hint ? `${status} — ${hint}` : status);
+
+    editionSwitch.checked = editionSelected();
+    const cardReady = current?.card?.ok && Number(current.card.value.gpu?.bytes) > 0;
+    disableSwitch(editionSwitch, !active() || busy || !edition?.ok || !cardReady);
+    napRun.disabled = busy || !showingNap();
     const clear = content.querySelector('[data-memory-clear-non-brain]');
     if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
+  }
+
+  function renderEdition(result) {
+    edition = result;
+    const on = editionOn(), known = result?.ok === true;
+    const needsDrive = known && (result.value.reason === 'drive_required' || result.value.worker_drive_mounted === false);
+    setText(editionState, on ? 'On' : known ? 'Off' : result ? 'Unavailable' : 'Checking…');
+    let reason = '';
+    if (!result) reason = 'Checking Memory Max…';
+    else if (!known) reason = 'Memory Max status is unavailable.';
+    else if (needsDrive) reason = editionSelected() ? 'Memory Max is selected but needs its second drive to run.' : driveRequired;
+    editionReason.hidden = !reason;
+    setText(editionReason, reason);
+
+    napStatus.hidden = napRun.hidden = !on;
+    napNote.hidden = on || !known;
+    setText(napNote, needsDrive ? 'Add the second drive to use Nap.' : 'Turn on Memory Max to use Nap.');
+    if (!on) {
+      napRead++;
+      setText(napStatus, 'Checking Nap status…');
+      napFeedback.textContent = '';
+    }
+    syncActions();
   }
 
   function setData(node, key, value) {
@@ -396,34 +446,24 @@
   function replaceRows(rendered) {
     previewRow = null;
     if (saveDialog.open) saveDialog.close();
-    // Move the live controls out of the retiring rows before replacing them.
-    if (content.contains(hermesSection)) feedback.after(hermesSection);
     content.replaceChildren(rendered);
     pointing.clear();
   }
 
   function draw(data) {
-    const { card: cr, library: lr, memory: mr, config: conf } = data;
+    const { card: cr, library: lr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
     const noGpu = !cr.ok && cr.value?.firstMissingSignal === 'local-ai-no-gpu';
     const free = blocksOf(card?.free_blocks) ?? 0;
     const slots = new Map([...marks.keys()].filter(slot => Object.hasOwn(card?.slots || {}, slot)).map(slot => {
       const record = card.slots[slot];
       const model = slotModel(card, conf.value, slot);
-      return [slot, { model, blocks: model ? blocksOf(record?.blocks) : 0, size: Number(record?.held_gib ?? NaN), port: conf.value?.value?.slots?.[slot]?.port }];
+      return [slot, { model, blocks: model ? blocksOf(record?.blocks) : 0, size: Number(record?.held_gib ?? NaN) }];
     }));
     const fragment = document.createDocumentFragment();
     const panes = clone('panes');
     const onCard = panes.querySelector('[data-memory-slots]');
     const shelf = panes.querySelector('[data-memory-shelf]');
-    const showBadge = mr.ok && card && Number(card.gpu?.bytes) > 0;
-    editionOn = mr.ok && mr.value.edition === 'memory';
-    napSection.hidden = !editionOn;
-    editionSwitch.checked = editionOn;
-    editionSwitch.disabled = !showBadge;
-    editionReason.hidden = !showBadge || mr.value.reason !== 'drive_required';
-    editionReason.textContent = editionReason.hidden ? '' : sentence({signal: mr.value.reason});
-    if (!showBadge && editionDialog.open) editionDialog.close();
     let preview = null;
     if (card) {
       const frame = clone('card');
@@ -433,19 +473,11 @@
         if (slot) show(undefined, slot);
         else show(row ? library[Number(row.dataset.memoryPreviewRow)] : undefined);
       };
-      if (showBadge) {
-        const badge = clone(editionOn ? 'badge-on' : 'badge-off');
-        badge.dataset.memoryBadge = '';
-        badge.dataset.lit = String(editionOn);
-        badge.setAttribute('aria-haspopup', 'dialog');
-        badge.setAttribute('aria-controls', editionDialog.id);
-        frame.append(badge);
-      }
       const rows = onCard.querySelector('ul');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
         let label = `Empty · room for ${blockCount(free)}`;
-        const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}${held.port ? ` · :${held.port}` : ''}` : '';
+        const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}` : '';
         if (held.model) {
           row.dataset.memorySlotRow = slot;
           row.tabIndex = 0;
@@ -468,14 +500,14 @@
       fragment.append(frame, panes);
     } else if (noGpu) fragment.append(template('empty').content.cloneNode(true));
     else fragment.append(paragraph(sentence(cr.value)));
-    if (!mr.ok) fragment.append(paragraph(sentence(mr.value)));
     if (!card) fragment.append(shelf);
 
     const list = shelf.querySelector('ul');
+    const loaded = new Set([...slots.values()].map(slot => slot.model).filter(Boolean));
     library.forEach((save, index) => {
+      if (loaded.has(save.file)) return;
       const slot = roles[save.role];
       const held = slots.get(slot);
-      if (held?.model && held.model === save.file) return;
       const need = blocksOf(save.blocks);
       const allowed = !!held && save.fits === true && save.selectable !== false;
       const word = marks.get(slot)?.textContent;
@@ -508,7 +540,6 @@
       shelf.append(paragraph(message));
     }
     replaceRows(fragment);
-    if (card) onCard.append(hermesSection);
     previewRow = preview;
   }
 
@@ -533,7 +564,7 @@
   document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? memoryRow(event.target) : null));
   content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
 
-  async function refresh(afterEdition = false) {
+  async function refresh() {
     if (!active()) return;
     current = null;
     const turn = ++generation;
@@ -549,22 +580,32 @@
       hermesReading = false;
       syncActions();
     });
-    try {
-      const [card, library, memory, config] = await Promise.all(['card', 'library', 'memory', 'config'].map(read));
+    // The edition and Nap reads do not wait on a graphics-card or shelf read.
+    const memory = read('memory').catch(() => ({ok: false})).then(result => {
       if (!active() || turn !== generation) return;
-      const napWasHidden = napSection.hidden;
-      current = {card, library, memory, config}; draw(current);
+      renderEdition(result);
+      if (showingNap()) refreshNap();
+    });
+    try {
+      const [card, library, config] = await Promise.all(['card', 'library', 'config'].map(read));
+      if (!active() || turn !== generation) return;
+      current = {card, library, config}; draw(current);
       syncActions();
       drawnRevision = readingRevision;
-      if (afterEdition || (napWasHidden && !napSection.hidden)) refreshNap();
-    } catch (_) { if (active() && turn === generation) { current = null; napSection.hidden = true; replaceRows('Memory is unavailable. Please try again.'); } }
+    } catch (_) {
+      if (active() && turn === generation) {
+        current = null;
+        replaceRows('The graphics card and model shelf are unavailable. Please try again.');
+        syncActions();
+      }
+    }
     finally {
-      await hermes;
+      await Promise.all([hermes, memory]);
       if (turn === generation) pendingRevision = null;
     }
   }
   function setBusy(value) {
-    busy = napRun.disabled = value;
+    busy = value;
     syncActions();
   }
   async function memoryAction(path, method, payload, attendance, unavailable) {
@@ -583,21 +624,22 @@
     const previous = hermesBrain?.use_local_brain === true;
     // The switch reflects the last read, not an optimistic write.
     hermesToggle.checked = previous;
-    if (!active() || hermesToggle.disabled || requested === previous) return;
+    if (!active() || !assistantDialog.open || hermesToggle.disabled || requested === previous) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
     const restart = hermesRestart.checked;
+    const selected = visit;
     setBusy(true);
-    hermesFeedback.textContent = 'Updating Hermes…';
+    hermesFeedback.textContent = hermesDialogFeedback.textContent = 'Changing the assistant model…';
     try {
       const {value, error} = await memoryAction('/memory/hermes-local-brain', 'POST',
-        {use_local_brain: requested, restart_gateway: restart}, attendance, 'Could not confirm the Hermes model change.');
+        {use_local_brain: requested, restart_gateway: restart}, attendance, 'Could not confirm the assistant model change.');
       const message = error
         ? (value?.mutationPerformed === true && value.firstMissingSignal === 'hermes-local-brain-gateway-restart-failed'
-          ? 'Hermes model changed, but its gateway could not restart.' : error)
-        : (value.gateway_restarted === true ? 'Hermes model updated and gateway restarted.' : 'Hermes model updated; gateway was not restarted.');
+          ? 'The model changed, but the assistant could not restart.' : error)
+        : (value.gateway_restarted === true ? 'Model changed and the assistant restarted.' : 'Model changed. The assistant was not restarted.');
+      if (active() && visit === selected) hermesFeedback.textContent = hermesDialogFeedback.textContent = message;
       await refresh();
-      if (active()) hermesFeedback.textContent = message;
     } finally { setBusy(false); }
   }
   async function clearNonBrain() {
@@ -605,14 +647,15 @@
     const slots = filledNonBrain();
     const attendance = window.noesisAttendanceHeaders();
     if (!slots.length || attendance === null) return;
+    const selected = visit;
     setBusy(true);
     feedback.textContent = 'Clearing non-brain slots…';
     const cleared = [], messages = [];
     try {
       for (const slot of slots) {
         const currentAttendance = window.noesisAttendanceHeaders();
-        if (!active() || currentAttendance === null || currentAttendance['x-caduceus-attendance'] !== attendance['x-caduceus-attendance']) {
-          messages.push('Stopped clearing slots after leaving Admin > Memory.');
+        if (!active() || visit !== selected || currentAttendance === null || currentAttendance['x-caduceus-attendance'] !== attendance['x-caduceus-attendance']) {
+          messages.push('Stopped clearing slots after leaving SI.');
           break;
         }
         const {error} = await memoryAction(`/memory/slot/${slot}`, 'PUT', {model:null}, attendance, 'Could not confirm ejection.');
@@ -621,7 +664,7 @@
       }
       if (cleared.length) messages.unshift(`Cleared ${cleared.join(', ')}.`);
       await refresh();
-      if (active()) feedback.textContent = messages.join(' ');
+      if (active() && visit === selected) feedback.textContent = messages.join(' ');
     } finally { setBusy(false); }
   }
   async function change(path, payload, report = feedback) {
@@ -629,6 +672,7 @@
     if (!active() || busy || !current?.card?.ok) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
+    const selected = visit;
     const fromSheet = saveSheetBody.contains(report);
     if (fromSheet) report.hidden = false;
     setBusy(true); feedback.textContent = report.textContent = 'Working…';
@@ -648,29 +692,25 @@
     } catch (_) { message = unavailable; }
     try {
       // C1 rejects 422 settings before entering the write transaction; leave them editable.
-      if (!invalidSettings) await refresh(path === '/memory/edition');
-      if (active()) feedback.textContent = report.textContent = message;
+      if (!invalidSettings) await refresh();
+      if (active() && visit === selected) feedback.textContent = report.textContent = message;
     } finally { setBusy(false); }
   }
   async function runNap() {
-    if (!showingNap() || busy || !current?.card?.ok) return;
+    if (!showingNap() || busy) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
+    const selected = visit;
     setBusy(true);
-    editionFeedback.textContent = 'Running Nap…';
-    const unavailable = 'Could not confirm the Nap result.';
-    let message = unavailable;
+    napFeedback.textContent = 'Running Nap…';
     try {
-      const response = await fetch('/memory/nap', { method:'POST', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify({payload:{}}) });
-      const value = await response.json();
-      if (response.ok && value?.ok === true && value.converged !== false) {
-        const { judged, folded, stale } = value;
-        message = [judged, folded, stale].every(Number.isInteger)
-          ? `Nap finished: ${judged} judged, ${folded} folded, ${stale} stale.` : 'Nap finished.';
-      } else message = sentence(value, unavailable);
-    } catch (_) { /* The result could not be confirmed. */ }
-    if (active() && editionDialog.open) editionFeedback.textContent = message;
-    setBusy(false);
+      const {value, error} = await memoryAction('/memory/nap', 'POST', {payload:{}}, attendance, 'Could not confirm the Nap result.');
+      if (showingNap() && visit === selected) {
+        const {judged, folded, stale} = value || {};
+        napFeedback.textContent = error || ([judged, folded, stale].every(Number.isInteger)
+          ? `Nap finished: ${judged} checked, ${folded} duplicates and ${stale} stale memories marked.` : 'Nap finished.');
+      }
+    } finally { setBusy(false); }
     refreshNap();
   }
   document.addEventListener('click', event => {
@@ -687,32 +727,41 @@
       }
     }
   });
-  content.addEventListener('click', event => {
-    if (active() && event.target.closest('[data-memory-badge]') && !editionDialog.open) {
-      if (!busy) editionFeedback.textContent = '';
-      editionDialog.showModal();
-      refreshNap();
-    }
+  assistantOpen.addEventListener('click', () => {
+    if (!active() || assistantDialog.open) return;
+    hermesRestart.checked = hermesRestart.defaultChecked;
+    assistantDialog.showModal();
   });
-  editionDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) editionDialog.close(); });
-  saveDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) saveDialog.close(); });
-  editionDialog.addEventListener('close', () => { if (active()) content.querySelector('[data-memory-badge]')?.focus(); });
+  editionOpen.addEventListener('click', () => {
+    if (!active() || editionDialog.open) return;
+    if (!busy) editionFeedback.textContent = '';
+    editionDialog.showModal();
+  });
+  for (const [dialog, opener] of [[assistantDialog, assistantOpen], [editionDialog, editionOpen], [saveDialog]]) {
+    dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) dialog.close(); });
+    if (opener) dialog.addEventListener('close', () => { if (active() && !dialog.open) opener.focus(); });
+  }
   hermesToggle.addEventListener('change', setHermesBrain);
   napRun.addEventListener('click', runNap);
   editionSwitch.addEventListener('change', () => {
     const requested = editionSwitch.checked;
-    editionSwitch.checked = editionOn;
-    if (requested !== editionOn) change('/memory/edition', {edition:requested ? 'memory' : null}, editionFeedback);
+    editionSwitch.checked = editionSelected();
+    if (!editionSwitch.disabled && requested !== editionSwitch.checked) change('/memory/edition', {edition:requested ? 'memory' : null}, editionFeedback);
   });
-  document.addEventListener('noesis:subtab', event => {
-    if (event.detail.scope !== 'admin') return;
-    if (event.detail.id === 'memory' && active()) { feedback.textContent = hermesFeedback.textContent = ''; replaceRows('Loading…'); refresh(); }
+  function openPane() {
+    feedback.textContent = hermesFeedback.textContent = hermesDialogFeedback.textContent = napFeedback.textContent = '';
+    replaceRows('Loading…');
+    refresh();
+  }
+  document.addEventListener('noesis:pane', event => {
+    if (event.detail.id === 'si' && active()) openPane();
     else close();
   });
   document.addEventListener('noesis:projected', () => {
     const next = revision.value;
     if (active() && next && next !== drawnRevision && next !== pendingRevision) refresh();
   });
-  new MutationObserver(() => { if (app.dataset.adminMode !== 'true') close(); }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
+  document.addEventListener('noesis:admin-exit', close);
   window.addEventListener('pagehide', close);
+  window.addEventListener('pageshow', event => { if (event.persisted && active()) openPane(); });
 })();
