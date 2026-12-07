@@ -67,6 +67,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/check", post(update_check))
         .route("/update/service/toggle", post(update_service_toggle))
         .route("/update/module-mode", post(update_module_mode))
+        .route("/update/schedule", post(update_schedule))
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
             memory_read(&machine, &kind).await
         }))
@@ -151,8 +152,8 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
-    // These handlers check the same vault stage only after local validation.
-    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/keyman/secret/delete") {
+    // These handlers validate locally before any vault stage check.
+    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
@@ -558,6 +559,25 @@ async fn update_module_mode(State(machine): State<Arc<Machine>>, headers: Header
         return update_reply(machine.client.request(Method::POST, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await);
     }
     update_post(&machine, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await
+}
+async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged, deny_unknown_fields)]
+    enum Input {
+        Observe {},
+        Set { calendar: String },
+    }
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let invalid = || refusal(StatusCode::BAD_REQUEST, "update-schedule-invalid");
+    // Struct variants may also deserialize from arrays; this door accepts objects only.
+    if body.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') { return invalid(); }
+    match serde_json::from_slice(&body) {
+        Ok(Input::Observe {}) => return update_reply(machine.client.post_read_reply(caduceus::UPDATE_SCHEDULE, Some(json!({}))).await),
+        Ok(Input::Set { calendar }) if !calendar.is_empty() => (),
+        _ => return invalid(),
+    }
+    if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
+    update_post(&machine, caduceus::UPDATE_SCHEDULE, Some(body.to_vec()), &headers).await
 }
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await

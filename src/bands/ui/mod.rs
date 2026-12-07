@@ -63,6 +63,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/explain.js" defer {}
             script src="/static/crown/choice.js" defer {}
             script src="/static/crown/folder-picker.js" defer {}
+            script src="/static/crown/schedule-modal.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
@@ -718,6 +719,15 @@ fn update_status_card() -> Markup {
         description: Some("Install available updates automatically on schedule.".into()),
         disabled: true, seats: vec![marker("data-update-timer")], ..Default::default()
     };
+    let schedule_id = DialogId::new("update-schedule-modal").expect("static dialog id");
+    let mut schedule_button = html! {
+        (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Change schedule") })
+    };
+    let end = schedule_button.0.find('>').expect("schedule button opening tag");
+    schedule_button.0.insert_str(end, &format!(
+        " data-schedule-modal-open=\"{0}\" aria-haspopup=\"dialog\" aria-controls=\"{0}\" data-update-schedule-button",
+        schedule_id.as_str(),
+    ));
     let safe_mode = Switch {
         label: "Safe mode".into(),
         description: Some("Hold core appliance updates to the signed Fire Seal with automatic rollback.".into()),
@@ -737,10 +747,17 @@ fn update_status_card() -> Markup {
             }
             p data-update-timer-unavailable { "Automatic updates status unavailable" }
             div data-update-timer-row hidden { (timer) }
+            p data-update-schedule-unavailable { "Update schedule unavailable" }
+            div data-update-schedule-row class="update-schedule-row" hidden {
+                span data-update-schedule-label {}
+                (schedule_button)
+            }
+            p data-update-schedule-feedback role="status" aria-live="polite" {}
             p data-update-safe-mode-unavailable { "Safe mode status unavailable" }
             div data-update-safe-mode-row hidden { (safe_mode) }
             p data-update-status-feedback role="status" aria-live="polite" {}
         }), ..Default::default() })
+        (xenia_kit::ScheduleModal::new(schedule_id))
     } }
 }
 fn update_modals() -> Markup {
@@ -845,6 +862,7 @@ const LIBRARY: &[&str] = &[
     "_loading-spinner.css",
     "_modal.css",
     "_folder-picker.css",
+    "_schedule-modal.css",
     "_nested-button.css",
     "_plus-button.css",
     "_progress-bar.css",

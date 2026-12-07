@@ -51,6 +51,7 @@ pub const UPDATE_MODULE_SET: &str = "/api/v1/appliance/harmonia-module-profile/s
 pub const UPDATE_LEDGER: &str = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module";
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
+pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";
 pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";

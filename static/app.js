@@ -132,10 +132,14 @@
   const updateNow = updateCard.querySelector('[data-update-now] button');
   const updateCheck = updateCard.querySelector('[data-update-check] button');
   const updateTimer = updateCard.querySelector('[data-update-timer]');
+  const scheduleDialog = document.getElementById('update-schedule-modal');
+  const scheduleButton = updateCard.querySelector('[data-update-schedule-button]');
+  const scheduleFeedback = updateCard.querySelector('[data-update-schedule-feedback]');
   const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   let updatesGeneration = 0;
   let statusActionBusy = false, timerEnabled = null;
+  let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
   let safeMode = null, safeModeReading = false;
   let updateWatch = null, updateNowLabel = 'Update Now (?)';
   const admin = () => app?.dataset.adminMode === 'true';
@@ -221,6 +225,7 @@
     return null;
   }
   const updateStatusPath = '/update/status', updateHistoryPath = '/update/history', updateModuleModePath = '/update/module-mode';
+  const updateSchedulePath = '/update/schedule';
   const updateStatusDoor = '/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence';
   const updateHistoryDoor = '/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry';
   function updateReplyMatches(value, former, path) {
@@ -347,6 +352,33 @@
     historyTurn = turn.then(() => undefined, () => undefined);
     return turn;
   }
+  function renderUpdateSchedule(calendar) {
+    scheduleCalendar = calendar;
+    scheduleDialog.dataset.value = calendar ?? '';
+    updateCard.querySelector('[data-update-schedule-label]').textContent = calendar === null ? '' :
+      `Runs: ${window.CrownScheduleModal ? window.CrownScheduleModal.format(calendar) : calendar}`;
+    updateCard.querySelector('[data-update-schedule-row]').hidden = calendar === null;
+    updateCard.querySelector('[data-update-schedule-unavailable]').hidden = calendar !== null;
+  }
+  async function requestUpdateSchedule(payload) {
+    try {
+      const response = await fetch(updateSchedulePath, {
+        method: 'POST', cache: 'no-store', headers: actionHeaders(), body: JSON.stringify(payload),
+      });
+      const receipt = response.ok ? await response.json() : null;
+      if (updateReplyOK(receipt) && typeof receipt.calendar === 'string') return receipt.calendar;
+    } catch (_) { /* Only the schedule is unavailable. */ }
+    return null;
+  }
+  async function loadUpdateSchedule() {
+    const generation = ++scheduleGeneration;
+    const current = () => updatesActive() && generation === scheduleGeneration;
+    // Read after any save already in flight, never over its confirmed result.
+    if (scheduleSave) await scheduleSave;
+    if (!current()) return;
+    const observed = await requestUpdateSchedule({});
+    if (current()) renderUpdateSchedule(observed);
+  }
   function loadUpdateStatus() {
     disableUpdateControls(true);
     const waiting = loadUpdates();
@@ -369,6 +401,7 @@
       renderSafeMode(observed);
       return observed;
     })() : null;
+    if (updatesActive()) loadUpdateSchedule();
     return { status, mode };
   }
   const modulesModal = document.querySelector('[data-update-modules-modal]');
@@ -826,6 +859,24 @@
     updateSafeMode.checked = safeMode === 'safe';
     if (safeMode !== null && requested !== safeMode) updateSafeModeAction(requested);
   });
+  scheduleDialog.addEventListener('schedule:change', async event => {
+    // The kit previews the selection in data-value before dispatching the event.
+    // Keep the last confirmed value until the save door returns its receipt.
+    scheduleDialog.dataset.value = scheduleCalendar ?? '';
+    const calendar = event.detail?.calendar;
+    if (!updatesActive() || scheduleCalendar === null || scheduleSave || typeof calendar !== 'string' || !calendar) return;
+    const attempt = adminAttempt;
+    scheduleGeneration++;
+    scheduleButton.disabled = true;
+    scheduleFeedback.textContent = '';
+    scheduleSave = requestUpdateSchedule({ calendar });
+    const observed = await scheduleSave;
+    scheduleSave = null;
+    scheduleButton.disabled = false;
+    if (!admin() || attempt !== adminAttempt) return;
+    if (observed === null) scheduleFeedback.textContent = 'Update schedule change could not be confirmed.';
+    else renderUpdateSchedule(observed);
+  });
   document.addEventListener('noesis:subtab', event => {
     if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
   });
@@ -950,6 +1001,9 @@
       document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
       renderUpdateStatus(null, null, null, null); renderSafeMode(null); updateFeedback.textContent = '';
+      scheduleGeneration++;
+      if (scheduleDialog.open) scheduleDialog.close();
+      renderUpdateSchedule(null); scheduleFeedback.textContent = '';
       selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
     }
     resetIdle();

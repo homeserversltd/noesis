@@ -71,6 +71,7 @@
       "update/service/status",
       "update/service/toggle",
       "update/module-mode",
+      "update/schedule",
       "appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
       "woodpecker/agent",
       "woodpecker/agent-token"
@@ -141,6 +142,7 @@
       "/api/v1/update/service/status",
       "/api/v1/update/service/toggle",
       "/api/v1/update/module-mode",
+      "/api/v1/update/schedule",
       "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence",
       "/api/v1/woodpecker/agent",
       "/api/v1/woodpecker/agent-token"
