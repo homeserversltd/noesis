@@ -593,7 +593,8 @@ fn memory_panel(state: &Document) -> Markup {
         role: Some(StatusMark::new(MarkTone::Idle, "Role")),
         groups: vec![DetailGroup {
             label: "File facts".into(),
-            facts: [("Architecture", "architecture"), ("Size on disk", "bytes"), ("Blocks on this card", "blocks"),
+            facts: [("Vectors", "vectors"), ("Pooling", "pooling"), ("Reasoning", "reasoning"),
+                ("Architecture", "architecture"), ("Size on disk", "bytes"), ("Blocks on this card", "blocks"),
                 ("Parameters", "parameters"), ("Trained context", "context"), ("Quantisation", "quantisation"),
                 ("Licence", "licence")].into_iter().map(|(label, key)| DetailFact {
                     label: label.into(), value: String::new(), seats: vec![data("data-memory-sheet-fact", key.into())],
@@ -601,10 +602,6 @@ fn memory_panel(state: &Document) -> Markup {
             seats: seat("data-memory-sheet-facts"),
         }],
         status: Some(DetailStatus { label: "Card status".into(), mark: StatusMark::new(MarkTone::Idle, "Card status"), action: None }),
-        actions: Some(ActionRow {
-            seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
-            ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Slot in") })
-        }.render()),
         seats: DetailSheetSeats {
             name: seat("data-memory-sheet-name"), subtitle: seat("data-memory-sheet-subtitle"),
             role: seat("data-memory-sheet-role"), status: seat("data-memory-sheet-status"),
@@ -612,9 +609,57 @@ fn memory_panel(state: &Document) -> Markup {
         },
         ..Default::default()
     };
+    let runtime_select = |label: &str, key: &str, default: &str, options: &[(&str, &str)]| html! {
+        label class="ui-select-wrapper ui-select-label" {
+            (label)
+            select class="ui-select" data-memory-setting=(key) {
+                option value="" { (default) }
+                @for (value, word) in options { option value=(*value) { (*word) } }
+            }
+        }
+    };
+    let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
+    let sheet_actions = ActionRow {
+        seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
+        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Slot in") })
+    };
     let save_id = DialogId::new("memory-save-dialog").expect("literal dialog id");
     let save_dialog = Dialog::new(save_id, "Model details", DialogSize::Small, html! {
-        template data-memory-save-sheet { (sheet) }
+        template data-memory-save-sheet {
+            div {
+                (sheet)
+                section class="ui-detail-sheet__group" data-memory-sheet-sidecar hidden {
+                    p class="ui-detail-sheet__group-label" { "Model notes" }
+                    p data-memory-sheet-summary hidden {}
+                    p data-memory-sheet-notes hidden {}
+                }
+                aside class="ui-detail-sheet__group" data-memory-sheet-dim-warning role="note" hidden {
+                    (StatusMark::new(MarkTone::Moving, "Vector count change"))
+                    p id="memory-save-dimension-message" data-memory-sheet-dim-message {}
+                }
+                fieldset class="ui-detail-sheet__group ux-stack" data-memory-sheet-settings hidden {
+                    legend class="ui-detail-sheet__group-label" { "Runtime settings" }
+                    label class="ui-input-wrapper ui-input-label" {
+                        "Context window (tokens)"
+                        input class="ui-input" data-memory-setting="ctx" type="number" min="1" step="1" required;
+                    }
+                    div class="ux-stack" data-memory-setting-role="brain" hidden {
+                        (runtime_select("Reasoning", "reasoning", "Default", &modes))
+                        label class="ui-input-wrapper ui-input-label" {
+                            "Reasoning budget (tokens)"
+                            input class="ui-input" data-memory-setting="reasoning_budget" type="number" min="-1" step="1" placeholder="Default";
+                        }
+                        (runtime_select("KV cache", "cache", "Default (f16)", &[("f16", "f16"), ("q8_0", "q8_0"), ("q4_0", "q4_0")]))
+                        (runtime_select("Flash attention", "flash_attn", "Default", &modes))
+                    }
+                    div data-memory-setting-role="embed" hidden {
+                        (runtime_select("Pooling", "pooling", "Model default", &[("none", "None"), ("mean", "Mean"), ("cls", "CLS"), ("last", "Last")]))
+                    }
+                }
+                p class="ui-input-error" data-memory-sheet-feedback role="status" hidden {}
+                div class="ui-detail-sheet__actions" { (sheet_actions) }
+            }
+        }
         div data-memory-sheet-body {}
     });
 

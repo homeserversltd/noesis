@@ -22,6 +22,7 @@
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
     .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
   const gib = 1073741824;
+  const blockBytes = BigInt(gib);
   const digits = new Intl.NumberFormat('en-US');
   // llama.cpp include/llama.h @ 0693dbfb915f33233818373b5f6969396658d02c: llama_ftype, excluding the GUESSED flag.
   const fileTypes = {
@@ -37,8 +38,10 @@
   const clone = part => template(part).content.firstElementChild.cloneNode(true);
   const paragraph = text => { const node = document.createElement('p'); node.textContent = text; return node; };
   const blocksOf = value => value != null && Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : null;
-  const blockCount = count => `${count} block${count === 1 ? '' : 's'}`;
+  const blockCount = count => `${count} block${count === 1 || count === 1n ? '' : 's'}`;
   const shortage = (need, free, back) => Math.max(0, need - free - (back ?? 0));
+  const positiveInt = value => Number.isSafeInteger(value) && value > 0;
+  const dims = value => `${value} dims`;
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
@@ -197,47 +200,184 @@
     return row.querySelector('.ui-setting-row__control button');
   }
 
-  function openSaveSheet(save, need, status, rowAction) {
-    if (!active() || saveDialog.open) return;
+  function dimensionWarning(save, card) {
+    const embed = card?.slots?.embed;
+    const before = embed?.embedding_length, after = save.sheet?.embedding_length;
+    return save.role === 'embedding' && embed?.model && positiveInt(before) && positiveInt(after) && before !== after
+      ? `Vector count changes from ${dims(before)} to ${dims(after)}. Existing Memory Max vectors may need re-indexing.` : '';
+  }
+
+  function candidateBlocks(save, ctx, k, v) {
+    if (!positiveInt(save.file_bytes) || !Number.isSafeInteger(save.kv_bytes_per_ctx) || save.kv_bytes_per_ctx < 0) return null;
+    const sixteenths = type => type === 'q8_0' ? 17n : type === 'q4_0' ? 9n : type == null || type === 'f16' ? 32n : null;
+    const keyScale = sixteenths(k), valueScale = sixteenths(v);
+    if (keyScale === null || valueScale === null) return null;
+    // Match Caduceus: scale the unquantized f16 K+V bytes, rounding up at both boundaries.
+    const f16Bytes = BigInt(ctx) * BigInt(save.kv_bytes_per_ctx);
+    const kvBytes = (f16Bytes * (keyScale + valueScale) + 63n) / 64n;
+    return (BigInt(save.file_bytes) + kvBytes + blockBytes - 1n) / blockBytes;
+  }
+
+  function editSlotSettings(fieldset, save, slot, slotValue, retune) {
+    const field = key => fieldset.querySelector(`[data-memory-setting="${key}"]`);
+    fieldset.hidden = false;
+    for (const group of fieldset.querySelectorAll('[data-memory-setting-role]')) {
+      group.hidden = group.dataset.memorySettingRole !== slot;
+    }
+    const recommended = retune ? null : save.sidecar?.recommended;
+    const preferred = (key, accepts) => [recommended?.[key], slotValue(key)].find(accepts);
+    const ctx = field('ctx'), trained = save.sheet?.context_length;
+    const maxCtx = positiveInt(trained) ? Math.min(trained, 16_777_216) : 16_777_216; // C1 request ceiling.
+    ctx.max = maxCtx;
+    ctx.value = preferred('ctx', positiveInt) ?? (positiveInt(save.ctx) ? save.ctx : '');
+
+    const edited = new Set();
+    const markEdited = event => edited.add(event.target.dataset.memorySetting);
+    fieldset.addEventListener('input', markEdited);
+    fieldset.addEventListener('change', markEdited);
+    // Omission keeps the slot value. Only an explicit reset while retuning sends null.
+    function setFlag(payload, key, value, control = key) {
+      const before = slotValue(key) ?? null;
+      if (value !== before && (value !== null || (retune && edited.has(control)))) payload[key] = value;
+    }
+    const hasOption = (control, value) => [...control.options].some(option => option.value === value);
+    function prefillSelect(key, control) {
+      const before = slotValue(key);
+      if (!retune && before != null) control.options[0].textContent += ` (keeps ${before})`;
+      control.value = preferred(key, value => hasOption(control, value)) ?? '';
+    }
+
+    const budget = field('reasoning_budget'), cache = field('cache');
+    const reasoning = field('reasoning'), flash = field('flash_attn'), pooling = field('pooling');
+    let keyCache = '', valueCache = '';
+    if (slot === 'brain') {
+      prefillSelect('reasoning', reasoning);
+      prefillSelect('flash_attn', flash);
+      budget.value = preferred('reasoning_budget', value => Number.isSafeInteger(value) && value >= -1) ?? '';
+      if (!retune && slotValue('reasoning_budget') != null) budget.placeholder = `Default (keeps ${slotValue('reasoning_budget')})`;
+      const cacheValue = key => preferred(key, value => hasOption(cache, value)) ?? '';
+      keyCache = cacheValue('cache_type_k');
+      valueCache = cacheValue('cache_type_v');
+      if (!retune && (slotValue('cache_type_k') || slotValue('cache_type_v'))) cache.options[0].textContent = 'Default (keep slot cache)';
+      if (keyCache !== valueCache) cache.add(new Option(`Key: ${keyCache || 'default'} · Value: ${valueCache || 'default'}`, 'split'));
+      cache.value = keyCache === valueCache ? keyCache : 'split';
+    } else if (slot === 'embed') {
+      if (slotValue('pooling') === 'rank' || recommended?.pooling === 'rank') pooling.add(new Option('Rank', 'rank'));
+      prefillSelect('pooling', pooling);
+    }
+
+    return () => {
+      const context = ctx.validity.valid && positiveInt(ctx.valueAsNumber) ? ctx.valueAsNumber : null;
+      const payload = {model: save.file, ctx: context};
+      let budgetInvalid = false;
+      if (slot === 'brain') {
+        budgetInvalid = !budget.validity.valid || (budget.value !== '' && !Number.isSafeInteger(budget.valueAsNumber));
+        setFlag(payload, 'reasoning', reasoning.value || null);
+        if (!budgetInvalid) setFlag(payload, 'reasoning_budget', budget.value === '' ? null : budget.valueAsNumber);
+        setFlag(payload, 'cache_type_k', (cache.value === 'split' ? keyCache : cache.value) || null, 'cache');
+        setFlag(payload, 'cache_type_v', (cache.value === 'split' ? valueCache : cache.value) || null, 'cache');
+        setFlag(payload, 'flash_attn', flash.value || null);
+      } else if (slot === 'embed') setFlag(payload, 'pooling', pooling.value || null);
+      return {payload, budgetInvalid, maxCtx};
+    };
+  }
+
+  function openSaveSheet(save, slot, status, data) {
+    if (!active() || busy || saveDialog.open || current !== data) return;
     const sheet = clone('save-sheet'), header = save.sheet;
     const part = key => sheet.querySelector(`[data-memory-sheet-${key}]`);
+    const card = data.card.ok ? data.card.value : null;
+    const observed = card?.slots?.[slot], config = data.config.value;
+    const configured = config?.value?.slots?.[slot];
+    const retune = !!observed && slotModel(card, config, slot) === save.file;
+    const canTune = !!observed && save.selectable !== false;
+    const slotValue = key => Object.hasOwn(observed, key) ? observed[key] : configured?.[key];
     const modelName = header?.name;
     const title = typeof modelName === 'string' && modelName.trim() ? modelName : save.file;
     part('name').textContent = title;
     const subtitle = part('subtitle');
     if (title === save.file) subtitle.remove();
     else subtitle.textContent = save.file;
-    const mark = marks.get(roles[save.role]), role = part('role');
+    const mark = marks.get(slot), role = part('role');
     if (mark) role.replaceWith(mark.cloneNode(true));
     else if (save.role) role.querySelector('.ui-status-mark__word').textContent = save.role;
     else role.remove();
 
-    const context = Number.isInteger(save.ctx) ? ` at ${digits.format(save.ctx)} context` : '';
-    const type = header?.file_type;
+    const blockText = (need, ctx) => `${blockCount(need)}${positiveInt(ctx) ? ` at ${digits.format(ctx)} context` : ''}`;
+    const need = blocksOf(save.blocks);
+    const type = header?.file_type, pooling = header?.pooling_type;
     const facts = {
+      vectors: positiveInt(header?.embedding_length) ? dims(header.embedding_length) : null,
+      pooling: Number.isInteger(pooling) ? ['none', 'mean', 'cls', 'last', 'rank'][pooling] ?? `type ${pooling}`
+        : typeof pooling === 'string' ? pooling : null,
+      reasoning: typeof header?.reasoning_capable === 'boolean' ? (header.reasoning_capable ? 'Supported' : 'Not detected') : null,
       architecture: save.architecture,
       bytes: Number.isFinite(save.bytes) ? `${(save.bytes / gib).toFixed(1)} GiB` : null,
-      blocks: need === null ? null : `${blockCount(need)}${context}`,
+      blocks: need === null ? null : blockText(need, save.ctx),
       parameters: header?.size_label,
-      context: Number.isInteger(header?.context_length) ? `${digits.format(header.context_length)} tokens` : null,
+      context: positiveInt(header?.context_length) ? `${digits.format(header.context_length)} tokens` : null,
       quantisation: Number.isInteger(type) ? fileTypes[type] ?? `type ${type}` : null,
       licence: header?.licence,
     };
     const group = part('facts');
+    const blockFact = group.querySelector('[data-memory-sheet-fact="blocks"]');
     for (const fact of group.querySelectorAll('[data-memory-sheet-fact]')) {
+      if (canTune && fact === blockFact) continue;
       const value = facts[fact.dataset.memorySheetFact];
       if (value == null || (typeof value === 'string' && !value.trim())) fact.parentElement.remove();
       else fact.textContent = value;
     }
     if (!group.querySelector('dd')) group.remove();
 
-    part('status').querySelector('.ui-status-mark__word').textContent = status;
-    const slotIn = part('slot');
-    slotIn.disabled = rowAction.disabled;
-    slotIn.addEventListener('click', () => {
-      saveDialog.close();
-      rowAction.click();
-    });
+    const sidecar = part('sidecar');
+    for (const key of ['summary', 'notes']) {
+      const node = part(key), text = save.sidecar?.[key];
+      if (typeof text !== 'string' || !text.trim()) continue;
+      node.textContent = text;
+      node.hidden = sidecar.hidden = false;
+    }
+    const warning = dimensionWarning(save, card);
+    part('dim-warning').hidden = !warning;
+    part('dim-message').textContent = warning;
+
+    const statusMark = part('status').querySelector('.ui-status-mark');
+    const statusWord = statusMark.querySelector('.ui-status-mark__word');
+    statusWord.textContent = status;
+    const confirm = part('slot');
+    if (warning) confirm.setAttribute('aria-describedby', part('dim-message').id);
+    if (retune) confirm.textContent = 'Apply settings';
+    if (canTune) {
+      const settings = part('settings'), readSettings = editSlotSettings(settings, save, slot, slotValue, retune);
+      const room = BigInt(Math.min(blocksOf(card.total_blocks) ?? Infinity,
+        (blocksOf(card.free_blocks) ?? 0) + (blocksOf(observed.blocks) ?? 0)));
+      statusMark.setAttribute('aria-live', 'polite');
+      function preview() {
+        const {payload, budgetInvalid, maxCtx} = readSettings();
+        const effective = key => Object.hasOwn(payload, key) ? payload[key] : slotValue(key);
+        const blocks = payload.ctx === null ? null : candidateBlocks(save, payload.ctx, effective('cache_type_k'), effective('cache_type_v'));
+        const over = blocks !== null && blocks > room ? blocks - room : 0n;
+        blockFact.textContent = blocks === null ? 'Unavailable' : blockText(blocks, payload.ctx);
+        const line = payload.ctx === null ? `Enter a whole context size from 1 to ${digits.format(maxCtx)} tokens.`
+          : budgetInvalid ? 'Enter a whole reasoning budget of −1 or more, or leave it blank.'
+          : blocks === null ? 'Block count unavailable for these settings'
+          : `${over ? `${over} over` : 'fits'} · ${blockCount(blocks)}`;
+        if (statusWord.textContent !== line) statusWord.textContent = line;
+        statusMark.dataset.tone = blocks === null || budgetInvalid ? 'idle' : over ? 'stopped' : 'good';
+        confirm.disabled = busy || current !== data || blocks === null || over > 0n || budgetInvalid;
+        return payload;
+      }
+      settings.addEventListener('input', preview);
+      settings.addEventListener('change', preview);
+      confirm.addEventListener('click', async () => {
+        const payload = preview();
+        if (confirm.disabled) return;
+        const pending = change(`/memory/slot/${slot}`, payload, part('feedback'));
+        preview();
+        await pending;
+        preview();
+      });
+      preview();
+    }
     saveSheetBody.replaceChildren(sheet);
     saveDialog.showModal();
   }
@@ -284,8 +424,21 @@
       const rows = slotSection.querySelector('ul');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
-        const label = held.model ? name(held.model) : `Empty · room for ${blockCount(free)}`;
+        let label = `Empty · room for ${blockCount(free)}`;
         const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}${held.port ? ` · :${held.port}` : ''}` : '';
+        if (held.model) {
+          const record = card.slots[slot];
+          const save = library.find(item => item.file === held.model && roles[item.role] === slot) ?? {
+            file: held.model, role: record?.role, blocks: held.blocks, ctx: record?.ctx,
+            sheet: {embedding_length: record?.embedding_length}, selectable: false,
+          };
+          const opener = clone('save-opener');
+          opener.textContent = name(held.model);
+          opener.setAttribute('aria-label', `Open settings for ${opener.textContent}`);
+          opener.addEventListener('click', () => openSaveSheet(save, slot,
+            save.selectable === false ? 'Settings unavailable for this model' : status, data));
+          label = opener;
+        }
         const eject = writeRow(row, slot, label, status);
         eject.dataset.memoryEject = slot; eject.disabled = !held.model;
         rows.append(row);
@@ -301,9 +454,9 @@
     if (!lr.ok) shelf.append(paragraph(sentence(lr.value)));
     else if (!library.length) shelf.append(paragraph(lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.'));
     else library.forEach((save, index) => {
-      const slot = roles[save.role], old = card?.slots?.[slot];
-      const allowed = save.fits === true && save.selectable !== false && old?.model !== save.file;
+      const slot = roles[save.role];
       const held = slots.get(slot), need = blocksOf(save.blocks);
+      const allowed = !!held && save.fits === true && save.selectable !== false && held.model !== save.file;
       const word = marks.get(slot)?.textContent;
       const over = need !== null && held ? shortage(need, free, held.blocks) : 0;
       let status;
@@ -311,6 +464,7 @@
       else if (need === null) status = 'Block count unavailable';
       else if (held && save.fits === true) status = `fits · ${blockCount(need)}`;
       else status = over ? `${over} over · ${blockCount(need)}` : blockCount(need);
+      if (save.role === 'embedding' && positiveInt(save.sheet?.embedding_length)) status = `${dims(save.sheet.embedding_length)} · ${status}`;
       const row = clone('shelf-row').firstElementChild;
       row.dataset.memoryPreviewRow = index;
       row.tabIndex = 0;
@@ -319,7 +473,11 @@
       opener.setAttribute('aria-label', `Open model details for ${opener.textContent}`);
       const button = writeRow(row, slot, opener, status);
       button.dataset.memorySave = index; button.disabled = !allowed;
-      opener.addEventListener('click', () => openSaveSheet(save, need, status, button));
+      if (dimensionWarning(save, card)) {
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-controls', saveDialog.id);
+      }
+      opener.addEventListener('click', () => openSaveSheet(save, slot, status, data));
       list.append(row);
     });
     replaceRows(fragment);
@@ -439,16 +597,28 @@
     if (!active() || busy || !current?.card?.ok) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
+    const fromSheet = saveSheetBody.contains(report);
+    if (fromSheet) report.hidden = false;
     setBusy(true); feedback.textContent = report.textContent = 'Working…';
-    let message = '';
+    const unavailable = 'Memory could not be changed. Please try again.';
+    let message = '', invalidSettings = false;
     try {
       const response = await fetch(path, { method:'PUT', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload) });
-      const value = await response.json();
-      if (!response.ok || value.ok === false || value.converged === false) message = sentence(value);
-    } catch (_) { message = 'Memory could not be changed. Please try again.'; }
-    await refresh(path === '/memory/edition');
-    if (active()) feedback.textContent = report.textContent = message;
-    setBusy(false);
+      const text = (await response.text()).trim();
+      invalidSettings = fromSheet && response.status === 422;
+      try {
+        const value = JSON.parse(text);
+        if (!response.ok || !value || typeof value !== 'object' || value.ok === false || value.converged === false) message = sentence(value, unavailable);
+      } catch (_) {
+        const plain = response.headers.get('content-type')?.startsWith('text/plain');
+        message = !response.ok && plain && text ? text : unavailable;
+      }
+    } catch (_) { message = unavailable; }
+    try {
+      // C1 rejects 422 settings before entering the write transaction; leave them editable.
+      if (!invalidSettings) await refresh(path === '/memory/edition');
+      if (active()) feedback.textContent = report.textContent = message;
+    } finally { setBusy(false); }
   }
   async function runNap() {
     if (!showingNap() || busy || !current?.card?.ok) return;
@@ -479,7 +649,10 @@
     if (eject && !eject.disabled) change(`/memory/slot/${eject.dataset.memoryEject}`, {model:null});
     if (save && !save.disabled) {
       const item = current?.library?.value?.saves?.[Number(save.dataset.memorySave)], slot = roles[item?.role];
-      if (item && slot) change(`/memory/slot/${slot}`, {model:item.file});
+      if (item && slot) {
+        if (dimensionWarning(item, current?.card?.value)) save.closest('[data-memory-preview-row]').querySelector('[data-memory-save-opener]').click();
+        else change(`/memory/slot/${slot}`, {model:item.file});
+      }
     }
   });
   content.addEventListener('click', event => {
