@@ -171,6 +171,11 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
 .noesis-place-label > span, .memory-pane__head > span { text-transform: uppercase; font-size: var(--font-size-sm); font-weight: 600; }
 [data-box-sync-selection], [data-box-sync-feedback] { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); margin: 0; }
 [data-box-sync-selection]:empty, [data-box-sync-readout]:empty { display: none; }
+.noesis-box-sync-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+@media (max-width: 640px) {
+  .noesis-box-sync-actions { flex-direction: column; }
+  [data-box-sync-link-action] > button { width: 100%; }
+}
 .noesis-path {
   display: inline-block;
   min-width: 0;
@@ -184,7 +189,8 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
 }
 .noesis-folder-rows { display: grid; gap: var(--theme-spacing-sm); padding: 0; margin: 0; list-style: none; }
 .noesis-folder-rows:empty, [data-box-sync-house-feedback]:empty,
-[data-box-sync-save-feedback]:empty, [data-box-sync-record-feedback]:empty { display: none; }
+[data-box-sync-save-feedback]:empty, [data-box-sync-record-feedback]:empty,
+[data-box-sync-link-feedback]:empty { display: none; }
 .noesis-typed-folder, .noesis-typed-input-row, .noesis-typed-result {
   display: flex;
   align-items: center;

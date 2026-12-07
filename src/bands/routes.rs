@@ -23,6 +23,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/backups/box-sync/push", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BOX_SYNC_PUSH, &headers, body).await
         }))
+        .route("/api/backups/box-sync/link", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
+            backup_post(&machine, "/api/v1/storage/backup/box-sync/link", &headers, body).await
+        }))
         .route("/api/backups/box-sync/last-copy", get(backup_last_copy))
         .route("/static/backups.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/backups.js"))
@@ -593,7 +596,7 @@ async fn backup_get(machine: &Machine, path: &'static str, unavailable: &str) ->
 }
 async fn backup_post(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Bytes) -> Response {
     // The shared folders door can also save. Caduceus alone judges attendance
-    // and owns the selection, copy, and their deeds.
+    // and owns the selection, copy, link, and their deeds.
     if path != caduceus::BACKUP_LOCAL_FOLDERS && !mutation_allowed(headers) {
         return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
     }

@@ -263,6 +263,7 @@
   function wireBoxSync() {
     const select = name => pane.querySelector(`[data-box-sync-${name}]`);
     const selection = select('selection'), choose = select('choose'), copy = select('copy');
+    const linkAction = select('link-action'), link = linkAction.querySelector('button');
     const state = select('state'), mark = select('mark');
     const feedback = select('feedback'), copyResult = select('result'), readout = select('readout');
     const record = select('record'), facts = select('facts'), recordFeedback = select('record-feedback');
@@ -277,6 +278,10 @@
     const typedPath = inside('typed-path'), typedMessage = inside('typed-message');
     const form = inside('form'), save = inside('save'), cancel = inside('cancel');
     const houseFeedback = inside('house-feedback'), saveFeedback = inside('save-feedback');
+    const linkDialog = document.querySelector('[data-box-sync-link-dialog]');
+    const linkPart = name => linkDialog.querySelector(`[data-box-sync-link-${name}]`);
+    const linkForm = linkPart('form'), linkPin = linkPart('pin'), linkFeedback = linkPart('feedback');
+    const linkCancel = linkPart('cancel'), linkSubmit = linkPart('submit');
     const selectionPath = '/api/backups/box-sync/folders';
     const listPath = '/api/backups/local-folders';
     const empty = 'No folders chosen yet.';
@@ -286,10 +291,19 @@
     const renew = messages['caduceus-administrative-pin-required'];
     const houseFailed = 'The folder list could not be read right now. Refresh and try again.';
     const checkFailed = 'That folder could not be checked right now. Try again.';
+    const linkFailed = 'This box could not link to your HomeServer. Try again.';
+    const pinRequired = 'Enter your HomeServer PIN.';
+    const linkFailures = new Map([
+      ['box-sync-link-pin-wrong', 'That HomeServer PIN did not match. Try again.'],
+      ['box-sync-link-pin-required', pinRequired],
+      ['box-sync-home-unproven', messages['mirror-home-unproven']],
+    ]);
+    const needsLink = new Set(['box-sync-credential-unavailable', 'box-sync-peer-unknown']);
+    const linkFirst = 'Use Link to HomeServer to connect this box first.';
     const copyFailures = new Map([
       ['box-sync-home-unproven', messages['mirror-home-unproven']],
-      ['box-sync-credential-unavailable', 'This box could not connect securely to HomeServer. Check that this box is linked to your HomeServer.'],
-      ['box-sync-peer-unknown', 'Your HomeServer does not know this box yet. On your HomeServer, open Backups and add this box.'],
+      ['box-sync-credential-unavailable', 'This box could not connect securely to your HomeServer.'],
+      ['box-sync-peer-unknown', 'Your HomeServer did not recognize this box.'],
       ['box-sync-rsync-failed', 'The copy did not finish. Try again.'],
     ]);
     const pathFailures = new Map([
@@ -301,13 +315,19 @@
     const relativePath = value => typeof value === 'string' && value.length > 0 && !value.startsWith('/');
     const fullPath = value => typeof value === 'string' && value.startsWith('/');
     let saved = null, draft = null, copyRecord = null;
-    let selectionTurn = 0, recordTurn = 0, viewTurn = 0, showing = false;
-    let saving = false, copying = false;
+    let linked;
+    let selectionTurn = 0, recordTurn = 0, viewTurn = 0, linkTurn = 0, showing = false;
+    let saving = false, copying = false, linking = false;
     const inView = () => showing && active();
 
     function controls() {
-      choose.disabled = saved === null || copying || saving;
-      copy.disabled = !saved?.size || copying || saving;
+      const unlinked = linked === false;
+      choose.disabled = saved === null || copying || saving || linking;
+      copy.hidden = unlinked;
+      copy.disabled = unlinked || !saved?.size || copying || saving || linking;
+      linkAction.hidden = !unlinked;
+      link.disabled = copying || saving || linking;
+      linkPin.readOnly = linkSubmit.disabled = linkCancel.disabled = linking;
       save.disabled = !draft || saving || draft.checking ||
         (saved !== null && saved.size === draft.folders.size && [...saved.keys()].every(path => draft.folders.has(path)));
       cancel.disabled = saving;
@@ -335,7 +355,10 @@
       add(parent, 'code', path).className = 'noesis-path';
     }
     function drawState() {
-      if (!inView() || (!copying && (saved === null || copyRecord === null))) { drawMark(state); return; }
+      if (!inView()) { drawMark(state); return; }
+      if (linked === false) { drawMark(state, mark, 'stopped', 'Not linked to HomeServer'); return; }
+      if (!copying && linked === true) { drawMark(state, mark, 'good', 'Ready'); return; }
+      if (!copying && (saved === null || copyRecord === null)) { drawMark(state); return; }
       const [tone, word] = copying ? ['moving', 'Copying']
         : !saved.size ? ['idle', 'Not copied']
         : copyRecord.stopped ? ['stopped', 'Not copied']
@@ -354,11 +377,16 @@
       document.dispatchEvent(new CustomEvent('noesis:backups-folders', {detail: {count: saved?.size ?? null}}));
     }
     async function refreshSelection() {
-      const turn = ++selectionTurn;
+      const turn = ++selectionTurn, linkRead = linkTurn;
       projectSaved(null, 'Loading…');
       try {
         const result = await post(selectionPath, {action: 'get'});
         if (!inView() || selectionTurn !== turn) return;
+        // Older folders replies omit linked. An outstanding read is not newer
+        // than a link success or a copy that discovers an unlinked box.
+        if (linkTurn === linkRead && result.ok && typeof result.value?.linked === 'boolean') {
+          linked = result.value.linked;
+        }
         projectSaved(selected(result), result.forbidden ? renew : readFailed, 'refusal');
       } catch (_) {
         if (inView() && selectionTurn === turn) line(selection, readFailed, 'refusal');
@@ -538,7 +566,7 @@
       controls();
     }
     choose.addEventListener('click', () => {
-      if (!inView() || choose.disabled || draft) return;
+      if (!inView() || choose.disabled || draft || linkDialog.open) return;
       draft = {folders: new Map(saved), house: null, prefix: null, checking: false};
       controls();
       dialog.showModal();
@@ -582,6 +610,64 @@
       }
     });
 
+    function clearLinkForm() {
+      linkPin.value = '';
+      linkFeedback.textContent = '';
+    }
+    function closeLink() {
+      clearLinkForm();
+      if (linkDialog.open) linkDialog.close();
+    }
+    link.addEventListener('click', () => {
+      if (!inView() || linked !== false || link.disabled || draft || linkDialog.open) return;
+      clearLinkForm();
+      linkDialog.showModal();
+      linkPin.focus();
+    });
+    linkCancel.addEventListener('click', closeLink);
+    linkDialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      if (!linking) closeLink();
+    });
+    linkDialog.addEventListener('close', () => { if (!linkDialog.open) clearLinkForm(); });
+    linkForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!inView() || !linkDialog.open || linking) { linkPin.value = ''; return; }
+      if (linkPin.value === '') {
+        line(linkFeedback, pinRequired, 'refusal');
+        linkPin.focus();
+        return;
+      }
+      const turn = viewTurn;
+      let accepted = false;
+      linking = true; controls();
+      line(linkFeedback, 'Linking…');
+      try {
+        const pending = post('/api/backups/box-sync/link', {flags: {inlet: {pin: linkPin.value}}});
+        linkPin.value = '';
+        const result = await pending;
+        if (!inView() || turn !== viewTurn || !linkDialog.open) return;
+        if (result.ok) {
+          linked = true;
+          accepted = true;
+          linkTurn++;
+          clearCopy();
+          closeLink();
+        } else {
+          line(linkFeedback, linkFailures.get(result.signal) || (result.forbidden ? renew : linkFailed), 'refusal');
+        }
+      } catch (_) {
+        if (inView() && turn === viewTurn && linkDialog.open) line(linkFeedback, linkFailed, 'refusal');
+      } finally {
+        linking = false; controls(); drawState();
+        if (inView()) {
+          if (turn !== viewTurn) void refreshSelection();
+          else if (accepted) (copy.disabled ? choose : copy).focus();
+          else if (linkDialog.open) linkPin.focus();
+        }
+      }
+    });
+
     function copyNumbers({fileCount, totalBytes}) {
       const parts = [];
       if (Number.isFinite(fileCount)) parts.push(`${fileCount.toLocaleString('en-US')} ${fileCount === 1 ? 'file' : 'files'}`);
@@ -590,7 +676,7 @@
       return parts.join(' · ');
     }
     copy.addEventListener('click', async () => {
-      if (!inView() || copy.disabled || draft) return;
+      if (!inView() || copy.disabled || draft || linkDialog.open) return;
       const turn = viewTurn;
       copying = true; controls(); drawState();
       showCopy('Copying to HomeServer…');
@@ -598,12 +684,16 @@
         const result = await post('/api/backups/box-sync/push', {});
         if (turn !== viewTurn || !inView()) return;
         if (result.ok && result.value.outcome === 'ok') showCopy('Copied to HomeServer.', 'line', copyNumbers(result.value));
-        else if (result.signal === 'box-sync-no-folders') showCopy(empty, 'empty');
+        else if (needsLink.has(result.signal)) {
+          linked = false;
+          linkTurn++;
+          showCopy(linkFirst, 'refusal');
+        } else if (result.signal === 'box-sync-no-folders') showCopy(empty, 'empty');
         else showCopy(result.forbidden ? renew : copyFailures.get(result.signal) || copyUnconfirmed, 'refusal');
       } catch (_) {
         if (turn === viewTurn && inView()) showCopy(copyUnconfirmed, 'refusal');
       } finally {
-        copying = false; controls();
+        copying = false; controls(); drawState();
         if (inView() && turn !== viewTurn) clearCopy();
         void refreshRecord();
       }
@@ -611,8 +701,9 @@
     function leave() {
       if (!showing) return;
       showing = false;
+      linked = undefined;
       viewTurn++; selectionTurn++; recordTurn++;
-      clearCopy(); clearRecord(); closeChooser();
+      clearCopy(); clearRecord(); closeChooser(); closeLink();
       projectSaved(null);
     }
     return {refresh, leave};

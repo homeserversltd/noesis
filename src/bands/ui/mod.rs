@@ -158,9 +158,14 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 div data-box-sync-state hidden {}
                                 template data-box-sync-mark { (StatusMark::new(MarkTone::Idle, "Not copied")) }
                                 div data-box-sync-selection {}
-                                (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
-                                    ..ActionRow::new(Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Choose folders") },
-                                        Button { button_type: true, disabled: true, ..Button::new("Copy to HomeServer now") }) })
+                                div class="noesis-box-sync-actions" {
+                                    (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
+                                        ..ActionRow::new(Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Choose folders") },
+                                            Button { button_type: true, disabled: true, ..Button::new("Copy to HomeServer now") }) })
+                                    div data-box-sync-link-action hidden {
+                                        (Button { button_type: true, tone: Some(ButtonTone::Primary), ..Button::new("Link to HomeServer") })
+                                    }
+                                }
                                 p data-box-sync-feedback role="status" aria-live="polite" hidden {
                                     span data-box-sync-result {}
                                     span data-box-sync-readout {}
@@ -241,6 +246,23 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         form class="crown-dialog__actions" data-box-sync-form method="dialog" {
                             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-cancel")], confirm: vec![marker("data-box-sync-save")], ..Default::default() },
                                 ..ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true, ..Button::new("Save") }) })
+                        }
+                    }
+                    dialog class="crown-dialog" data-size="small" data-box-sync-link-dialog data-admin-only aria-labelledby="box-sync-link-title" aria-describedby="box-sync-link-intro" {
+                        h2 class="crown-dialog__title" id="box-sync-link-title" { "Link to HomeServer" }
+                        form class="crown-dialog__body" data-box-sync-link-form method="dialog" autocomplete="off" {
+                            div class="ux-stack" {
+                                p id="box-sync-link-intro" { "Enter your HomeServer PIN to allow this box to copy folders to your HomeServer." }
+                                label class="ui-input-wrapper ui-input-label" {
+                                    "HomeServer PIN"
+                                    input class="ui-input" data-box-sync-link-pin type="password" autocomplete="off" autofocus;
+                                }
+                                p data-box-sync-link-feedback role="status" aria-live="polite" {}
+                            }
+                            div class="crown-dialog__actions" {
+                                (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-link-cancel")], confirm: vec![marker("data-box-sync-link-submit")], ..Default::default() },
+                                    ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Link")) })
+                            }
                         }
                     }
                     dialog class="crown-dialog" data-size="medium" data-backups-choice data-admin-only aria-label="Choose a USB drive" {
