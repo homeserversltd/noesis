@@ -842,6 +842,8 @@ async fn delete_named_secret(State(machine): State<Arc<Machine>>, headers: Heade
 
     let payload = json!({"name": name}).to_string().into_bytes();
     let Ok(reply) = machine.client.request(Method::POST, caduceus::KEYMAN_SECRET_DELETE, Some(payload), &headers).await else {
+        // A lost reply does not say whether the deletion reached the vault.
+        let _ = machine.refresh_secrets().await;
         return outcome(StatusCode::SERVICE_UNAVAILABLE, false, "caduceus-unreachable");
     };
     let status = reply.status;
@@ -868,7 +870,11 @@ async fn delete_named_secret(State(machine): State<Arc<Machine>>, headers: Heade
         };
         (ok, signal)
     };
-    let _ = machine.refresh_secrets().await;
+    // Do not signal removal while projection still holds the last good list.
+    let readback = machine.refresh_secrets().await;
+    if ok && readback.is_err() {
+        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, "noesis-secret-delete-readback-unavailable");
+    }
     let status = if ok { StatusCode::OK }
         else if status.is_client_error() || status.is_server_error() { status }
         else { StatusCode::BAD_GATEWAY };

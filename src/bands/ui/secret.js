@@ -102,6 +102,7 @@
       case 'keyman-secret-value-invalid': return "The value can't contain quotes or line breaks, and is at most 511 bytes.";
       case 'keyman-secret-request-invalid': return 'Check the name, description and value, then try again.';
       case 'keyman-secret-not-found': return 'That key no longer exists.';
+      case 'noesis-secret-delete-readback-unavailable': return 'The key was deleted, but the list hasn’t refreshed yet.';
       case 'noesis-secret-delete-refused':
       case 'noesis-secret-delete-reply-invalid': return 'The box did not confirm deletion. Please try again.';
       case 'noesis-secret-register-unavailable':
