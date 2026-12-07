@@ -130,6 +130,7 @@
   const updatesEmpty = document.querySelector('[data-updates-empty]');
   const updateCard = document.querySelector('[data-update-status-card]');
   const updateNow = updateCard.querySelector('[data-update-now] button');
+  const updateCheck = updateCard.querySelector('[data-update-check] button');
   const updateTimer = updateCard.querySelector('[data-update-timer]');
   const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
@@ -233,13 +234,28 @@
   }
   const updateReplyOK = value => value?.ok === true && value.converged !== false &&
     (value.doorSignal === undefined || value.doorSignal === 'none');
+  async function readUpdateJSON(path, init) {
+    try {
+      const response = await fetch(path, { cache: 'no-store', ...init });
+      return response.ok ? await response.json() : null;
+    } catch (_) { return null; }
+  }
+  function postUpdateJSON(path, payload) {
+    return readUpdateJSON(path, { method: 'POST', headers: actionHeaders(), body: JSON.stringify(payload) });
+  }
+  async function readUpdateSafeModules() {
+    const receipt = await postUpdateJSON(updateModuleModePath, {});
+    return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) ? receipt.safe_modules : null;
+  }
   function updateRunTime(value) {
-    const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value?.trim() ?? '');
+    if (typeof value !== 'string') return null;
+    const match = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(Z|[+-]\d{2}:?\d{2})?)?$/i.exec(value.trim());
     if (!match) return null;
     const [, day, clock, zone] = match;
     const time = Date.parse(clock ? `${day}T${clock}${zone || 'Z'}` : day);
     return Number.isFinite(time) ? time : null;
   }
+  const updateLocalTime = time => time === null ? 'Time unavailable' : new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
   function disableUpdateSwitch(control, disabled) {
     control.disabled = disabled;
     control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
@@ -249,6 +265,7 @@
   }
   function disableUpdateControls(now, timer = now) {
     updateNow.disabled = now || !!updateWatch;
+    updateCheck.disabled = statusActionBusy || !!updateWatch;
     disableUpdateSwitch(updateTimer, timer);
     syncSafeModeControl();
   }
@@ -265,32 +282,35 @@
       (run.finished_at == null || typeof run.finished_at === 'string') &&
       (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
       Array.isArray(run.failures) && run.failures.every(failure => typeof failure?.module === 'string' && typeof failure.signal === 'string'));
+  const recentUpdateRuns = history => history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
+    .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10);
   function renderUpdateStatus(status, history, service, waiting, headline) {
     const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
     const historyReady = updateHistoryReady(history);
-    const runs = historyReady ? history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
-      .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10) : [];
+    const runs = historyReady ? recentUpdateRuns(history) : [];
     const latest = runs[0];
     const outcome = runs.every(run => run.time !== null) ? latest?.outcome : null;
-    const localTime = time => new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
+
     const headlineReady = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
     const headlineLine = updateCard.querySelector('[data-update-headline]');
     headlineLine.textContent = headlineReady ? headline.headline : 'Update status unavailable';
     headlineLine.dataset.state = headlineReady ? headline.state : 'unavailable';
     updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
-      ? `Last update: ${localTime(latest.time)}` : 'Last update time unavailable';
+      ? `Last update: ${updateLocalTime(latest.time)}` : 'Last update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
     strip.textContent = !historyReady ? 'History unavailable' : runs.length ? '' : 'No update runs recorded';
     runs.forEach((run, index) => {
-      const mark = document.createElement('span');
+      const mark = document.createElement('button');
+      mark.type = 'button';
       const word = run.outcome ?? 'unknown';
       const [symbol, tone] = word === 'ok' ? ['✓', 'success'] : word === 'failed' ? ['×', 'danger'] : ['?', 'secondary'];
       mark.className = `ui-badge ui-badge--small ui-badge--${tone}`;
-      mark.title = `${run.time === null ? 'Time unavailable' : localTime(run.time)} · ${word}`;
-      mark.setAttribute('role', 'img');
+      mark.title = `${updateLocalTime(run.time)} · ${word}`;
+      mark.setAttribute('aria-haspopup', 'dialog');
       mark.setAttribute('aria-label', mark.title);
       mark.textContent = symbol;
+      mark.addEventListener('click', () => openUpdateHistory(mark, run.run_id));
       if (index) strip.append(document.createTextNode(' '));
       strip.append(mark);
     });
@@ -332,14 +352,8 @@
     const waiting = loadUpdates();
     const generation = updatesGeneration;
     const current = () => admin() && generation === updatesGeneration;
-    const read = async path => {
-      try {
-        const response = await fetch(path, { cache: 'no-store' });
-        return response.ok ? await response.json() : null;
-      } catch (_) { return null; }
-    };
     const status = Promise.all([
-      read(updateStatusPath), readUpdateHistory(current).catch(() => null), read('/update/service'), waiting, read('/update/headline'),
+      readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), readUpdateJSON('/update/service'), waiting, readUpdateJSON('/update/headline'),
     ]).then(([status, history, service, count, headline]) => {
       if (!current()) return;
       renderUpdateStatus(status, history, service, count, headline);
@@ -349,22 +363,258 @@
     const mode = updatesActive() ? (async () => {
       safeModeReading = true;
       syncSafeModeControl();
-      let observed = null;
-      try {
-        const response = await fetch(updateModuleModePath, {
-          method: 'POST', headers: actionHeaders(), body: '{}',
-        });
-        const receipt = response.ok ? await response.json() : null;
-        if (updateReplyOK(receipt) && Array.isArray(receipt.safe_modules)) {
-          observed = receipt.safe_modules.includes('harmonia') ? 'safe' : 'developer';
-        }
-      } catch (_) { /* Only Safe mode is unavailable. */ }
+      const modules = await readUpdateSafeModules();
+      const observed = modules === null ? null : modules.includes('harmonia') ? 'safe' : 'developer';
       if (!current() || !updatesActive()) return;
       renderSafeMode(observed);
       return observed;
     })() : null;
     return { status, mode };
   }
+  const modulesModal = document.querySelector('[data-update-modules-modal]');
+  const modulesBody = modulesModal.querySelector('[data-update-modules-body]');
+  const modulesFeedback = modulesModal.querySelector('[data-update-modules-feedback]');
+  const historyModal = document.querySelector('[data-update-history-modal]');
+  const historyBody = historyModal.querySelector('[data-update-history-body]');
+  const historyButton = updateCard.querySelector('[data-update-history-open] button');
+  const historyTabs = [...historyModal.querySelectorAll('[data-update-history-view]')];
+  const ledgerControls = historyModal.querySelector('[data-update-ledger-controls]');
+  const ledgerFilter = ledgerControls.querySelector('[data-update-ledger-module]');
+  const ledgerPrev = ledgerControls.querySelector('[data-update-ledger-prev]');
+  const ledgerNext = ledgerControls.querySelector('[data-update-ledger-next]');
+  const ledgerPage = ledgerControls.querySelector('[data-update-ledger-page]');
+  let updateModalTrigger = null, modulesTurn = 0, moduleSaving = false, historyView = null;
+  const updateModalActive = modal => updatesActive() && modal.classList.contains('open');
+  function closeUpdateModal(modal, restoreFocus = true) {
+    if (!modal.classList.contains('open')) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    if (modal === modulesModal) {
+      modulesTurn++;
+      modulesBody.replaceChildren();
+      modulesFeedback.textContent = '';
+    } else {
+      historyView = null;
+      historyBody.replaceChildren();
+      ledgerFilter.length = 1;
+      ledgerPage.textContent = '';
+    }
+    if (restoreFocus && updatesActive()) (updateModalTrigger?.isConnected ? updateModalTrigger : historyButton).focus();
+    updateModalTrigger = null;
+  }
+  function openUpdateModal(modal, trigger) {
+    if (!updatesActive()) return false;
+    closeUpdateModal(modal === modulesModal ? historyModal : modulesModal, false);
+    updateModalTrigger = trigger;
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    modal.querySelector('[data-modal-close]').focus();
+    return true;
+  }
+  for (const modal of [modulesModal, historyModal]) {
+    modal.querySelector('[data-modal-close]').addEventListener('click', () => closeUpdateModal(modal));
+  }
+  document.addEventListener('noesis:admin-exit', () => {
+    closeUpdateModal(modulesModal, false);
+    closeUpdateModal(historyModal, false);
+  });
+  function updateText(tag, value) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    return node;
+  }
+  function updateCopy(value) {
+    const button = updateText('button', 'Copy');
+    button.type = 'button';
+    button.className = 'ui-button ui-button--secondary ui-button--small';
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(value); button.textContent = 'Copied'; }
+      catch (_) { button.textContent = 'Copy unavailable'; }
+    });
+    return button;
+  }
+  async function readUpdateModules() {
+    const receipt = await readUpdateJSON('/update/modules');
+    return updateReplyOK(receipt) && Array.isArray(receipt.modules) && receipt.modules.every(row =>
+      typeof row?.id === 'string' && row.id && typeof row.enabled === 'boolean') ? receipt.modules : null;
+  }
+  async function loadModuleControls(change) {
+    const turn = ++modulesTurn;
+    modulesBody.textContent = 'Loading update modules…';
+    const [modules, safeModules] = await Promise.all([readUpdateModules(), readUpdateSafeModules()]);
+    if (turn !== modulesTurn || !updateModalActive(modulesModal)) return;
+    if (change) {
+      const observed = change.kind === 'enabled' ? modules?.find(row => row.id === change.id)?.enabled
+        : safeModules?.includes(change.id);
+      modulesFeedback.textContent = change.accepted && observed === change.requested ? '' : 'Module change could not be confirmed.';
+      if (change.kind === 'safe' && change.id === 'harmonia') {
+        renderSafeMode(safeModules === null ? null : safeModules.includes('harmonia') ? 'safe' : 'developer');
+      }
+    }
+    if (!modules?.length) {
+      modulesBody.textContent = modules === null ? 'Update modules unavailable.' : 'No update modules found.';
+      return;
+    }
+    const list = document.createElement('ul');
+    list.className = 'ux-stack';
+    const template = modulesModal.querySelector('[data-update-module-row]');
+    for (const module of modules) {
+      const row = template.content.firstElementChild.cloneNode(true);
+      const fallback = () => module.id.replace(/-/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
+      const title = (typeof module.title === 'string' && module.title.trim()) || fallback();
+      row.querySelector('[data-update-module-title]').textContent = title;
+      const summary = row.querySelector('[data-update-module-summary]');
+      summary.textContent = typeof module.summary === 'string' ? module.summary : '';
+      summary.hidden = !summary.textContent;
+      for (const [kind, value, available, label] of [
+        ['enabled', module.enabled, /^[a-z][a-z0-9-]{0,63}$/.test(module.id), 'Enabled'],
+        ['safe', safeModules?.includes(module.id) ?? false, safeModules !== null, 'Safe mode'],
+      ]) {
+        const control = row.querySelector(`[data-update-module-${kind}]`);
+        control.checked = value;
+        control.setAttribute('aria-label', `${title}: ${label}`);
+        disableUpdateSwitch(control, !available);
+        control.addEventListener('change', () => {
+          const requested = control.checked;
+          control.checked = value;
+          if (available && requested !== value) saveModuleControl(module.id, kind, requested);
+        });
+      }
+      list.append(row);
+    }
+    modulesBody.replaceChildren(list);
+    if (safeModules === null) modulesBody.prepend(updateText('p', 'Safe mode status unavailable.'));
+  }
+  async function saveModuleControl(id, kind, requested) {
+    if (!admin() || !updateModalActive(modulesModal) || moduleSaving) return;
+    const attempt = adminAttempt;
+    moduleSaving = true;
+    modulesFeedback.textContent = 'Saving module settings…';
+    modulesBody.querySelectorAll('input').forEach(control => disableUpdateSwitch(control, true));
+    const receipt = await (kind === 'enabled'
+      ? postUpdateJSON(`/update/modules/${encodeURIComponent(id)}`, { enabled: requested })
+      : postUpdateJSON(updateModuleModePath, { module: id, mode: requested ? 'safe' : 'developer' }));
+    moduleSaving = false;
+    if (updateModalActive(modulesModal)) {
+      const current = attempt === adminAttempt;
+      if (!current) modulesFeedback.textContent = '';
+      await loadModuleControls(current ? { id, kind, requested, accepted: updateReplyOK(receipt) } : null);
+    } else if (updatesActive() && kind === 'safe' && id === 'harmonia') {
+      loadUpdateStatus();
+    }
+  }
+  updateCard.querySelector('[data-update-modules-open] button').addEventListener('click', event => {
+    if (!openUpdateModal(modulesModal, event.currentTarget)) return;
+    if (moduleSaving) modulesFeedback.textContent = 'Saving module settings…';
+    else loadModuleControls();
+  });
+  const historyViewActive = view => historyView === view && updateModalActive(historyModal);
+  async function renderRecentRuns(view, selectedRun) {
+    const current = () => historyViewActive(view);
+    const history = await readUpdateHistory(current).catch(() => null);
+    if (!current()) return;
+    if (!updateHistoryReady(history)) { historyBody.textContent = 'Update history unavailable.'; return; }
+    const runs = recentUpdateRuns(history);
+    if (!runs.length) { historyBody.textContent = 'No update runs recorded.'; return; }
+    const list = document.createElement('ol');
+    list.className = 'ux-stack';
+    let target = null;
+    for (const run of runs) {
+      const row = document.createElement('li');
+      const outcome = run.outcome === 'ok' ? 'OK' : run.outcome === 'failed' ? 'Failed' : 'Unknown';
+      row.append(updateText('strong', `${updateLocalTime(run.time)} · ${outcome}`));
+      if (run.run_id === selectedRun) {
+        target = row;
+        row.tabIndex = -1;
+        row.setAttribute('aria-current', 'true');
+        const selected = updateText('span', 'Selected run');
+        selected.className = 'ui-badge ui-badge--small ui-badge--primary';
+        row.append(' ', selected);
+      }
+      row.append(updateText('p', `Duration: ${run.duration_ms == null ? '—' : `${run.duration_ms} ms`} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`));
+      for (const failure of run.failures) {
+        const signal = `${failure.module}: ${failure.signal}`;
+        const line = updateText('p', signal);
+        line.append(' ', updateCopy(signal));
+        row.append(line);
+      }
+      list.append(row);
+    }
+    historyBody.replaceChildren(list);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+  }
+  async function loadUpdateLedger(view, page) {
+    const turn = ++view.turn;
+    const module = ledgerFilter.value;
+    ledgerPrev.disabled = ledgerNext.disabled = true;
+    ledgerPage.textContent = '';
+    historyBody.textContent = 'Loading receipt ledger…';
+    const receipt = await postUpdateJSON('/update/ledger', { page, per_page: 10, ...(module ? { module } : {}) });
+    if (!historyViewActive(view) || view.turn !== turn) return;
+    if (!updateReplyOK(receipt) || !Array.isArray(receipt.entries) || !Number.isSafeInteger(receipt.page) || receipt.page < 1 ||
+        !Number.isSafeInteger(receipt.totalPages) || receipt.totalPages < 0 || !Number.isSafeInteger(receipt.totalEntries) || receipt.totalEntries < 0 ||
+        !receipt.entries.every(row => typeof row?.entry?.module_id === 'string' && typeof row.entry.ok === 'boolean')) {
+      historyBody.textContent = 'Receipt ledger unavailable.';
+      return;
+    }
+    view.page = receipt.page;
+    ledgerPage.textContent = `Page ${view.page} of ${Math.max(1, receipt.totalPages)} (${receipt.totalEntries} entries)`;
+    ledgerPrev.disabled = view.page <= 1;
+    ledgerNext.disabled = view.page >= receipt.totalPages;
+    if (!receipt.entries.length) { historyBody.textContent = 'No receipt entries.'; return; }
+    const list = document.createElement('ul');
+    list.className = 'ux-stack';
+    for (const { entry } of receipt.entries) {
+      const row = document.createElement('li');
+      const title = `${updateLocalTime(updateRunTime(entry.recorded_at))} · ${entry.module_id} · ${entry.ok ? 'OK' : 'Failed'}`;
+      const details = [`Changed: ${entry.changed === true ? 'Yes' : entry.changed === false ? 'No' : '—'}`];
+      if (entry.first_missing_signal && entry.first_missing_signal !== 'none') details.push(`Signal: ${entry.first_missing_signal}`);
+      if (entry.error) details.push(`Error: ${entry.error}`);
+      if (entry.step) details.push(`Step: ${entry.step}`);
+      row.append(updateText('strong', title), ...details.map(detail => updateText('p', detail)));
+      if (!entry.ok) row.append(updateCopy([title, ...details].join('\n')));
+      list.append(row);
+    }
+    historyBody.replaceChildren(list);
+  }
+  function showHistoryView(kind, runId = null) {
+    if (!updateModalActive(historyModal)) return;
+    const view = historyView = { kind, turn: 0, page: 1 };
+    for (const button of historyTabs) {
+      const active = button.dataset.updateHistoryView === kind;
+      button.setAttribute('aria-pressed', String(active));
+      button.classList.toggle('ui-button--primary', active);
+      button.classList.toggle('ui-button--secondary', !active);
+    }
+    ledgerControls.hidden = kind !== 'ledger';
+    if (kind === 'runs') {
+      historyBody.textContent = 'Loading update history…';
+      renderRecentRuns(view, runId);
+    } else {
+      ledgerFilter.length = 1;
+      ledgerFilter.value = '';
+      ledgerFilter.disabled = true;
+      readUpdateModules().then(modules => {
+        if (!historyViewActive(view) || !modules?.length) return;
+        for (const { id } of modules) ledgerFilter.append(new Option(id, id));
+        ledgerFilter.disabled = false;
+      });
+      loadUpdateLedger(view, 1);
+    }
+  }
+  function openUpdateHistory(trigger, runId) {
+    if (openUpdateModal(historyModal, trigger)) showHistoryView('runs', runId);
+  }
+  historyButton.addEventListener('click', () => openUpdateHistory(historyButton));
+  historyTabs.forEach(button => button.addEventListener('click', () => showHistoryView(button.dataset.updateHistoryView)));
+  function pageUpdateLedger(change) {
+    const view = historyView;
+    if (view?.kind === 'ledger' && historyViewActive(view)) loadUpdateLedger(view, change ? view.page + change : 1);
+  }
+  ledgerFilter.addEventListener('change', () => pageUpdateLedger(0));
+  ledgerPrev.addEventListener('click', () => pageUpdateLedger(-1));
+  ledgerNext.addEventListener('click', () => pageUpdateLedger(1));
   const updateSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const watchCurrent = watch => updateWatch === watch && admin() && watch.attempt === adminAttempt;
   function watchMessage(watch, message, clock = false) {
@@ -532,6 +782,22 @@
     if (!updateWatch) updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
   }
   updateNow.addEventListener('click', updateNowAction);
+  updateCheck.addEventListener('click', async () => {
+    if (!admin() || !updatesActive() || updateCheck.disabled) return;
+    const attempt = adminAttempt;
+    statusActionBusy = true;
+    disableUpdateControls(true);
+    updateCheck.setAttribute('aria-busy', 'true');
+    updateFeedback.textContent = 'Checking for updates…';
+    const receipt = await postUpdateJSON('/update/check');
+    statusActionBusy = false;
+    updateCheck.removeAttribute('aria-busy');
+    if (!admin()) return;
+    if (attempt === adminAttempt) {
+      updateFeedback.textContent = updateReplyOK(receipt) ? 'Update check complete.' : 'Update check could not be confirmed.';
+    }
+    loadUpdateStatus();
+  });
   updateTimer.addEventListener('change', () => {
     const requested = updateTimer.checked;
     updateTimer.checked = timerEnabled === true;

@@ -295,6 +295,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
+                (update_modals())
                 div class="modal-backdrop" data-secrets-modal-backdrop aria-hidden="true" {
                     section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
                         h2 id="secrets-modal-title" { "Secrets" }
@@ -711,6 +712,7 @@ fn memory_panel(state: &Document) -> Markup {
 }
 fn update_status_card() -> Markup {
     let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now (?)") };
+    let secondary = |label| Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new(label) };
     let timer = Switch {
         label: "Automatic updates".into(),
         description: Some("Install available updates automatically on schedule.".into()),
@@ -727,7 +729,12 @@ fn update_status_card() -> Markup {
             p { small data-update-last { "Last update time unavailable" } }
             p data-update-history aria-label="Recent update runs" { "History unavailable" }
             div data-update-failures {}
-            p data-update-now { (now) }
+            div class="update-actions" {
+                span data-update-now { (now) }
+                span data-update-check { (secondary("Check for updates")) }
+                span data-update-modules-open { (secondary("Modules")) }
+                span data-update-history-open { (secondary("History")) }
+            }
             p data-update-timer-unavailable { "Automatic updates status unavailable" }
             div data-update-timer-row hidden { (timer) }
             p data-update-safe-mode-unavailable { "Safe mode status unavailable" }
@@ -735,6 +742,52 @@ fn update_status_card() -> Markup {
             p data-update-status-feedback role="status" aria-live="polite" {}
         }), ..Default::default() })
     } }
+}
+fn update_modals() -> Markup {
+    let switch = |label: &str, seat| Switch { label: label.into(), seats: vec![marker(seat)], ..Default::default() };
+    let close = html! { div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } } };
+    html! {
+        div class="modal-backdrop" data-update-modules-modal aria-hidden="true" {
+            section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-modules-title" {
+                h2 id="update-modules-title" { "Update modules" }
+                div class="modal-body modal-content" {
+                    template data-update-module-row {
+                        li class="ux-stack" {
+                            strong data-update-module-title {}
+                            p class="muted" data-update-module-summary hidden {}
+                            (switch("Enabled", "data-update-module-enabled"))
+                            (switch("Safe mode", "data-update-module-safe"))
+                        }
+                    }
+                    div data-update-modules-body {}
+                    p data-update-modules-feedback role="status" {}
+                }
+                (close.clone())
+            }
+        }
+        div class="modal-backdrop" data-update-history-modal aria-hidden="true" {
+            section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-history-title" {
+                h2 id="update-history-title" { "Update history" }
+                div class="modal-toolbar" role="group" aria-label="Update history view" {
+                    button class="ui-button ui-button--primary" type="button" data-update-history-view="runs" aria-pressed="true" { "Recent runs" }
+                    button class="ui-button ui-button--secondary" type="button" data-update-history-view="ledger" aria-pressed="false" { "Receipt ledger" }
+                }
+                div data-update-ledger-controls hidden {
+                    label class="ui-input-wrapper" {
+                        span class="ui-input-label" { "Filter by module" }
+                        select class="ui-input" data-update-ledger-module disabled { option value="" { "All modules" } }
+                    }
+                    div class="modal-pager" {
+                        button class="ui-button ui-button--secondary" type="button" data-update-ledger-prev disabled { "Previous" }
+                        span data-update-ledger-page role="status" {}
+                        button class="ui-button ui-button--secondary" type="button" data-update-ledger-next disabled { "Next" }
+                    }
+                }
+                div class="modal-body modal-content" data-update-history-body {}
+                (close)
+            }
+        }
+    }
 }
 fn marker(name: &str) -> DataSeat { DataSeat::new(name, None).expect("static data seat") }
 fn portals_gate() -> AdminGate { AdminGate { viewport: "portals".into() } }

@@ -49,6 +49,11 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/history", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_HISTORY).await
         }))
+        .route("/update/modules", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::UPDATE_MODULES).await
+        }))
+        .route("/update/modules/{id}", post(update_module_set))
+        .route("/update/ledger", post(update_ledger))
         .route("/update/headline", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_HEADLINE).await
         }))
@@ -59,6 +64,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
             update_read(&machine, caduceus::UPDATE_SERVICE_STATUS).await
         }))
         .route("/update/now", post(update_now))
+        .route("/update/check", post(update_check))
         .route("/update/service/toggle", post(update_service_toggle))
         .route("/update/module-mode", post(update_module_mode))
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
@@ -157,7 +163,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
         Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
-        Ok(true) if route == Some("/memory/hermes-local-brain") => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
+        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules" | "/update/ledger")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
     }
@@ -485,8 +491,25 @@ fn update_reply(result: Result<caduceus::Reply, String>) -> Response {
     }
 }
 async fn update_read(machine: &Machine, path: &str) -> Response {
-    let method = if path == caduceus::UPDATE_SERVICE_STATUS { Method::GET } else { Method::POST };
-    update_reply(machine.client.request(method, path, None, &HeaderMap::new()).await)
+    if path == caduceus::UPDATE_SERVICE_STATUS {
+        return update_reply(machine.client.request(Method::GET, path, None, &HeaderMap::new()).await);
+    }
+    let body = (path == caduceus::UPDATE_MODULES).then(|| json!({}));
+    update_reply(machine.client.post_read_reply(path, body).await)
+}
+async fn update_ledger(State(machine): State<Arc<Machine>>, body: Bytes) -> Response {
+    let invalid = || ([(header::CACHE_CONTROL, "no-store")],
+        refusal(StatusCode::BAD_REQUEST, "update-ledger-invalid")).into_response();
+    let payload = if body.is_empty() { serde_json::Map::new() }
+        else if let Ok(payload) = serde_json::from_slice::<serde_json::Map<String, Value>>(&body) { payload }
+        else { return invalid(); };
+    if !payload.iter().all(|(key, value)| match key.as_str() {
+        "page" => value.as_u64().is_some_and(|page| page >= 1),
+        "per_page" => value.as_u64().is_some_and(|size| (1..=25).contains(&size)),
+        "module" => value.is_string(),
+        _ => false,
+    }) { return invalid(); }
+    update_reply(machine.client.post_read_reply(caduceus::UPDATE_LEDGER, Some(Value::Object(payload))).await)
 }
 async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
@@ -499,18 +522,41 @@ async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, heade
 async fn update_now(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     update_post(&machine, caduceus::UPDATE_NOW, None, &headers).await
 }
+async fn update_check(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    update_post(&machine, caduceus::UPDATE_CHECK, None, &headers).await
+}
+async fn update_module_set(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let mut bytes = id.bytes();
+    if id.len() > 64 || !bytes.next().is_some_and(|byte| byte.is_ascii_lowercase()) ||
+        !bytes.all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-')) {
+        return refusal(StatusCode::BAD_REQUEST, "update-module-id-invalid");
+    }
+    let enabled = serde_json::from_slice::<serde_json::Map<String, Value>>(&body).ok()
+        .filter(|input| input.len() == 1)
+        .and_then(|input| input.get("enabled").and_then(Value::as_bool));
+    let Some(enabled) = enabled else { return refusal(StatusCode::BAD_REQUEST, "update-module-enabled-invalid"); };
+    let payload = json!({"id":id, "state":if enabled { "on" } else { "off" }});
+    update_post(&machine, caduceus::UPDATE_MODULE_SET, Some(payload.to_string().into_bytes()), &headers).await
+}
 async fn update_service_toggle(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
 }
 async fn update_module_mode(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let valid = serde_json::from_slice::<serde_json::Map<String, Value>>(&body).is_ok_and(|payload| {
-        payload.is_empty() || (payload.len() == 2
-            && payload.get("module").and_then(Value::as_str).is_some_and(|module| !module.is_empty())
-            && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer")))
-    });
-    if !valid { return refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid"); }
+    let invalid = || refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid");
+    let Ok(payload) = serde_json::from_slice::<serde_json::Map<String, Value>>(&body) else { return invalid(); };
+    let read = payload.is_empty();
+    if !read && !(payload.len() == 2
+        && payload.get("module").and_then(Value::as_str).is_some_and(|module| !module.is_empty())
+        && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer"))) {
+        return invalid();
+    }
     if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
+    if read {
+        // This same door only observes the safe list when asked with {}.
+        return update_reply(machine.client.request(Method::POST, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await);
+    }
     update_post(&machine, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await
 }
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {

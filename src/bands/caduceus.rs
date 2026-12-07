@@ -45,6 +45,10 @@ pub const UPDATE_HISTORY: &str = "/api/v1/appliance/harmonia-update-engine/list-
 pub const UPDATE_HEADLINE: &str = "/api/v1/appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run";
 pub const UPDATE_SERVICE_STATUS: &str = "/api/v1/update/service/status";
 pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
+pub const UPDATE_CHECK: &str = "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check";
+pub const UPDATE_MODULES: &str = "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata";
+pub const UPDATE_MODULE_SET: &str = "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id";
+pub const UPDATE_LEDGER: &str = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module";
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
 pub const GATE: &str = "/api/v1/access/gate";
@@ -225,7 +229,7 @@ impl Client {
         }
         let mut request = self.http.request(method, url);
         if path == VAULT_UNLOCK_NAMED { request = request.timeout(Duration::from_secs(600)); }
-        if path == BANDWIDTH_MEASURE { request = request.timeout(Duration::from_secs(120)); }
+        if path == BANDWIDTH_MEASURE || path == UPDATE_CHECK { request = request.timeout(Duration::from_secs(120)); }
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
