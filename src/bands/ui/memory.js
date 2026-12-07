@@ -262,8 +262,15 @@
       if (keyCache !== valueCache) cache.add(new Option(`Key: ${keyCache || 'default'} · Value: ${valueCache || 'default'}`, 'split'));
       cache.value = keyCache === valueCache ? keyCache : 'split';
     } else if (slot === 'embed') {
-      if (slotValue('pooling') === 'rank' || recommended?.pooling === 'rank') pooling.add(new Option('Rank', 'rank'));
       prefillSelect('pooling', pooling);
+      const before = slotValue('pooling');
+      if (retune && typeof before === 'string' && !hasOption(pooling, before)) {
+        // Show an existing setting outside this sheet's choices without resubmitting it.
+        const kept = new Option(`Current setting (${before})`, 'keep');
+        kept.disabled = true;
+        pooling.add(kept);
+        pooling.value = kept.value;
+      }
     }
 
     return () => {
@@ -277,7 +284,7 @@
         setFlag(payload, 'cache_type_k', (cache.value === 'split' ? keyCache : cache.value) || null, 'cache');
         setFlag(payload, 'cache_type_v', (cache.value === 'split' ? valueCache : cache.value) || null, 'cache');
         setFlag(payload, 'flash_attn', flash.value || null);
-      } else if (slot === 'embed') setFlag(payload, 'pooling', pooling.value || null);
+      } else if (slot === 'embed' && pooling.value !== 'keep') setFlag(payload, 'pooling', pooling.value || null);
       return {payload, budgetInvalid, maxCtx};
     };
   }
