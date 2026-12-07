@@ -3,6 +3,10 @@
   const panel = document.querySelector('[data-tab-scope="admin"] [data-tab-panel="memory"]');
   const content = panel.querySelector('[data-memory-content]');
   const feedback = panel.querySelector('[data-memory-feedback]');
+  const hermesToggle = panel.querySelector('[data-memory-hermes-local-brain]');
+  const hermesStatus = panel.querySelector('[data-memory-hermes-status]');
+  const hermesRestart = panel.querySelector('[data-memory-hermes-restart]');
+  const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const revision = panel.querySelector('[data-memory-revision]');
   const editionDialog = panel.querySelector('#memory-max-dialog');
   const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
@@ -38,10 +42,13 @@
   const name = file => String(file || '').replace(/\.gguf$/i, '');
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
+  let hermesBrain = null, hermesReading = true;
   let previewRow = null, editionOn = false, napRead = 0;
   const pointing = new Map();
   function close() {
     generation++; current = null; pendingRevision = null;
+    hermesBrain = null; hermesReading = true;
+    syncActions();
     pointing.clear();
     previewRow?.(); previewRow = null;
     if (editionDialog.open) editionDialog.close();
@@ -80,6 +87,30 @@
     }
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
+  const filledNonBrain = () => ['ear', 'embed', 'rerank'].filter(slot => current?.card?.ok && current.card.value.slots?.[slot]?.model);
+
+  function syncActions() {
+    const local = hermesBrain?.use_local_brain === true;
+    let hint = '';
+    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Slot a brain model first';
+    if (local && hermesBrain.saved_config_present !== true) hint = 'No saved prior config to restore';
+    hermesToggle.checked = local;
+    hermesToggle.disabled = !active() || busy || hermesReading || !hermesBrain || !!hint;
+    hermesToggle.closest('.ui-switch').classList.toggle('ui-switch--disabled', hermesToggle.disabled);
+    hermesRestart.disabled = hermesToggle.disabled;
+
+    let status = hermesReading ? 'Checking Hermes model…' : 'Hermes model status unavailable.';
+    if (hermesBrain) {
+      const {provider, model, brain_slot_model} = hermesBrain;
+      const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' / ');
+      status = local ? ['Local brain (:8100)', model || brain_slot_model].filter(Boolean).join(' · ')
+        : `Configured: ${configured || 'provider/model unavailable'}`;
+    }
+    if (hint) status += ` · ${hint}`;
+    if (hermesStatus.textContent !== status) hermesStatus.textContent = status;
+    const clear = content.querySelector('[data-memory-clear-non-brain]');
+    if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
+  }
 
   function setData(node, key, value) {
     if (node.dataset[key] === value) return;
@@ -245,7 +276,8 @@
         badge.setAttribute('aria-controls', editionDialog.id);
         frame.append(badge);
       }
-      const rows = clone('slots');
+      const slotSection = clone('slots');
+      const rows = slotSection.querySelector('ul');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
         const label = held.model ? name(held.model) : `Empty · room for ${blockCount(free)}`;
@@ -254,7 +286,7 @@
         eject.dataset.memoryEject = slot; eject.disabled = !held.model;
         rows.append(row);
       }
-      fragment.append(frame, rows);
+      fragment.append(frame, slotSection);
     } else if (noGpu) fragment.append(template('empty').content.cloneNode(true));
     else fragment.append(paragraph(sentence(cr.value)));
     if (!mr.ok) fragment.append(paragraph(sentence(mr.value)));
@@ -308,22 +340,95 @@
   content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
 
   async function refresh(afterEdition = false) {
+    if (!active()) return;
     current = null;
     const turn = ++generation;
     const readingRevision = revision.value;
     pendingRevision = readingRevision;
+    hermesReading = true;
+    syncActions();
+    // This optional read must neither delay nor replace the GPU card render.
+    const hermes = read('hermes-local-brain').catch(() => null).then(result => {
+      if (!active() || turn !== generation) return;
+      hermesBrain = result?.ok && result.value?.ok === true && typeof result.value.use_local_brain === 'boolean'
+        ? result.value : null;
+      hermesReading = false;
+      syncActions();
+    });
     try {
       const [card, library, memory, config] = await Promise.all(['card', 'library', 'memory', 'config'].map(read));
       if (!active() || turn !== generation) return;
       const napWasHidden = napSection.hidden;
       current = {card, library, memory, config}; draw(current);
+      syncActions();
       drawnRevision = readingRevision;
       if (afterEdition || (napWasHidden && !napSection.hidden)) refreshNap();
     } catch (_) { if (active() && turn === generation) { current = null; napSection.hidden = true; replaceRows('Memory is unavailable. Please try again.'); } }
-    finally { if (turn === generation) pendingRevision = null; }
+    finally {
+      await hermes;
+      if (turn === generation) pendingRevision = null;
+    }
   }
   function setBusy(value) {
     busy = napRun.disabled = value;
+    syncActions();
+  }
+  async function memoryAction(path, method, payload, attendance, unavailable) {
+    try {
+      const response = await fetch(path, {method, cache:'no-store', redirect:'error',
+        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload)});
+      const value = await response.json();
+      if (response.ok && value?.ok === true && value.converged !== false) return {value};
+      const error = response.status === 401 || response.status === 403
+        ? 'Admin Mode did not authorize this change.' : sentence(value, unavailable);
+      return {value, error};
+    } catch (_) { return {error: unavailable}; }
+  }
+  async function setHermesBrain() {
+    const requested = hermesToggle.checked;
+    const previous = hermesBrain?.use_local_brain === true;
+    // The switch reflects the last read, not an optimistic write.
+    hermesToggle.checked = previous;
+    if (!active() || hermesToggle.disabled || requested === previous) return;
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    const restart = hermesRestart.checked;
+    setBusy(true);
+    hermesFeedback.textContent = 'Updating Hermes…';
+    try {
+      const {value, error} = await memoryAction('/memory/hermes-local-brain', 'POST',
+        {use_local_brain: requested, restart_gateway: restart}, attendance, 'Could not confirm the Hermes model change.');
+      const message = error
+        ? (value?.mutationPerformed === true && value.firstMissingSignal === 'hermes-local-brain-gateway-restart-failed'
+          ? 'Hermes model changed, but its gateway could not restart.' : error)
+        : (value.gateway_restarted === true ? 'Hermes model updated and gateway restarted.' : 'Hermes model updated; gateway was not restarted.');
+      await refresh();
+      if (active()) hermesFeedback.textContent = message;
+    } finally { setBusy(false); }
+  }
+  async function clearNonBrain() {
+    if (!active() || busy) return;
+    const slots = filledNonBrain();
+    const attendance = window.noesisAttendanceHeaders();
+    if (!slots.length || attendance === null) return;
+    setBusy(true);
+    feedback.textContent = 'Clearing non-brain slots…';
+    const cleared = [], messages = [];
+    try {
+      for (const slot of slots) {
+        const currentAttendance = window.noesisAttendanceHeaders();
+        if (!active() || currentAttendance === null || currentAttendance['x-caduceus-attendance'] !== attendance['x-caduceus-attendance']) {
+          messages.push('Stopped clearing slots after leaving Admin > Memory.');
+          break;
+        }
+        const {error} = await memoryAction(`/memory/slot/${slot}`, 'PUT', {model:null}, attendance, 'Could not confirm ejection.');
+        if (error) messages.push(`Could not clear ${slot}: ${error}`);
+        else cleared.push(slot);
+      }
+      if (cleared.length) messages.unshift(`Cleared ${cleared.join(', ')}.`);
+      await refresh();
+      if (active()) feedback.textContent = messages.join(' ');
+    } finally { setBusy(false); }
   }
   async function change(path, payload, report = feedback) {
     // No action, including eject, may reach Caduceus without a successful GPU card read.
@@ -363,8 +468,10 @@
     refreshNap();
   }
   document.addEventListener('click', event => {
+    const clear = event.target.closest('[data-memory-clear-non-brain]');
     const eject = event.target.closest('[data-memory-eject]');
     const save = event.target.closest('[data-memory-save]');
+    if (clear && !clear.disabled) clearNonBrain();
     if (eject && !eject.disabled) change(`/memory/slot/${eject.dataset.memoryEject}`, {model:null});
     if (save && !save.disabled) {
       const item = current?.library?.value?.saves?.[Number(save.dataset.memorySave)], slot = roles[item?.role];
@@ -381,6 +488,7 @@
   editionDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) editionDialog.close(); });
   saveDialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) saveDialog.close(); });
   editionDialog.addEventListener('close', () => { if (active()) content.querySelector('[data-memory-badge]')?.focus(); });
+  hermesToggle.addEventListener('change', setHermesBrain);
   napRun.addEventListener('click', runNap);
   editionSwitch.addEventListener('change', () => {
     const requested = editionSwitch.checked;
@@ -389,7 +497,7 @@
   });
   document.addEventListener('noesis:subtab', event => {
     if (event.detail.scope !== 'admin') return;
-    if (event.detail.id === 'memory' && active()) { feedback.textContent = ''; replaceRows('Loading…'); refresh(); }
+    if (event.detail.id === 'memory' && active()) { feedback.textContent = hermesFeedback.textContent = ''; replaceRows('Loading…'); refresh(); }
     else close();
   });
   document.addEventListener('noesis:projected', () => {

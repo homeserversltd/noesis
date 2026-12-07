@@ -553,6 +553,17 @@ fn memory_panel(state: &Document) -> Markup {
         seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
         ..Default::default()
     };
+    let hermes_brain = Switch { label: "Use local brain".into(), disabled: true,
+        seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
+    let mut hermes_restart = Checkbox { label: "Restart Hermes gateway".into(), checked: true,
+        ..Default::default() }.render();
+    // The pinned kit's standalone controls have no delegated data seats.
+    let input = hermes_restart.0.find("<input ").expect("kit checkbox input");
+    hermes_restart.0.insert_str(input + "<input".len(), " data-memory-hermes-restart");
+    let mut clear_non_brain = Button { button_type: true, disabled: true, size: Some(Size::Small),
+        ..Button::new("Clear non-brain slots") }.render();
+    let end = clear_non_brain.0.find('>').expect("kit button start tag");
+    clear_non_brain.0.insert_str(end, " data-memory-clear-non-brain");
 
     let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
     let badge = |state: &str, tone| Button {
@@ -613,7 +624,12 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
         template data-memory-badge-on { (badge("on", ButtonTone::Accent)) }
         template data-memory-badge-off { (badge("off", ButtonTone::Secondary)) }
-        template data-memory-slots { (rows("Model slots", vec![])) }
+        template data-memory-slots {
+            section aria-label="Model slots" {
+                (rows("Model slots", vec![]))
+                (clear_non_brain)
+            }
+        }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
         template data-memory-shelf {
             div {
@@ -633,6 +649,12 @@ fn memory_panel(state: &Document) -> Markup {
         }
         div data-memory-content { "Loading…" }
         p data-memory-feedback role="status" aria-live="polite" {}
+        section class="ux-stack" aria-label="Hermes local brain" {
+            (hermes_brain)
+            p data-memory-hermes-status aria-live="polite" { "Checking Hermes model…" }
+            (hermes_restart)
+            p data-memory-hermes-feedback role="status" aria-live="polite" {}
+        }
         (dialog)
         (save_dialog)
     }

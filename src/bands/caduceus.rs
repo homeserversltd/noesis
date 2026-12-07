@@ -70,6 +70,8 @@ pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wif
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
 pub const GIT_IDENTITY_READ: &str = "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner";
 pub const GIT_IDENTITY_SET: &str = "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner";
+pub const HERMES_LOCAL_BRAIN_READ: &str = "/api/v1/hermes/model/read-hermes-local-brain";
+pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-brain";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
@@ -229,6 +231,8 @@ impl Client {
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
         // Leave room for the delete door's declared 60-second deadline.
         if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }
+        // The staff's optional gateway restart can take up to 15 seconds.
+        if path == HERMES_LOCAL_BRAIN_SET { request = request.timeout(Duration::from_secs(20)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

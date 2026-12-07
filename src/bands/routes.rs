@@ -64,7 +64,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
             memory_read(&machine, &kind).await
         }))
-        // The literal path takes precedence over /memory/{kind} for both verbs.
+        // Literal paths take precedence over /memory/{kind} for both verbs.
+        .route("/memory/hermes-local-brain", get(memory_hermes_local_brain_read).post(memory_hermes_local_brain_set))
         .route("/memory/nap", post(memory_nap).get(|State(machine): State<Arc<Machine>>| async move {
             memory_read(&machine, "nap").await
         }))
@@ -156,6 +157,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
         Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
+        Ok(true) if route == Some("/memory/hermes-local-brain") => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
     }
@@ -536,10 +538,22 @@ async fn backup_post(machine: &Machine, path: &'static str, headers: &HeaderMap,
     }
 }
 async fn memory_proxy(machine: &Machine, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
-    match machine.client.request(method, path, body, headers).await {
+    memory_reply(machine.client.request(method, path, body, headers).await)
+}
+fn memory_reply(result: Result<caduceus::Reply, String>) -> Response {
+    match result {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"memory-unavailable"}))).into_response(),
     }
+}
+async fn memory_hermes_local_brain_read(State(machine): State<Arc<Machine>>) -> Response {
+    memory_reply(machine.client.post_read_reply(caduceus::HERMES_LOCAL_BRAIN_READ, None).await)
+}
+async fn memory_hermes_local_brain_set(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return ([(header::CACHE_CONTROL, "no-store")], refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required")).into_response();
+    }
+    memory_proxy(&machine, Method::POST, caduceus::HERMES_LOCAL_BRAIN_SET, Some(body.to_vec()), &headers).await
 }
 async fn memory_read(machine: &Machine, kind: &str) -> Response {
     if kind == "config" {
