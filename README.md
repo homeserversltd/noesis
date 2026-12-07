@@ -16,11 +16,11 @@ Configuration is supplied through the environment, not an appliance file:
 | `NOESIS_CADUCEUS_URL` | `http://127.0.0.1:3014` | Caduceus HTTP origin, without credentials or a path |
 | `NOESIS_POLL_SECONDS` | `3` | Positive Hermes-alive observation cadence |
 
-`NOESIS_BUILD_SHA` is a compile-time identity supplied by the pipeline. `/health` reports that identity without probing the host.
+`NOESIS_BUILD_SHA` is an optional build-time setting. `/health` reports it as `source_sha` (or `null` if unset) without probing the host.
 
 ## Page and Caduceus doors
 
-Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallowed for a guest and appears in Admin Mode. Shared library, portal and chrome sheets and the theme catalog and switcher come from xenia-kit `style/` at `b81f9190f16ee970166d98b0fbdba3ee7dcf3a08` (0.17.3); Noesis renders theme CSS from that catalog and defaults to dark. `static/app.css` is Noesis’s own composition sheet. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. The kit supplies the library cards, buttons and Admin composites on Axum 0.8/Maud 0.27. The Crown’s specialized PortalCard retains its own markup instead of substituting the kit’s generic Card.
+Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallowed for a guest and appears in Admin Mode. Shared library, portal and chrome sheets and the theme catalog and switcher come from xenia-kit `style/` (0.17.3); Noesis renders theme CSS from that catalog and defaults to dark. `static/app.css` is Noesis’s own composition sheet. Portal images and Font Awesome assets are embedded in the release; no runtime image directory is read. The kit supplies the library cards, buttons and Admin composites on Axum 0.8/Maud 0.27.
 
 | Surface | Caduceus HTTP door |
 | --- | --- |
@@ -37,11 +37,11 @@ Noesis opens on Portals. Its two tabs are Portals and Admin; the strip is swallo
 | Namespace inventory | `POST /api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile` |
 | Public schema seats | `POST /api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id` |
 
-Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Crown's host-local uptime has no matching Caduceus door, so it is omitted, not replaced by process age. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
+Each portal is one PortalEntry: `name`, `description`, `services`, `type`, `port`, `localURL`, `remoteURL`. Caduceus derives its path slug from the lowercased name with non-alphanumeric runs folded to `-`. Optional fields stay optional: a remote-only or unlinked entry is still shown. Noesis does not probe a portal destination or fabricate its health. Every called door/schema is declared in `src/bands/ui/face-surface.json`.
 
 Enter Admin Mode reads the PIN switch: off enters immediately, on asks once and opens an attendance. Admin Mode exposes Add Portal and Remove, and the Admin tab. This is page-local presentation, not an authority grant. Exit, inactivity or refresh returns to regular mode; Caduceus alone authorizes changes. Pass-through routes preserve raw mutation bytes and additive fields. Receipts are not retained in the living document. Admin → System → Restart asks Caduceus to restart a listed service; Noesis starts nothing itself. After scheduling its own restart, the page waits for Noesis and reloads.
 
-The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page. The SI tools are not on the face.
+The Manual is this box's own self-hosted mkdocs, reached as one portal card like any other; noesis renders no manual page.
 
 The Admin tab opens on System, with in-place Secrets, Updates, Memory and Wi-Fi sections. System shows tiles for CPU, RAM, root disk, temperature, box uptime when available, and GPU usage when present. Updates shows the interactable files and their Yes, Silence and Unsilence actions.
 
@@ -57,16 +57,8 @@ Hermes alive is fetched only while an SSE stream is open, never at startup or by
 
 HTTP surfaces are `/`, `/stage`, `/health`, `/admin/entry`, `/state`, `/events`, `/static/<asset>` and `/api/portals/images/<name>.png`. Changes at `/portals/<slug>`, `/secret/{name}`, `/keyman/secret`, `/thyrsus/forge-token`, `/hermes/dashboard-login`, `/woodpecker/agent-token`, `/interactables/<id>/<action>`, `/notifications/<id>/accept|dismiss|hide|unhide`, `/api/v1/attendance/open` and `/api/v1/storage/vault/unlock` require same-origin JSON intent. `/interactables` reads the updates list.
 
-## Release pipeline and the pool-owned edge
-
-`.woodpecker.yml` has the Arcadia shape: registry-pen, a locked house-image build, pool publication, and ci-outcome. The image is `git.home.arpa/homeserversltd/rust-house:house`; the pool checkout is pinned to `757050dcbf4b2ffc93e1a71c0df343198b156082`. Build evidence is staged as `source-sha`, `env-sha`, and `rustc-version` beside the `noesis` binary. The release flag must carry `source_sha`, `env_sha`, and `rustc_version`; only the pool's publisher may mint or publish it.
-
-The pipeline calls the pool's existing `ci/pipeline-entry.sh noesis`. That pinned pool currently refuses Noesis, rather than accidentally publishing another member's binary. Before admission can yield a release, the pool owner must enroll Noesis in `stamp/members.py`, the allowlist and dispatch in `ci/pipeline-entry.sh`, add its own Noesis publisher/wrapper (following `ci/arcadia/`), and enroll the HomeSI face in `checks/face_routes.py`. A newer enrolled pool pin then needs a separately authorized Noesis update. No private publisher, copied flag minter, pool edit, or successful release is claimed here.
-
-Birth installation and the Harmonia HomeSI member are sibling lanes. Running the scratch program proves this face, not a born HomeSI or the whole appliance triple.
-
 ## Runtime shape
 
 Processes are stateless and share-nothing beyond one replaceable current projection and active SSE viewers. Backing services remain Caduceus's responsibility; Noesis has no persistent store or Transactional Outbox. Write amplification is zero for face reads. Logs are Canonical Log Lines for changes, never request/response bodies or access logs. Command–Query Separation keeps reads trace-free. Receipts go home. Bounded outbound slots, body limits, deadlines, and leases provide backpressure without a retained request queue.
 
-The source pattern is Arcadia's living state and Maud molds (`src/bands/api_root.rs`, `src/bands/ui/mod.rs`), poke/pull SSE (`static/app.js`), and its thin pool pipeline. Noesis intentionally does not copy the adjacent host-management helpers or the unconditional Hermes startup poll.
+Maud renders the opening frame from the current projection (`src/bands/routes.rs`, `src/bands/ui/mod.rs`). The browser fetches fresh state when notified over SSE (`static/app.js`).
