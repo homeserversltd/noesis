@@ -484,9 +484,10 @@
     closeUpdateModal(modulesModal, false);
     closeUpdateModal(historyModal, false);
   });
-  function updateText(tag, value) {
+  function updateText(tag, value, className = '') {
     const node = document.createElement(tag);
     node.textContent = value;
+    if (className) node.className = className;
     return node;
   }
   function updateCopy(value) {
@@ -575,6 +576,17 @@
     else loadModuleControls(null, true);
   });
   const historyViewActive = view => historyView === view && updateModalActive(historyModal);
+  function updateHistoryStatus(tone) {
+    const label = tone === 'ok' ? 'OK' : tone === 'failed' ? 'Failed' : 'Unknown';
+    const pill = updateText('span', label, 'ui-update-history__pill ui-update-history__pill--status');
+    pill.dataset.tone = tone;
+    const dot = document.createElement('span');
+    dot.className = 'ui-update-history__dot';
+    dot.setAttribute('aria-hidden', 'true');
+    pill.prepend(dot);
+    return pill;
+  }
+  const updateHistoryTime = label => updateText('span', label, 'ui-update-history__pill ui-update-history__time');
   async function renderRecentRuns(view, selectedRun) {
     const current = () => historyViewActive(view);
     const history = await readUpdateHistory(current).catch(() => null);
@@ -583,26 +595,39 @@
     const runs = recentUpdateRuns(history);
     if (!runs.length) { historyBody.textContent = 'No update runs recorded.'; return; }
     const list = document.createElement('ol');
-    list.className = 'ux-stack';
+    list.className = 'ui-update-history__list';
     let target = null;
     for (const run of runs) {
+      const tone = run.outcome === 'ok' ? 'ok' : run.outcome === 'failed' ? 'failed' : 'unknown';
       const row = document.createElement('li');
-      const outcome = run.outcome === 'ok' ? 'OK' : run.outcome === 'failed' ? 'Failed' : 'Unknown';
-      row.append(updateText('strong', `${updateLocalTime(run.time)} · ${outcome}`));
+      row.className = 'ui-update-history__item';
+      row.dataset.tone = tone;
+      const head = document.createElement('div');
+      head.className = 'ui-update-history__head';
+      const badges = document.createElement('div');
+      badges.className = 'ui-update-history__badges';
+      badges.append(updateHistoryStatus(tone));
       if (run.run_id === selectedRun) {
         target = row;
         row.tabIndex = -1;
         row.setAttribute('aria-current', 'true');
-        const selected = updateText('span', 'Selected run');
-        selected.className = 'ui-badge ui-badge--small ui-badge--primary';
-        row.append(' ', selected);
+        badges.append(updateText('span', 'Selected run', 'ui-update-history__pill'));
       }
-      row.append(updateText('p', `Duration: ${run.duration_ms == null ? '—' : `${run.duration_ms} ms`} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`));
-      for (const failure of run.failures) {
-        const signal = `${failure.module}: ${failure.signal}`;
-        const line = updateText('p', signal);
-        line.append(' ', updateCopy(signal));
-        row.append(line);
+      head.append(badges, updateHistoryTime(updateLocalTime(run.time)));
+      const duration = run.duration_ms == null ? '—' : `${run.duration_ms} ms`;
+      row.append(head, updateText('p', `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`,
+        'ui-update-history__meta'));
+      if (run.failures.length) {
+        const failures = document.createElement('div');
+        failures.className = 'ui-update-history__failures';
+        for (const failure of run.failures) {
+          const signal = `${failure.module}: ${failure.signal}`;
+          const line = document.createElement('div');
+          line.className = 'ui-update-history__failure';
+          line.append(updateText('span', signal, 'ui-update-history__signal'), updateCopy(signal));
+          failures.append(line);
+        }
+        row.append(failures);
       }
       list.append(row);
     }
@@ -630,16 +655,33 @@
     ledgerNext.disabled = view.page >= receipt.totalPages;
     if (!receipt.entries.length) { historyBody.textContent = 'No receipt entries.'; return; }
     const list = document.createElement('ul');
-    list.className = 'ux-stack';
+    list.className = 'ui-update-history__list';
     for (const { entry } of receipt.entries) {
+      const tone = entry.ok ? 'ok' : 'failed';
+      const time = updateLocalTime(updateRunTime(entry.recorded_at));
       const row = document.createElement('li');
-      const title = `${updateLocalTime(updateRunTime(entry.recorded_at))} · ${entry.module_id} · ${entry.ok ? 'OK' : 'Failed'}`;
-      const details = [`Changed: ${entry.changed === true ? 'Yes' : entry.changed === false ? 'No' : '—'}`];
-      if (entry.first_missing_signal && entry.first_missing_signal !== 'none') details.push(`Signal: ${entry.first_missing_signal}`);
-      if (entry.error) details.push(`Error: ${entry.error}`);
-      if (entry.step) details.push(`Step: ${entry.step}`);
-      row.append(updateText('strong', title), ...details.map(detail => updateText('p', detail)));
-      if (!entry.ok) row.append(updateCopy([title, ...details].join('\n')));
+      row.className = 'ui-update-history__item';
+      row.dataset.tone = tone;
+      const head = document.createElement('div');
+      head.className = 'ui-update-history__head';
+      head.append(updateText('strong', entry.module_id, 'ui-update-history__title'), updateHistoryTime(time));
+      const badges = document.createElement('div');
+      badges.className = 'ui-update-history__badges';
+      const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : '—';
+      badges.append(updateHistoryStatus(tone), updateText('span', changed, 'ui-update-history__pill'));
+      const lines = [];
+      if (entry.first_missing_signal && entry.first_missing_signal !== 'none') lines.push(`Signal: ${entry.first_missing_signal}`);
+      if (entry.error) lines.push(`Error: ${entry.error}`);
+      if (entry.step) lines.push(`Step: ${entry.step}`);
+      row.append(head, badges, ...lines.map(detail => updateText('p', detail, 'ui-update-history__detail')));
+      if (!entry.ok) {
+        const title = `${time} · ${entry.module_id} · Failed`;
+        const details = [`Changed: ${entry.changed === true ? 'Yes' : entry.changed === false ? 'No' : '—'}`, ...lines];
+        const actions = document.createElement('div');
+        actions.className = 'ui-update-history__actions';
+        actions.append(updateCopy([title, ...details].join('\n')));
+        row.append(actions);
+      }
       list.append(row);
     }
     historyBody.replaceChildren(list);
