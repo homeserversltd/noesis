@@ -74,11 +74,11 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
             memory_read(&machine, &kind).await
         }))
-        // Literal paths take precedence over /memory/{kind} for both verbs.
+        // Literal paths take precedence over /memory/{kind}.
         .route("/memory/hermes-local-brain", get(memory_hermes_local_brain_read).post(memory_hermes_local_brain_set))
         .route("/memory/nap", post(memory_nap).get(|State(machine): State<Arc<Machine>>| async move {
             memory_read(&machine, "nap").await
-        }))
+        }).put(memory_nap_toggle))
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
@@ -651,6 +651,10 @@ async fn memory_nap(State(machine): State<Arc<Machine>>, headers: HeaderMap, bod
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let body = if body.is_empty() { br#"{"payload":{}}"#.to_vec() } else { body.to_vec() };
     memory_proxy(&machine, Method::POST, caduceus::LOCAL_AI_NAP, Some(body), &headers).await
+}
+async fn memory_nap_toggle(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    memory_proxy(&machine, Method::PUT, caduceus::LOCAL_AI_NAP, Some(body.to_vec()), &headers).await
 }
 async fn pin_required_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }

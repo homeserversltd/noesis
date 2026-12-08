@@ -14,11 +14,16 @@
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const revision = panel.querySelector('[data-memory-revision]');
   const editionState = panel.querySelector('[data-memory-longterm-state]');
-  const editionSwitch = panel.querySelector('[data-memory-edition]');
   const driveStatus = panel.querySelector('[data-memory-drive-status]');
-  const editionReason = panel.querySelector('[data-memory-edition-reason]');
-  const editionFeedback = panel.querySelector('[data-memory-edition-feedback]');
-  const napSection = panel.querySelector('[data-memory-nap]');
+  const napSummary = panel.querySelector('[data-memory-nap-summary]');
+  const memoryMaxOpen = panel.querySelector('[data-memory-max-open]');
+  const memoryMaxDialog = panel.querySelector('#memory-max-dialog');
+  const editionSwitch = memoryMaxDialog.querySelector('[data-memory-edition]');
+  const dialogDriveStatus = memoryMaxDialog.querySelector('[data-memory-drive-status-dialog]');
+  const editionReason = memoryMaxDialog.querySelector('[data-memory-edition-reason]');
+  const editionFeedback = memoryMaxDialog.querySelector('[data-memory-edition-feedback]');
+  const napSection = memoryMaxDialog.querySelector('[data-memory-nap]');
+  const napToggle = napSection.querySelector('[data-memory-nap-toggle]');
   const napStatus = napSection.querySelector('[data-memory-nap-status]');
   const napRun = napSection.querySelector('[data-memory-nap-run]');
   const napNote = napSection.querySelector('[data-memory-nap-note]');
@@ -55,7 +60,8 @@
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
   let visit = 0;
   let hermesBrain = null, hermesReading = true;
-  let previewRow = null, edition = null, napRead = 0;
+  let previewRow = null, edition = null;
+  let napRead = 0, napEnabled = false, napChanging = false;
   const editionSelected = () => edition?.ok === true && edition.value.edition === 'memory';
   const editionOn = () => edition?.ok === true && (edition.value.state === 'on' ||
     (edition.value.state == null && editionSelected() && edition.value.worker_drive_mounted !== false && edition.value.reason !== 'drive_required'));
@@ -68,7 +74,7 @@
     renderEdition(null);
     pointing.clear();
     previewRow?.(); previewRow = null;
-    for (const dialog of [assistantDialog, saveDialog]) {
+    for (const dialog of [assistantDialog, saveDialog, memoryMaxDialog]) {
       if (dialog.open) dialog.close();
     }
   }
@@ -77,6 +83,7 @@
     switch (value?.signal || value?.firstMissingSignal || value?.error) {
       case 'local-ai-no-gpu': return 'No graphics card on this box.';
       case 'drive_required': return driveRequired;
+      case 'memory-edition-off': return 'Turn on Memory Max to use Nap.';
       case 'card-too-small': return 'There is not enough graphics card memory to turn on Memory Max.';
       case 'edition-change-in-progress': return 'Memory Max is already being changed. Please try again.';
       default: return fallback;
@@ -87,23 +94,33 @@
     const value = await response.json();
     return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
   }
-  function napStatusText(value) {
-    if (value.registration === null) return 'Automatic cleanup is not set up.';
-    if (value.registration?.enabled === false) return 'Automatic cleanup is paused.';
-    const line = Array.isArray(value.lines) ? value.lines.find(row => row?.line === 'nap-rested') : null;
-    if (value.registration?.enabled === true) {
-      if (line?.state === 'Done') return 'Last automatic cleanup finished.';
-      if (line?.state === 'Held') return 'Automatic cleanup is waiting to run.';
-      return 'Automatic cleanup is on.';
+  // Nap status is a snapshot, not an action receipt with an `ok` field.
+  const isNapStatus = value => value?.registration === null || typeof value?.registration?.enabled === 'boolean';
+  function renderNap(value) {
+    const registration = value?.registration;
+    napToggle.checked = napEnabled = registration?.enabled === true;
+    let summary = 'Nap: Status unavailable', status = 'Nap status is unavailable.';
+    if (napEnabled) {
+      summary = 'Nap: Automatic cleanup on';
+      const line = Array.isArray(value.lines) ? value.lines.find(row => row?.line === 'nap-rested') : null;
+      status = line?.state === 'Done' ? 'Last automatic cleanup finished.'
+        : line?.state === 'Held' ? 'Automatic cleanup is waiting to run.' : 'Automatic cleanup is on.';
+    } else if (registration?.enabled === false) {
+      summary = 'Nap: Paused';
+      status = 'Automatic cleanup is paused.';
+    } else if (registration === null) {
+      summary = 'Nap: Not set up';
+      status = 'Automatic cleanup is not set up.';
     }
-    return 'Nap status is unavailable.';
+    setText(napSummary, summary);
+    setText(napStatus, status);
   }
   async function refreshNap() {
-    if (!showingNap()) return;
+    if (!showingNap() || napChanging) return;
     const turn = ++napRead;
     const result = await read('nap').catch(() => null);
     if (showingNap() && turn === napRead) {
-      setText(napStatus, result?.ok ? napStatusText(result.value) : 'Nap status is unavailable.');
+      renderNap(result?.ok ? result.value : null);
     }
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
@@ -142,18 +159,20 @@
     editionSwitch.checked = editionSelected();
     const cardReady = current?.card?.ok && Number(current.card.value.gpu?.bytes) > 0;
     disableSwitch(editionSwitch, !active() || busy || !edition?.ok || !cardReady);
-    napRun.disabled = busy || !showingNap();
+    const napDisabled = busy || !showingNap();
+    napRun.disabled = napToggle.disabled = napDisabled;
+    napToggle.closest('.ui-checkbox').classList.toggle('ui-checkbox--disabled', napDisabled);
     const clear = content.querySelector('[data-memory-clear-non-brain]');
     if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
   }
 
   function renderEdition(result) {
+    const wasOn = editionOn();
     edition = result;
     const on = editionOn(), known = result?.ok === true;
     const mounted = known ? result.value.worker_drive_mounted : null;
-    const drive = mounted === true ? 'Second drive: Mounted' : mounted === false ? 'Second drive: Not detected' : '';
-    setText(driveStatus, drive);
-    driveStatus.hidden = !drive;
+    const drive = mounted === true ? 'Ready' : mounted === false ? 'Not ready' : result ? 'Status unavailable' : 'Checking…';
+    for (const node of [driveStatus, dialogDriveStatus]) setText(node, `Second drive: ${drive}`);
     const needsDrive = known && (result.value.reason === 'drive_required' || mounted === false);
     setText(editionState, on ? 'On' : known ? 'Off' : result ? 'Unavailable' : 'Checking…');
     let reason = '';
@@ -168,8 +187,12 @@
     setText(napNote, needsDrive ? 'Add the second drive to use Nap.' : 'Turn on Memory Max to use Nap.');
     if (!on) {
       napRead++;
+      napToggle.checked = napEnabled = false;
       setText(napStatus, 'Checking Nap status…');
-      napFeedback.textContent = '';
+      setText(napSummary, known ? 'Nap: Off' : result ? 'Nap: Status unavailable' : 'Nap: Checking…');
+      if (wasOn && !napChanging) setText(napFeedback, '');
+    } else if (!wasOn) {
+      setText(napSummary, 'Nap: Checking…');
     }
     syncActions();
   }
@@ -589,7 +612,7 @@
     const memory = read('memory').catch(() => ({ok: false})).then(result => {
       if (!active() || turn !== generation) return;
       renderEdition(result);
-      if (showingNap()) refreshNap();
+      return refreshNap();
     });
     try {
       const [card, library, config] = await Promise.all(['card', 'library', 'config'].map(read));
@@ -613,12 +636,12 @@
     busy = value;
     syncActions();
   }
-  async function memoryAction(path, method, payload, attendance, unavailable) {
+  async function memoryAction(path, method, payload, attendance, unavailable, accepts = value => value?.ok === true) {
     try {
       const response = await fetch(path, {method, cache:'no-store', redirect:'error',
         headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload)});
       const value = await response.json();
-      if (response.ok && value?.ok === true && value.converged !== false) return {value};
+      if (response.ok && value?.ok !== false && value?.converged !== false && accepts(value)) return {value};
       const error = response.status === 401 || response.status === 403
         ? 'Admin Mode did not authorize this change.' : sentence(value, unavailable);
       return {value, error};
@@ -696,7 +719,7 @@
         if (!response.ok || !value || typeof value !== 'object' || value.ok === false || value.converged === false) message = sentence(value, unavailable);
       } catch (_) {
         const plain = response.headers.get('content-type')?.startsWith('text/plain');
-        message = !response.ok && plain && text ? text : unavailable;
+        message = path !== '/memory/edition' && !response.ok && plain && text ? text : unavailable;
       }
     } catch (_) { message = unavailable; }
     try {
@@ -704,6 +727,37 @@
       if (!invalidSettings) await refresh();
       if (active() && visit === selected) showFeedback(message);
     } finally { setBusy(false); }
+  }
+  async function setNapAutomatic() {
+    const enabled = napToggle.checked;
+    napToggle.checked = napEnabled;
+    if (!memoryMaxDialog.open || !showingNap() || busy || enabled === napEnabled) return;
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    const selected = visit;
+    // A read started before the write must not repaint the returned status.
+    napChanging = true;
+    napRead++;
+    setBusy(true);
+    setText(napFeedback, 'Changing automatic cleanup…');
+    try {
+      const unavailable = 'Could not confirm the automatic cleanup change. Try again.';
+      const {value, error} = await memoryAction('/memory/nap', 'PUT', {enabled}, attendance, unavailable, isNapStatus);
+      if (!active() || visit !== selected) return;
+      if (error) {
+        setText(napFeedback, error);
+      } else if (!showingNap()) {
+        setText(napFeedback, '');
+      } else {
+        renderNap(value);
+        setText(napFeedback, value.registration === null ? 'No automatic cleanup is scheduled.'
+          : napEnabled ? 'Automatic cleanup is on.' : 'Automatic cleanup is paused.');
+      }
+    } finally {
+      napChanging = false;
+      setBusy(false);
+      if (visit !== selected && showingNap()) refreshNap();
+    }
   }
   async function runNap() {
     if (!showingNap() || busy) return;
@@ -741,11 +795,17 @@
     hermesRestart.checked = hermesRestart.defaultChecked;
     assistantDialog.showModal();
   });
-  for (const [dialog, opener] of [[assistantDialog, assistantOpen], [saveDialog]]) {
+  memoryMaxOpen.addEventListener('click', () => {
+    if (!active() || memoryMaxDialog.open) return;
+    memoryMaxDialog.showModal();
+    refreshNap();
+  });
+  for (const [dialog, opener] of [[assistantDialog, assistantOpen], [saveDialog], [memoryMaxDialog, memoryMaxOpen]]) {
     dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) dialog.close(); });
     if (opener) dialog.addEventListener('close', () => { if (active() && !dialog.open) opener.focus(); });
   }
   hermesToggle.addEventListener('change', setHermesBrain);
+  napToggle.addEventListener('change', setNapAutomatic);
   napRun.addEventListener('click', runNap);
   editionSwitch.addEventListener('change', () => {
     const requested = editionSwitch.checked;
