@@ -115,10 +115,11 @@
     setText(napSummary, summary);
     setText(napStatus, status);
   }
-  async function refreshNap() {
-    if (!showingNap() || napChanging) return;
+  async function refreshNap({afterEditionChange = false} = {}) {
+    if (!active() || napChanging || (!editionOn() && !afterEditionChange)) return;
     const turn = ++napRead;
     const result = await read('nap').catch(() => null);
+    // Read after either edition change, but never paint an enabled Nap while Memory Max is off.
     if (showingNap() && turn === napRead) {
       renderNap(result?.ok ? result.value : null);
     }
@@ -592,7 +593,7 @@
   document.addEventListener('pointerdown', event => aim('touch', event.pointerType === 'touch' ? memoryRow(event.target) : null));
   content.addEventListener('pointercancel', event => { if (event.pointerType === 'touch') aim('touch', null); });
 
-  async function refresh() {
+  async function refresh(napReadOptions) {
     if (!active()) return;
     current = null;
     const turn = ++generation;
@@ -612,7 +613,7 @@
     const memory = read('memory').catch(() => ({ok: false})).then(result => {
       if (!active() || turn !== generation) return;
       renderEdition(result);
-      return refreshNap();
+      return refreshNap(napReadOptions);
     });
     try {
       const [card, library, config] = await Promise.all(['card', 'library', 'config'].map(read));
@@ -724,7 +725,7 @@
     } catch (_) { message = unavailable; }
     try {
       // C1 rejects 422 settings before entering the write transaction; leave them editable.
-      if (!invalidSettings) await refresh();
+      if (!invalidSettings) await refresh({afterEditionChange: path === '/memory/edition'});
       if (active() && visit === selected) showFeedback(message);
     } finally { setBusy(false); }
   }
