@@ -630,8 +630,6 @@ fn memory_panel(state: &Document) -> Markup {
     });
     assistant_dialog.actions = Some(Button::dismiss("Close").render());
 
-    let memory_max = Switch { label: "Memory Max".into(), disabled: true,
-        seats: vec![marker("data-memory-edition")], ..Default::default() };
     let memory_max_open = button("Manage…", false,
         " data-memory-max-open aria-haspopup=\"dialog\" aria-controls=\"memory-max-dialog\"");
     let mut nap_toggle = Checkbox { label: "Automatic local cleanup (Nap)".into(), disabled: true,
@@ -643,11 +641,9 @@ fn memory_panel(state: &Document) -> Markup {
     let mut memory_max_dialog = Dialog::new(memory_max_id, "Memory Max", DialogSize::Small, html! {
         div class="ux-stack" {
             div class="memory-max-section" {
-                (memory_max)
-                p class="memory-copy" data-memory-drive-status-dialog role="status" { "Second drive: Checking…" }
-                p class="memory-copy" { "Memory Max needs a second drive to store long-term memories. On this box, BRAIN picks out facts to save and EMBED finds relevant memories when you need them." }
-                p data-memory-edition-reason role="status" hidden {}
-                p data-memory-edition-feedback role="status" aria-live="polite" {}
+                strong data-memory-drive-status-dialog role="status" { "Built in · Second drive: Checking…" }
+                p class="memory-copy" { "Memory Max uses this box's second drive to store long-term memories. On this box, BRAIN picks out facts to save and EMBED finds relevant memories when you need them." }
+                p data-memory-drive-notice role="status" hidden {}
             }
             section class="memory-max-section" data-memory-nap aria-labelledby="memory-nap-label" {
                 strong id="memory-nap-label" { "Nap · Free local cleanup" }
@@ -657,7 +653,7 @@ fn memory_panel(state: &Document) -> Markup {
                     p data-memory-nap-status role="status" hidden { "Checking Nap status…" }
                     (nap_run)
                 }
-                p class="memory-copy" data-memory-nap-note hidden { "Turn on Memory Max to use Nap." }
+                p class="memory-copy" data-memory-nap-note hidden { "Reconnect the second drive to use Nap." }
                 p data-memory-nap-feedback role="status" aria-live="polite" {}
             }
             section class="memory-max-section" aria-labelledby="memory-dream-label" {
@@ -777,7 +773,7 @@ fn memory_panel(state: &Document) -> Markup {
         }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
-            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
+            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "Ranking"),
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
@@ -811,7 +807,7 @@ fn memory_panel(state: &Document) -> Markup {
                 div data-memory-content { "Loading…" }
                 p data-memory-feedback role="status" aria-live="polite" {}
             }
-            section data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" {
+            section data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
                 div class="memory-pane__head" {
                     span id="memory-longterm-label" { "Memory Max" }
                     span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }

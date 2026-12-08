@@ -140,7 +140,7 @@
 [data-memory-longterm] { gap: var(--theme-spacing-xs); }
 [data-memory-longterm] .memory-pane__head { justify-content: flex-start; }
 [data-memory-feedback] { margin: var(--theme-spacing-sm) 0 0; }
-[data-memory-feedback]:empty, [data-memory-edition-feedback]:empty, [data-memory-hermes-feedback]:empty,
+[data-memory-feedback]:empty, [data-memory-hermes-feedback]:empty,
 [data-memory-hermes-dialog-feedback]:empty, [data-memory-nap-feedback]:empty { display: none; }
 #memory-assistant-dialog, #memory-max-dialog { overflow-wrap: anywhere; }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
