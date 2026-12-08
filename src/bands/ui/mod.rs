@@ -773,7 +773,7 @@ fn memory_panel(state: &Document) -> Markup {
         }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
-            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "Ranking"),
+            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
