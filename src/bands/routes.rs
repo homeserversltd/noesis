@@ -13,6 +13,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
         .route("/stage", get(index))
         .route("/api/themes", get(|| async { ([(header::CONTENT_TYPE, "application/json")], xenia_kit::style::THEME_CATALOG) }))
+        .route("/favicon.ico", get(|| async {
+            ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, "no-cache")], xenia_kit::style::NOESIS_FAVICON_ICO)
+        }))
         .route("/api/backups/drive-card", get(backup_drive_card))
         .route("/api/backups/local-folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BACKUP_LOCAL_FOLDERS, &headers, body).await
@@ -150,7 +153,7 @@ async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
 
 async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health" | "/api/themes"))
+    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health" | "/api/themes" | "/favicon.ico"))
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }

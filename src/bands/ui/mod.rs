@@ -29,6 +29,9 @@ pub fn vault_document() -> Markup {
     html! { (DOCTYPE) html lang="en" data-theme="dark" {
         head { meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
             title { "HomeSI" }
+            link rel="icon" href="/favicon.ico" sizes="any";
+            link rel="icon" type="image/svg+xml" href="/static/crown/favicon.svg";
+            link rel="apple-touch-icon" sizes="180x180" href="/static/crown/apple-touch-icon.png";
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/library/_input.css";
             link rel="stylesheet" href="/static/crown/library/_button.css";
@@ -50,6 +53,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
         head {
             meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
             title { "HomeSI" }
+            link rel="icon" href="/favicon.ico" sizes="any";
+            link rel="icon" type="image/svg+xml" href="/static/crown/favicon.svg";
+            link rel="apple-touch-icon" sizes="180x180" href="/static/crown/apple-touch-icon.png";
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
             link rel="stylesheet" href="/static/crown/shell/explain.css";
