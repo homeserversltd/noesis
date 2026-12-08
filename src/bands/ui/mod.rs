@@ -597,8 +597,6 @@ fn memory_panel(state: &Document) -> Markup {
     let clear_non_brain = button("Clear non-brain slots", true, " data-memory-clear-non-brain");
     let assistant_open = button("Change model…", false,
         " data-memory-assistant-open aria-haspopup=\"dialog\" aria-controls=\"memory-assistant-dialog\"");
-    let edition_open = button("Configure…", false,
-        " data-memory-edition-open aria-haspopup=\"dialog\" aria-controls=\"memory-max-dialog\"");
     let nap = button("Nap now", true, " data-memory-nap-run hidden");
     let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
     let mut assistant_dialog = Dialog::new(assistant_id, "Assistant model", DialogSize::Small, html! {
@@ -613,16 +611,8 @@ fn memory_panel(state: &Document) -> Markup {
     });
     assistant_dialog.actions = Some(Button::dismiss("Close").render());
 
-    let switch = Switch { label: "Memory Max".into(), disabled: true,
+    let memory_max = Switch { label: "Memory Max".into(), disabled: true,
         seats: vec![marker("data-memory-edition")], ..Default::default() };
-    let edition_id = DialogId::new("memory-max-dialog").expect("literal dialog id");
-    let mut edition_dialog = Dialog::new(edition_id, "Memory Max", DialogSize::Small, html! {
-        p data-memory-explanation { "Memory Max uses this box's second drive to keep your assistant's long-term memories." }
-        (switch)
-        p data-memory-edition-reason role="status" hidden {}
-        p data-memory-edition-feedback role="status" aria-live="polite" {}
-    });
-    edition_dialog.actions = Some(Button::dismiss("Close").render());
 
     let seat = |name| vec![marker(name)];
     let sheet = DetailSheet {
@@ -732,51 +722,70 @@ fn memory_panel(state: &Document) -> Markup {
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
-        section class="memory-assistant" data-memory-assistant aria-labelledby="memory-assistant-label" {
-            div class="memory-control-row" {
-                div {
-                    strong id="memory-assistant-label" { "Assistant model" }
+        div class="memory-layout" {
+            div class="memory-panes" {
+                section data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
+                    div class="memory-pane__head" {
+                        span id="memory-assistant-label" { "Assistant model" }
+                        (assistant_open)
+                    }
                     p data-memory-hermes-status aria-live="polite" { "Checking which model your assistant uses…" }
+                    p class="memory-copy" { "Switch between your cloud provider and the local model loaded in your BRAIN slot." }
+                    p data-memory-hermes-feedback role="status" aria-live="polite" {}
                 }
-                (assistant_open)
-            }
-            p class="memory-copy" { "Switch between your cloud provider and the local model loaded in your BRAIN slot." }
-            p data-memory-hermes-feedback role="status" aria-live="polite" {}
-        }
-        div class="memory-gpu-live" data-memory-gpu-live data-bind-show="system.gpu" hidden[gpu.is_none()] {
-            strong { "GPU activity" }
-            meter class="memory-gpu-meter" min="0" max="100" high="85" aria-label="GPU load"
-                hidden[gpu.and_then(|g| g.width).is_none()]
-                data-bind-attr="value:system.gpu.width" value=[gpu.and_then(|g| g.width)] {}
-            span data-bind="system.gpu.label" { (gpu.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
-            span data-bind="system.gpu.details" { (gpu.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
-        }
-        div data-memory-content { "Loading…" }
-        p data-memory-feedback role="status" aria-live="polite" {}
-        section class="memory-longterm" data-memory-longterm aria-labelledby="memory-longterm-label" {
-            div class="memory-control-row" {
-                strong id="memory-longterm-label" { "Memory Max" }
-                span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
-                (edition_open)
-            }
-            p class="memory-copy" { "Long-term memory for your assistant, stored on this box's second drive and searched locally using your EMBED and RERANK slots. Requires a second drive." }
-            section class="memory-longterm__row" data-memory-nap aria-labelledby="memory-nap-label" {
-                div class="memory-control-row" {
-                    strong id="memory-nap-label" { "Nap · Free local cleanup" }
-                    span data-memory-nap-status role="status" hidden { "Checking Nap status…" }
-                    (nap)
+                section data-memory-pane="gpu" aria-labelledby="memory-gpu-label" {
+                    div class="memory-pane__head" {
+                        span id="memory-gpu-label" { "GPU activity & VRAM" }
+                    }
+                    div class="memory-gpu-live" data-memory-gpu-live data-bind-show="system.gpu" hidden[gpu.is_none()] {
+                        strong { "GPU load" }
+                        meter class="memory-gpu-meter" min="0" max="100" high="85" aria-label="GPU load"
+                            hidden[gpu.and_then(|g| g.width).is_none()]
+                            data-bind-attr="value:system.gpu.width" value=[gpu.and_then(|g| g.width)] {}
+                        span data-bind="system.gpu.label" { (gpu.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
+                        span data-bind="system.gpu.details" { (gpu.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
+                    }
+                    div data-memory-gauge-host {}
                 }
-                p class="memory-copy" { "Runs locally on this box to filter out noise using JSON filter rules and softly expire duplicate or stale memories without deleting them." }
-                p class="memory-copy" data-memory-nap-note hidden { "Turn on Memory Max to use Nap." }
-                p data-memory-nap-feedback role="status" aria-live="polite" {}
             }
-            section class="memory-longterm__row" aria-labelledby="memory-dream-label" {
-                strong id="memory-dream-label" { "Dream · Optional paid service by Mem0" }
-                p class="memory-copy" { "Cloud-hosted deep consolidation and retrieval filtering from Mem0 if you choose to connect a paid Mem0 account. Local Memory Max and Nap stay your default." }
+            div {
+                div data-memory-content { "Loading…" }
+                p data-memory-feedback role="status" aria-live="polite" {}
+            }
+            div class="memory-panes" data-memory-longterm {
+                section data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" {
+                    div class="memory-pane__head" {
+                        span id="memory-longterm-label" { "Memory Max" }
+                        span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
+                    }
+                    (memory_max)
+                    p class="memory-copy" data-memory-drive-status role="status" hidden {}
+                    p data-memory-edition-reason role="status" hidden {}
+                    p data-memory-edition-feedback role="status" aria-live="polite" {}
+                    p class="memory-copy" { "Long-term memory for your assistant, stored on this box's second drive and searched locally using your EMBED and RERANK slots. Requires a second drive." }
+                }
+                section data-memory-pane="nap-dream" aria-labelledby="memory-nap-dream-label" {
+                    div class="memory-pane__head" {
+                        span id="memory-nap-dream-label" { "Nap & Dream" }
+                    }
+                    section class="memory-nap-dream__section" data-memory-nap aria-labelledby="memory-nap-label" {
+                        div class="memory-control-row" {
+                            strong id="memory-nap-label" { "Nap · Free local cleanup" }
+                            span data-memory-nap-status role="status" hidden { "Checking Nap status…" }
+                            (nap)
+                        }
+                        p class="memory-copy" { "Runs locally on this box to filter out noise using JSON filter rules and softly expire duplicate or stale memories without deleting them." }
+                        p class="memory-copy" data-memory-nap-note hidden { "Turn on Memory Max to use Nap." }
+                        p data-memory-nap-feedback role="status" aria-live="polite" {}
+                    }
+                    section class="memory-nap-dream__section" aria-labelledby="memory-dream-label" {
+                        strong id="memory-dream-label" { "Dream · Optional paid service by Mem0" }
+                        p class="memory-copy" { "Cloud-hosted deep consolidation and retrieval filtering from Mem0 if you choose to connect a paid Mem0 account. Local Memory Max and Nap stay your default." }
+                    }
+                }
             }
         }
         (assistant_dialog)
-        (edition_dialog)
         (save_dialog)
     }
 }

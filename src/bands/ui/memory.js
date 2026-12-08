@@ -2,6 +2,7 @@
   'use strict';
   const panel = document.querySelector('#pane-si');
   const content = panel.querySelector('[data-memory-content]');
+  const gaugeHost = panel.querySelector('[data-memory-gauge-host]');
   const feedback = panel.querySelector('[data-memory-feedback]');
   const assistantOpen = panel.querySelector('[data-memory-assistant-open]');
   const assistantDialog = panel.querySelector('#memory-assistant-dialog');
@@ -12,12 +13,11 @@
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const revision = panel.querySelector('[data-memory-revision]');
-  const editionOpen = panel.querySelector('[data-memory-edition-open]');
   const editionState = panel.querySelector('[data-memory-longterm-state]');
-  const editionDialog = panel.querySelector('#memory-max-dialog');
-  const editionSwitch = editionDialog.querySelector('[data-memory-edition]');
-  const editionReason = editionDialog.querySelector('[data-memory-edition-reason]');
-  const editionFeedback = editionDialog.querySelector('[data-memory-edition-feedback]');
+  const editionSwitch = panel.querySelector('[data-memory-edition]');
+  const driveStatus = panel.querySelector('[data-memory-drive-status]');
+  const editionReason = panel.querySelector('[data-memory-edition-reason]');
+  const editionFeedback = panel.querySelector('[data-memory-edition-feedback]');
   const napSection = panel.querySelector('[data-memory-nap]');
   const napStatus = napSection.querySelector('[data-memory-nap-status]');
   const napRun = napSection.querySelector('[data-memory-nap-run]');
@@ -68,7 +68,7 @@
     renderEdition(null);
     pointing.clear();
     previewRow?.(); previewRow = null;
-    for (const dialog of [assistantDialog, editionDialog, saveDialog]) {
+    for (const dialog of [assistantDialog, saveDialog]) {
       if (dialog.open) dialog.close();
     }
   }
@@ -150,7 +150,11 @@
   function renderEdition(result) {
     edition = result;
     const on = editionOn(), known = result?.ok === true;
-    const needsDrive = known && (result.value.reason === 'drive_required' || result.value.worker_drive_mounted === false);
+    const mounted = known ? result.value.worker_drive_mounted : null;
+    const drive = mounted === true ? 'Second drive: Mounted' : mounted === false ? 'Second drive: Not detected' : '';
+    setText(driveStatus, drive);
+    driveStatus.hidden = !drive;
+    const needsDrive = known && (result.value.reason === 'drive_required' || mounted === false);
     setText(editionState, on ? 'On' : known ? 'Off' : result ? 'Unavailable' : 'Checking…');
     let reason = '';
     if (!result) reason = 'Checking Memory Max…';
@@ -443,9 +447,11 @@
     saveDialog.showModal();
   }
 
-  function replaceRows(rendered) {
+  function replaceRows(rendered, frame) {
     previewRow = null;
     if (saveDialog.open) saveDialog.close();
+    if (frame) gaugeHost.replaceChildren(frame);
+    else gaugeHost.replaceChildren();
     content.replaceChildren(rendered);
     pointing.clear();
   }
@@ -460,20 +466,19 @@
       const model = slotModel(card, conf.value, slot);
       return [slot, { model, blocks: model ? blocksOf(record?.blocks) : 0, size: Number(record?.held_gib ?? NaN) }];
     }));
-    const fragment = document.createDocumentFragment();
     const panes = clone('panes');
     const onCard = panes.querySelector('[data-memory-slots]');
     const shelf = panes.querySelector('[data-memory-shelf]');
-    let preview = null;
+    const slotList = onCard.querySelector('ul');
+    let frame, preview = null;
     if (card) {
-      const frame = clone('card');
+      frame = clone('card');
       const show = drawGauge(frame, card, slots, free);
       preview = row => {
         const slot = row?.dataset.memorySlotRow;
         if (slot) show(undefined, slot);
         else show(row ? library[Number(row.dataset.memoryPreviewRow)] : undefined);
       };
-      const rows = onCard.querySelector('ul');
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
         let label = `Empty · room for ${blockCount(free)}`;
@@ -495,12 +500,12 @@
         }
         const eject = writeRow(row, slot, label, status);
         eject.dataset.memoryEject = slot; eject.disabled = !held.model;
-        rows.append(row);
+        slotList.append(row);
       }
-      fragment.append(frame, panes);
-    } else if (noGpu) fragment.append(template('empty').content.cloneNode(true));
-    else fragment.append(paragraph(sentence(cr.value)));
-    if (!card) fragment.append(shelf);
+    } else {
+      onCard.querySelector('[data-memory-clear-non-brain]').hidden = true;
+      slotList.replaceWith(noGpu ? clone('empty') : paragraph(sentence(cr.value)));
+    }
 
     const list = shelf.querySelector('ul');
     const loaded = new Set([...slots.values()].map(slot => slot.model).filter(Boolean));
@@ -539,7 +544,7 @@
         : lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.';
       shelf.append(paragraph(message));
     }
-    replaceRows(fragment);
+    replaceRows(panes, frame);
     previewRow = preview;
   }
 
@@ -675,7 +680,11 @@
     const selected = visit;
     const fromSheet = saveSheetBody.contains(report);
     if (fromSheet) report.hidden = false;
-    setBusy(true); feedback.textContent = report.textContent = 'Working…';
+    const showFeedback = message => {
+      report.textContent = message;
+      if (fromSheet) feedback.textContent = message;
+    };
+    setBusy(true); showFeedback('Working…');
     const unavailable = 'Memory could not be changed. Please try again.';
     let message = '', invalidSettings = false;
     try {
@@ -693,7 +702,7 @@
     try {
       // C1 rejects 422 settings before entering the write transaction; leave them editable.
       if (!invalidSettings) await refresh();
-      if (active() && visit === selected) feedback.textContent = report.textContent = message;
+      if (active() && visit === selected) showFeedback(message);
     } finally { setBusy(false); }
   }
   async function runNap() {
@@ -732,12 +741,7 @@
     hermesRestart.checked = hermesRestart.defaultChecked;
     assistantDialog.showModal();
   });
-  editionOpen.addEventListener('click', () => {
-    if (!active() || editionDialog.open) return;
-    if (!busy) editionFeedback.textContent = '';
-    editionDialog.showModal();
-  });
-  for (const [dialog, opener] of [[assistantDialog, assistantOpen], [editionDialog, editionOpen], [saveDialog]]) {
+  for (const [dialog, opener] of [[assistantDialog, assistantOpen], [saveDialog]]) {
     dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) dialog.close(); });
     if (opener) dialog.addEventListener('close', () => { if (active() && !dialog.open) opener.focus(); });
   }
@@ -749,7 +753,7 @@
     if (!editionSwitch.disabled && requested !== editionSwitch.checked) change('/memory/edition', {edition:requested ? 'memory' : null}, editionFeedback);
   });
   function openPane() {
-    feedback.textContent = hermesFeedback.textContent = hermesDialogFeedback.textContent = napFeedback.textContent = '';
+    for (const line of [feedback, hermesFeedback, hermesDialogFeedback, editionFeedback, napFeedback]) line.textContent = '';
     replaceRows('Loading…');
     refresh();
   }
