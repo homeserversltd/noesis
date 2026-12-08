@@ -323,7 +323,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                 }
                 (update_modals())
-                div class="modal-backdrop" data-secrets-modal-backdrop aria-hidden="true" {
+                // Let the kit own the grid, without app.css's old backdrop-scoped flex rules.
+                div class="modal-backdrop" data-secret-modal-backdrop aria-hidden="true" {
                     section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
                         h2 id="secrets-modal-title" { "Secrets" }
                         div class="modal-body modal-content" {
@@ -414,6 +415,31 @@ fn secret_seats() -> SecretTileSeats {
     SecretTileSeats { word: vec![marker("data-secret-word")], feedback: vec![marker("data-secret-feedback")], ..Default::default() }
 }
 
+fn compact_secret_tile(mut tile: SecretTile, can_delete: bool) -> Markup {
+    tile.form.seats.push(marker("data-secret-collapsible"));
+    let disabled = tile.action.disabled;
+    let actions = html! {
+        div class="ui-secret-tile__actions" {
+            button type="button" class="ui-button" data-secret-edit disabled[disabled] { (&tile.action.text) }
+            button type="submit" class="ui-button" data-secret-submit disabled[disabled] { "Save" }
+            button type="button" class="ui-button" data-secret-cancel disabled[disabled] { "Cancel" }
+            @if can_delete {
+                button type="button" class="ui-button ui-button--danger" data-secret-delete disabled[disabled] { "Delete" }
+            }
+        }
+    };
+    // The pinned kit always emits one button and has no actions slot.
+    let button = tile.action.render().into_string();
+    let mut markup = tile.render().into_string();
+    let start = markup.find(&button).expect("SecretTile submit action");
+    markup.replace_range(start..start + button.len(), &actions.into_string());
+    if disabled {
+        // Keep the kit-rendered inputs disabled even before JavaScript runs.
+        markup = markup.replace("<input ", "<input disabled ");
+    }
+    PreEscaped(markup)
+}
+
 fn builtin_tile(entry: &BuiltinSecret, state: &Document) -> SecretTile {
     let name = entry.display.name.as_deref().unwrap_or("");
     let door = entry.declared_door();
@@ -464,7 +490,7 @@ fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind) -> SecretTil
 
 pub fn builtin_secret_tiles(state: &Document) -> Markup {
     html! {
-        @for entry in &state.secrets.builtin { (builtin_tile(entry, state).render()) }
+        @for entry in &state.secrets.builtin { (compact_secret_tile(builtin_tile(entry, state), false)) }
     }
 }
 
@@ -477,25 +503,19 @@ fn secret_tiles(state: &Document) -> Markup {
             data("data-bind-attr", "data-secret-name:name,data-secret-label:label,data-secret-about:about".into())] },
         ..Default::default()
     };
-    // The kit tile has one submit action. Add the separate action to the
-    // named template's form only, without reshaping the tile or its fields.
-    let mut named = named.render().into_string();
-    let delete = html! { button type="button" class="ui-button ui-button--danger" data-secret-delete { "Delete" } };
-    let end = named.strip_suffix("</form>").expect("SecretTile form root").len();
-    named.insert_str(end, &delete.into_string());
     let any = SecretTile {
         label: "Any named key".into(), about: Some("Save a value under a name. Using the same owner name replaces it.".into()),
         fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text),
             secret_field("about", "What it’s for (optional)", SecretTileFieldKind::Text), value_field()],
-        action: Button::new("Put"), seats: secret_seats(),
+        action: Button::new("Add"), seats: secret_seats(),
         form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "any".into())] },
         ..Default::default()
     };
     let tail = html! {
         div data-secret-builtins data-secret-version=[state.secrets.builtin_version.as_deref()]
             data-bind-attr="data-secret-version:secrets.builtin_version" { (builtin_secret_tiles(state)) }
-        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (PreEscaped(named)) } }
-        (any)
+        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (compact_secret_tile(named, true)) } }
+        (compact_secret_tile(any, false))
     };
     let mut grid = SecretTiles { label: "Secrets".into(), tiles: Vec::new() }.render().into_string();
     // The pinned kit has no tail slot. Insert the projection and final tile

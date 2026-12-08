@@ -14,7 +14,6 @@
       "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
       "exousia/open",
       "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
-      "hermes/dashboard-login",
       "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
       "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
       "hermes/model/read-hermes-local-brain",
@@ -88,7 +87,6 @@
       "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
       "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
       "/api/v1/appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
-      "/api/v1/hermes/dashboard-login",
       "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
       "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",
       "/api/v1/hermes/model/read-hermes-local-brain",
@@ -149,7 +147,6 @@
     ],
     "secret_doors": [
       "/api/v1/thyrsus/forge-token",
-      "/api/v1/hermes/dashboard-login",
       "/api/v1/woodpecker/agent-token"
     ],
     "schema_ids": [

@@ -7,14 +7,21 @@
 
   const feedback = form => form.querySelector('[data-secret-feedback]');
   const clear = form => form.querySelectorAll('input').forEach(input => { input.value = ''; });
-  const modal = document.querySelector('[data-secrets-modal-backdrop]');
+  const modal = document.querySelector('[data-secret-modal-backdrop]');
   const opener = document.querySelector('[data-secrets-open] button');
   const closeButton = modal.querySelector('[data-modal-close]');
+  function collapse(form) {
+    form.removeAttribute('data-secret-open');
+    clear(form);
+  }
+  function collapseAll() {
+    modal.querySelectorAll(selector).forEach(collapse);
+  }
   function closeModal() {
     const wasOpen = modal.classList.contains('open');
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
-    modal.querySelectorAll(selector).forEach(clear);
+    collapseAll();
     if (wasOpen && opener.getClientRects().length) opener.focus();
   }
   opener.addEventListener('click', () => {
@@ -37,6 +44,21 @@
     state(form, 'error');
     feedback(form).textContent = message;
   }
+
+  modal.addEventListener('click', event => {
+    const button = event.target.closest('[data-secret-edit], [data-secret-cancel]');
+    const form = button?.closest(selector);
+    if (!form || button.disabled || pending.has(form) || form.hasAttribute('data-secret-disabled')) return;
+    feedback(form).textContent = '';
+    state(form, posture(form));
+    if (button.hasAttribute('data-secret-cancel')) {
+      collapse(form);
+      form.querySelector('[data-secret-edit]').focus();
+      return;
+    }
+    form.setAttribute('data-secret-open', '');
+    form.querySelector('input:not(:disabled)')?.focus();
+  });
 
   // The kit input defaults to required; the register and door allow null about.
   const aboutInput = document.querySelector('[data-secret-form="any"] input[name="about"]');
@@ -158,6 +180,7 @@
     const form = event.target.closest(selector);
     if (!form) return;
     event.preventDefault();
+    if (!form.hasAttribute('data-secret-open')) return;
     if (pending.has(form) || form.hasAttribute('data-secret-disabled')) { clear(form); return; }
     const headers = window.noesisAttendanceHeaders();
     if (!headers) { clear(form); error(form, refusal(null, 401)); return; }
@@ -185,11 +208,13 @@
       erase(body);
       const response = await sending;
       const receipt = await response.json().catch(() => null);
-      if (generation !== adminGeneration || !form.isConnected) return;
+      if (generation !== adminGeneration) return;
       if (response.ok && receipt?.ok === true) {
+        collapseAll();
+        if (!form.isConnected) return;
         state(form, posture(form));
         feedback(form).textContent = receipt.restarted === true ? 'Saved; restarted' : 'Saved';
-      } else {
+      } else if (form.isConnected) {
         error(form, refusal(receipt?.firstMissingSignal, response.status, receipt?.maybeSaved === true));
       }
     } catch (_) {

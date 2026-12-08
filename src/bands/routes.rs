@@ -87,7 +87,6 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/thyrsus/forge-token", post(forge_token))
-        .route("/hermes/dashboard-login", post(dashboard_login))
         .route("/woodpecker/agent-token", post(woodpecker_agent_token))
         .route("/secret/{name}", post(builtin_secret))
         .route("/secrets/builtin-tiles", get(builtin_secret_tiles))
@@ -1068,36 +1067,6 @@ async fn forge_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, bo
     eprintln!("noesis who=owner verb=POST target=thyrsus/forge-token outcome={} accepted={} duration_ms={} signal={}",
         status.as_u16(), ok, started.elapsed().as_millis(), if ok { "none" } else { "forge-token-refused" });
     forge_receipt(status, ok, &signal)
-}
-
-async fn dashboard_login(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !mutation_allowed(&headers) {
-        return forge_receipt(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required");
-    }
-    let request: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(_) => return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-dashboard-request-invalid"),
-    };
-    let Some(password) = request.get("password").and_then(serde_json::Value::as_str).filter(|s| !s.is_empty()) else {
-        return forge_receipt(StatusCode::BAD_REQUEST, false, "noesis-dashboard-password-required");
-    };
-    let started = std::time::Instant::now();
-    let payload = serde_json::to_vec(&json!({"password": password})).expect("JSON password");
-    let result = machine.client.request(Method::POST, caduceus::DASHBOARD_LOGIN, Some(payload), &headers).await;
-    let (status, receipt) = match result {
-        Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
-            Ok(value) => {
-                let ok = reply.status.is_success() && value.get("ok").and_then(serde_json::Value::as_bool) == Some(true);
-                let signal = value.get("firstMissingSignal").and_then(serde_json::Value::as_str)
-                    .filter(|s| !s.contains(password)).unwrap_or("");
-                (reply.status, json!({"ok":ok,"firstMissingSignal":signal,"restarted":value.get("restarted").and_then(serde_json::Value::as_bool).unwrap_or(false)}))
-            }
-            Err(_) => (StatusCode::BAD_GATEWAY, json!({"ok":false,"firstMissingSignal":"caduceus-dashboard-reply-invalid","restarted":false})),
-        },
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"ok":false,"firstMissingSignal":"caduceus-unreachable","restarted":false})),
-    };
-    eprintln!("noesis who=owner verb=POST target=hermes/dashboard-login outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());
-    (status, [(header::CACHE_CONTROL, "no-store")], Json(receipt)).into_response()
 }
 
 async fn woodpecker_agent_token(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
