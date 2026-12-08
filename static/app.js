@@ -137,10 +137,15 @@
   const scheduleFeedback = updateCard.querySelector('[data-update-schedule-feedback]');
   const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
+  const modulesModal = document.querySelector('[data-update-modules-modal]');
+  const modulesBreaker = modulesModal.querySelector('[data-update-modules-safe-breaker]');
+  const breakerFrame = modulesBreaker.closest('.update-safe-breaker');
+  const breakerSummary = modulesModal.querySelector('[data-update-modules-safe-summary]');
+  const modeDeltaDialog = document.querySelector('[data-update-mode-delta-dialog]');
   let updatesGeneration = 0;
-  let statusActionBusy = false, timerEnabled = null;
+  let statusActionBusy = false, statusReady = false, timerEnabled = null;
   let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
-  let safeMode = null, safeModeReading = false;
+  let safeMode = null, safeModeRead = null, safeModeSave = null;
   let updateWatch = null, updateNowLabel = 'Update Now (?)';
   const admin = () => app?.dataset.adminMode === 'true';
   const updatesActive = () => admin() && updateCard.closest('[data-pane-panel]').classList.contains('active') &&
@@ -250,7 +255,8 @@
   }
   async function readUpdateSafeModules() {
     const receipt = await postUpdateJSON(updateModuleModePath, {});
-    return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) ? receipt.safe_modules : null;
+    return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) &&
+      receipt.safe_modules.every(id => typeof id === 'string' && id) ? receipt.safe_modules : null;
   }
   function updateRunTime(value) {
     if (typeof value !== 'string') return null;
@@ -266,21 +272,44 @@
     control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
   }
   function syncSafeModeControl() {
-    disableUpdateSwitch(updateSafeMode, safeMode === null || safeModeReading || statusActionBusy || !!updateWatch);
+    const disabled = safeMode === null || !!safeModeRead || !!safeModeSave || modulesLoading || moduleSaving || statusActionBusy || !!updateWatch;
+    disableUpdateSwitch(updateSafeMode, disabled);
+    disableUpdateSwitch(modulesBreaker, disabled);
   }
   function disableUpdateControls(now, timer = now) {
-    updateNow.disabled = now || !!updateWatch;
-    updateCheck.disabled = statusActionBusy || !!updateWatch;
-    disableUpdateSwitch(updateTimer, timer);
+    updateNow.disabled = now || !!updateWatch || !!safeModeSave;
+    updateCheck.disabled = statusActionBusy || !!updateWatch || !!safeModeSave;
+    disableUpdateSwitch(updateTimer, timer || !!safeModeSave);
     syncSafeModeControl();
   }
-  function renderSafeMode(mode) {
-    safeModeReading = false;
-    safeMode = mode;
-    updateSafeMode.checked = mode === 'safe';
-    updateCard.querySelector('[data-update-safe-mode-row]').hidden = mode === null;
-    updateCard.querySelector('[data-update-safe-mode-unavailable]').hidden = mode !== null;
+  function renderSafeMode(safeModules) {
+    safeMode = safeModules?.includes('harmonia') ?? null;
+    updateSafeMode.checked = modulesBreaker.checked = safeMode === true;
+    updateCard.querySelector('[data-update-safe-mode-row]').hidden = safeMode === null;
+    updateCard.querySelector('[data-update-safe-mode-unavailable]').hidden = safeMode !== null;
+    breakerFrame.dataset.safeMode = safeMode === null ? 'unknown' : safeMode ? 'on' : 'off';
+    breakerSummary.textContent = safeMode === null ? 'Safe mode status unavailable.' : safeMode
+      ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
+      : 'Taking newest module releases right away with no automatic rollback.';
     syncSafeModeControl();
+  }
+  function refreshSafeMode(fresh = false) {
+    if (safeModeRead && (!fresh || safeModeSave)) return safeModeRead;
+    const attempt = adminAttempt;
+    const current = () => updatesActive() && attempt === adminAttempt;
+    // Any observation requested during a save must start after its POST.
+    const read = (safeModeSave ?? Promise.resolve())
+      .then(() => safeModeRead === read && current() ? readUpdateSafeModules() : null)
+      .then(observed => {
+        if (safeModeRead !== read) return null;
+        safeModeRead = null;
+        if (!current()) { syncSafeModeControl(); return null; }
+        renderSafeMode(observed);
+        return observed;
+      });
+    safeModeRead = read;
+    syncSafeModeControl();
+    return read;
   }
   const updateHistoryReady = history => updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
     Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
@@ -290,7 +319,7 @@
   const recentUpdateRuns = history => history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
     .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10);
   function renderUpdateStatus(status, history, service, waiting, headline) {
-    const statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
+    statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
     const historyReady = updateHistoryReady(history);
     const runs = historyReady ? recentUpdateRuns(history) : [];
@@ -391,21 +420,18 @@
       renderUpdateStatus(status, history, service, count, headline);
       return timerEnabled;
     });
-    // A separate read keeps the other controls independent of this door.
-    const mode = updatesActive() ? (async () => {
-      safeModeReading = true;
-      syncSafeModeControl();
-      const modules = await readUpdateSafeModules();
-      const observed = modules === null ? null : modules.includes('harmonia') ? 'safe' : 'developer';
-      if (!current() || !updatesActive()) return;
-      renderSafeMode(observed);
-      return observed;
-    })() : null;
-    if (updatesActive()) loadUpdateSchedule();
-    return { status, mode };
+    if (updatesActive()) {
+      // While the modal is open, its paired read owns the mode and grouping.
+      if (!updateModalActive(modulesModal)) refreshSafeMode();
+      loadUpdateSchedule();
+    }
+    return { status };
   }
-  const modulesModal = document.querySelector('[data-update-modules-modal]');
-  const modulesBody = modulesModal.querySelector('[data-update-modules-body]');
+  const CORE_SYZYGY_MODULES = new Set(['harmonia', 'caduceus', 'sbin', 'documentation', 'sudoers', 'keyman', 'coronatio', 'noesis', 'sway']);
+  const modulesCore = modulesModal.querySelector('[data-update-modules-core]');
+  const modulesOther = modulesModal.querySelector('[data-update-modules-other]');
+  const modulesOtherSection = modulesModal.querySelector('[data-update-modules-other-section]');
+  const modulesState = modulesModal.querySelector('[data-update-modules-state]');
   const modulesFeedback = modulesModal.querySelector('[data-update-modules-feedback]');
   const historyModal = document.querySelector('[data-update-history-modal]');
   const historyBody = historyModal.querySelector('[data-update-history-body]');
@@ -416,15 +442,19 @@
   const ledgerPrev = ledgerControls.querySelector('[data-update-ledger-prev]');
   const ledgerNext = ledgerControls.querySelector('[data-update-ledger-next]');
   const ledgerPage = ledgerControls.querySelector('[data-update-ledger-page]');
-  let updateModalTrigger = null, modulesTurn = 0, moduleSaving = false, historyView = null;
+  let updateModalTrigger = null, modulesTurn = 0, modulesLoading = false, moduleSaving = false, historyView = null;
   const updateModalActive = modal => updatesActive() && modal.classList.contains('open');
   function closeUpdateModal(modal, restoreFocus = true) {
+    if (modal === modulesModal && modeDeltaDialog.open) modeDeltaDialog.close();
     if (!modal.classList.contains('open')) return;
     modal.classList.remove('open');
     modal.setAttribute('aria-hidden', 'true');
     if (modal === modulesModal) {
       modulesTurn++;
-      modulesBody.replaceChildren();
+      modulesLoading = false;
+      syncSafeModeControl();
+      placeModuleBubbles([], []);
+      modulesState.textContent = '';
       modulesFeedback.textContent = '';
     } else {
       historyView = null;
@@ -447,6 +477,9 @@
   for (const modal of [modulesModal, historyModal]) {
     modal.querySelector('[data-modal-close]').addEventListener('click', () => closeUpdateModal(modal));
   }
+  modulesModal.querySelector('[data-update-mode-delta-open]').addEventListener('click', () => {
+    if (updateModalActive(modulesModal) && !modeDeltaDialog.open) modeDeltaDialog.showModal();
+  });
   document.addEventListener('noesis:admin-exit', () => {
     closeUpdateModal(modulesModal, false);
     closeUpdateModal(historyModal, false);
@@ -471,75 +504,75 @@
     return updateReplyOK(receipt) && Array.isArray(receipt.modules) && receipt.modules.every(row =>
       typeof row?.id === 'string' && row.id && typeof row.enabled === 'boolean') ? receipt.modules : null;
   }
-  async function loadModuleControls(change) {
+  function placeModuleBubbles(core, other) {
+    modulesCore.replaceChildren(...core);
+    modulesCore.hidden = !core.length;
+    modulesOther.replaceChildren(...other);
+    modulesOtherSection.hidden = !other.length;
+  }
+  function disableModuleBubbles() {
+    modulesModal.querySelectorAll('[data-update-module-enabled]').forEach(control => disableUpdateSwitch(control, true));
+  }
+  async function loadModuleControls(change = null, fresh = false) {
     const turn = ++modulesTurn;
-    modulesBody.textContent = 'Loading update modules…';
-    const [modules, safeModules] = await Promise.all([readUpdateModules(), readUpdateSafeModules()]);
-    if (turn !== modulesTurn || !updateModalActive(modulesModal)) return;
+    if (updateModalActive(modulesModal)) {
+      modulesLoading = true;
+      if (!modulesCore.childElementCount && !modulesOther.childElementCount) modulesState.textContent = 'Loading update modules…';
+    }
+    const [modules, safeModules] = await Promise.all([readUpdateModules(), refreshSafeMode(fresh)]);
+    if (turn !== modulesTurn || !updateModalActive(modulesModal)) return safeModules;
     if (change) {
-      const observed = change.kind === 'enabled' ? modules?.find(row => row.id === change.id)?.enabled
-        : safeModules?.includes(change.id);
+      const observed = modules?.find(row => row.id === change.id)?.enabled;
       modulesFeedback.textContent = change.accepted && observed === change.requested ? '' : 'Module change could not be confirmed.';
-      if (change.kind === 'safe' && change.id === 'harmonia') {
-        renderSafeMode(safeModules === null ? null : safeModules.includes('harmonia') ? 'safe' : 'developer');
-      }
     }
-    if (!modules?.length) {
-      modulesBody.textContent = modules === null ? 'Update modules unavailable.' : 'No update modules found.';
-      return;
-    }
-    const list = document.createElement('ul');
-    list.className = 'ux-stack';
+    modulesState.textContent = modules === null ? 'Update modules unavailable.' : modules.length ? '' : 'No update modules found.';
+    const core = [], other = [];
     const template = modulesModal.querySelector('[data-update-module-row]');
-    for (const module of modules) {
+    for (const module of modules ?? []) {
       const row = template.content.firstElementChild.cloneNode(true);
       const fallback = () => module.id.replace(/-/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
       const title = (typeof module.title === 'string' && module.title.trim()) || fallback();
       row.querySelector('[data-update-module-title]').textContent = title;
       const summary = row.querySelector('[data-update-module-summary]');
-      summary.textContent = typeof module.summary === 'string' ? module.summary : '';
+      summary.textContent = typeof module.summary === 'string' ? module.summary.trim() : '';
       summary.hidden = !summary.textContent;
-      for (const [kind, value, available, label] of [
-        ['enabled', module.enabled, /^[a-z][a-z0-9-]{0,63}$/.test(module.id), 'Enabled'],
-        ['safe', safeModules?.includes(module.id) ?? false, safeModules !== null, 'Safe mode'],
-      ]) {
-        const control = row.querySelector(`[data-update-module-${kind}]`);
-        control.checked = value;
-        control.setAttribute('aria-label', `${title}: ${label}`);
-        disableUpdateSwitch(control, !available);
-        control.addEventListener('change', () => {
-          const requested = control.checked;
-          control.checked = value;
-          if (available && requested !== value) saveModuleControl(module.id, kind, requested);
-        });
-      }
-      list.append(row);
+      const control = row.querySelector('[data-update-module-enabled]');
+      const available = /^[a-z][a-z0-9-]{0,63}$/.test(module.id);
+      control.checked = module.enabled;
+      control.setAttribute('aria-label', `${title}: Enabled`);
+      disableUpdateSwitch(control, !available || moduleSaving);
+      control.addEventListener('change', () => {
+        const requested = control.checked;
+        control.checked = module.enabled;
+        if (available && requested !== module.enabled) saveModuleEnabled(module.id, requested);
+      });
+      (CORE_SYZYGY_MODULES.has(module.id) || safeModules?.includes(module.id) ? core : other).push(row);
     }
-    modulesBody.replaceChildren(list);
-    if (safeModules === null) modulesBody.prepend(updateText('p', 'Safe mode status unavailable.'));
+    placeModuleBubbles(core, other);
+    modulesLoading = false;
+    syncSafeModeControl();
+    return safeModules;
   }
-  async function saveModuleControl(id, kind, requested) {
-    if (!admin() || !updateModalActive(modulesModal) || moduleSaving) return;
+  async function saveModuleEnabled(id, requested) {
+    if (!updateModalActive(modulesModal) || moduleSaving || safeModeSave) return;
     const attempt = adminAttempt;
     moduleSaving = true;
+    syncSafeModeControl();
     modulesFeedback.textContent = 'Saving module settings…';
-    modulesBody.querySelectorAll('input').forEach(control => disableUpdateSwitch(control, true));
-    const receipt = await (kind === 'enabled'
-      ? postUpdateJSON(`/update/modules/${encodeURIComponent(id)}`, { enabled: requested })
-      : postUpdateJSON(updateModuleModePath, { module: id, mode: requested ? 'safe' : 'developer' }));
+    disableModuleBubbles();
+    const receipt = await postUpdateJSON(`/update/modules/${encodeURIComponent(id)}`, { enabled: requested });
     moduleSaving = false;
+    syncSafeModeControl();
     if (updateModalActive(modulesModal)) {
       const current = attempt === adminAttempt;
       if (!current) modulesFeedback.textContent = '';
-      await loadModuleControls(current ? { id, kind, requested, accepted: updateReplyOK(receipt) } : null);
-    } else if (updatesActive() && kind === 'safe' && id === 'harmonia') {
-      loadUpdateStatus();
+      await loadModuleControls(current ? { id, requested, accepted: updateReplyOK(receipt) } : null);
     }
   }
   updateCard.querySelector('[data-update-modules-open] button').addEventListener('click', event => {
     if (!openUpdateModal(modulesModal, event.currentTarget)) return;
     if (moduleSaving) modulesFeedback.textContent = 'Saving module settings…';
-    else loadModuleControls();
+    else loadModuleControls(null, true);
   });
   const historyViewActive = view => historyView === view && updateModalActive(historyModal);
   async function renderRecentRuns(view, selectedRun) {
@@ -836,29 +869,30 @@
     updateTimer.checked = timerEnabled === true;
     if (timerEnabled !== null && requested !== timerEnabled) updateStatusAction(requested);
   });
-  async function updateSafeModeAction(requested) {
-    if (!updatesActive() || statusActionBusy || updateSafeMode.disabled) return;
+  async function updateSafeModeAction(control, feedback) {
+    const fromBreaker = control === modulesBreaker;
+    const requested = control.checked;
+    control.checked = safeMode === true;
+    if (control.disabled || safeMode === null || requested === safeMode || !updatesActive() ||
+        (fromBreaker && !updateModalActive(modulesModal))) return;
     const attempt = adminAttempt;
-    statusActionBusy = true;
+    feedback.textContent = 'Saving Safe mode…';
+    safeModeSave = postUpdateJSON(updateModuleModePath, { module: 'harmonia', mode: requested ? 'safe' : 'developer' });
     disableUpdateControls(true);
-    updateFeedback.textContent = '';
-    let accepted = false;
-    try {
-      const response = await fetch(updateModuleModePath, {
-        method: 'POST', headers: actionHeaders(), body: JSON.stringify({ module: 'harmonia', mode: requested }),
-      });
-      accepted = response.ok && updateReplyOK(await response.json());
-    } catch (_) { /* Read back without reissuing an uncertain action. */ }
-    statusActionBusy = false;
-    const observed = updatesActive() ? await loadUpdateStatus().mode : null;
-    if (!admin() || attempt !== adminAttempt || statusActionBusy || updateWatch) return;
-    updateFeedback.textContent = accepted && observed === requested ? '' : 'Safe mode change could not be confirmed.';
+    disableModuleBubbles();
+    const receipt = await safeModeSave;
+    let observed = null;
+    if (updatesActive()) {
+      observed = fromBreaker || updateModalActive(modulesModal) ? await loadModuleControls() : await refreshSafeMode();
+    }
+    safeModeSave = null;
+    disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
+    if (attempt !== adminAttempt || !admin() || (fromBreaker && !updateModalActive(modulesModal))) return;
+    feedback.textContent = updateReplyOK(receipt) && observed?.includes('harmonia') === requested
+      ? '' : 'Safe mode change could not be confirmed.';
   }
-  updateSafeMode.addEventListener('change', () => {
-    const requested = updateSafeMode.checked ? 'safe' : 'developer';
-    updateSafeMode.checked = safeMode === 'safe';
-    if (safeMode !== null && requested !== safeMode) updateSafeModeAction(requested);
-  });
+  updateSafeMode.addEventListener('change', () => updateSafeModeAction(updateSafeMode, updateFeedback));
+  modulesBreaker.addEventListener('change', () => updateSafeModeAction(modulesBreaker, modulesFeedback));
   scheduleDialog.addEventListener('schedule:change', async event => {
     // The kit previews the selection in data-value before dispatching the event.
     // Keep the last confirmed value until the save door returns its receipt.
@@ -1001,6 +1035,7 @@
       document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
+      safeModeRead = null;
       renderUpdateStatus(null, null, null, null); renderSafeMode(null); updateFeedback.textContent = '';
       scheduleGeneration++;
       if (scheduleDialog.open) scheduleDialog.close();
@@ -1043,7 +1078,7 @@
   });
   document.addEventListener('pointercancel', () => { backdropPress = null; });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || modeDeltaDialog.open) return;
     const overlay = topOverlay();
     if (overlay) { event.preventDefault(); dismissOverlay(overlay); }
   });

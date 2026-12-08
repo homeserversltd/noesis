@@ -839,25 +839,70 @@ fn update_status_card() -> Markup {
     } }
 }
 fn update_modals() -> Markup {
-    let switch = |label: &str, seat| Switch { label: label.into(), seats: vec![marker(seat)], ..Default::default() };
+    let enabled = Switch { label: "Enabled".into(), seats: vec![marker("data-update-module-enabled")], ..Default::default() };
+    let breaker = Switch {
+        label: "Safe mode".into(), disabled: true,
+        seats: vec![marker("data-update-modules-safe-breaker")], ..Default::default()
+    };
     let close = html! { div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } } };
     html! {
         div class="modal-backdrop" data-update-modules-modal aria-hidden="true" {
             section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-modules-title" {
                 h2 id="update-modules-title" { "Update modules" }
-                div class="modal-body modal-content" {
+                div class="modal-body modal-content update-modules-content" {
                     template data-update-module-row {
-                        li class="ux-stack" {
+                        li class="update-module-bubble" {
                             strong data-update-module-title {}
                             p class="muted" data-update-module-summary hidden {}
-                            (switch("Enabled", "data-update-module-enabled"))
-                            (switch("Safe mode", "data-update-module-safe"))
+                            (enabled)
                         }
                     }
-                    div data-update-modules-body {}
+                    section class="update-safe-breaker" data-safe-mode="unknown" aria-label="Core update modules" {
+                        div class="update-safe-breaker__bar" {
+                            div class="update-safe-breaker__controls" {
+                                (breaker)
+                                button type="button" class="update-safe-breaker__info" data-update-mode-delta-open
+                                    aria-label="Compare Safe mode and Developer mode" aria-haspopup="dialog" aria-controls="update-mode-delta" { "ⓘ" }
+                            }
+                            p data-update-modules-safe-summary aria-live="polite" { "Safe mode status unavailable." }
+                        }
+                        ul class="update-module-grid" data-update-modules-core role="list" hidden {}
+                    }
+                    p data-update-modules-state role="status" {}
+                    section class="update-modules-other" data-update-modules-other-section aria-labelledby="update-modules-other-title" hidden {
+                        h3 id="update-modules-other-title" { "Other modules" }
+                        ul class="update-module-grid" data-update-modules-other role="list" {}
+                    }
                     p data-update-modules-feedback role="status" {}
                 }
                 (close.clone())
+            }
+        }
+        dialog id="update-mode-delta" class="crown-dialog" data-size="small" data-update-mode-delta-dialog
+            aria-labelledby="update-mode-delta-title" {
+            h2 class="crown-dialog__title" id="update-mode-delta-title" { "Safe mode vs Developer mode" }
+            div class="crown-dialog__body" {
+                div class="update-mode-delta__comparison" {
+                    section {
+                        h3 { "Safe mode" }
+                        ul {
+                            li { "Core updates follow the signed Fire Seal, an approved set of releases." }
+                            li { "Failed updates roll back automatically." }
+                            li { "External packages wait 7 days after release." }
+                        }
+                    }
+                    section {
+                        h3 { "Developer mode" }
+                        ul {
+                            li { "Modules take their newest release right away." }
+                            li { "Failed updates do not roll back automatically." }
+                            li { "External packages update immediately." }
+                        }
+                    }
+                }
+            }
+            form class="crown-dialog__actions" method="dialog" {
+                button type="submit" class="ui-button ui-button--secondary" autofocus { "Close" }
             }
         }
         div class="modal-backdrop" data-update-history-modal aria-hidden="true" {
