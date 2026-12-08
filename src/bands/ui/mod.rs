@@ -10,7 +10,7 @@ use xenia_kit::Render;
 use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 
 pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
-    let dot = Dot::new("Kind", "What the tile opens and whether the box watches it.", Second::Does("A link only opens a page; an app on this box is kept running and watched; a script-started app needs a restart after a change."));
+    let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
     match url {
         Some(url) => dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("literal explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }),
         None => dot,
@@ -370,8 +370,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 div class="noesis-portal-kind-row" { label { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
                                 (Choice { name: "type".into(), label: "Kind".into(), options: vec![
                                     ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true },
-                                    ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. The box keeps an eye on it.".into(), checked: false },
-                                    ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "Runs here, started by a script. Changes need a restart.".into(), checked: false },
+                                    ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false },
+                                    ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false },
                                 ], seats: vec![] })
                             }
                             (CollapsibleBubble { title: "More options".into(), line: "Programs, port and outside address".into(), open: false, seats: vec![marker("data-portal-more")], body: html! {
