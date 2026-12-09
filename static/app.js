@@ -1222,14 +1222,12 @@
     if (type !== 'link' && (portInput.validity.badInput || (port && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)))) {
       portalFailure('Use a number from 1 to 65535.', 'port'); return;
     }
-    for (const field of ['localURL', 'remoteURL']) {
-      const value = String(data.get(field) || '');
-      if (value && (!/^(https?:\/\/|\/(?!\/))/i.test(value) || /[\s\\]/u.test(value))) {
-        portalFailure('Start with http:// or https://, or / for a page on this box.', field); return;
-      }
+    const localURL = String(data.get('localURL') || '');
+    if (localURL && (!/^(https?:\/\/|\/(?!\/))/i.test(localURL) || /[\s\\]/u.test(localURL))) {
+      portalFailure('Start with http:// or https://, or / for a page on this box.', 'localURL'); return;
     }
     change(null, 'POST', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
-      type, port: type === 'link' || !port ? null : Number(port), localURL: String(data.get('localURL') || ''), remoteURL: data.get('remoteURL') || null });
+      type, port: type === 'link' || !port ? null : Number(port), localURL, remoteURL: null });
   });
   const kindSlot = modal.querySelector('[data-portal-kind-dot]');
   const plainKindDot = kindSlot?.firstElementChild?.cloneNode(true) || null;

@@ -364,7 +364,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             @for (name, label, dot, example) in [
                                 ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name."), "Jellyfin"),
                                 ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for."), "Family movies and shows"),
-                                ("localURL", "Address on your home network", xenia_kit::explain_dot!("Address on your home network", "Where the tile takes you at home, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
+                                ("localURL", "Address", xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
                             ] {
                                 div class="form-group" {
                                     label for=(format!("portal-{name}")) { (label) (dot) }
@@ -380,10 +380,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                     ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false },
                                 ], seats: vec![] })
                             }
-                            (CollapsibleBubble { title: "More options".into(), line: "Programs, port and outside address".into(), open: false, seats: vec![marker("data-portal-more")], body: html! {
+                            (CollapsibleBubble { title: "More options".into(), line: "Programs and port".into(), open: false, seats: vec![marker("data-portal-more"), marker("data-portal-service-fields")], body: html! {
                                 div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) } input id="portal-services" name="services" placeholder="jellyfin"; }
                                 div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) } input id="portal-port" name="port" type="number" min="1" max="65535" placeholder="8096"; }
-                                div class="form-group" { label for="portal-remote" { "Address from outside your home" (xenia_kit::explain_dot!("Address from outside your home", "Where the tile takes you when you're away from home.", Limit, "It is only used when the home address is empty; leave it blank if you're not sure.")) } input id="portal-remote" name="remoteURL" placeholder="https://jellyfin.example.com"; }
                             } })
                             p class="error-text" data-portal-add-error role="alert" hidden {}
                             div class="form-actions" { (Button::new("Add Portal")) }
