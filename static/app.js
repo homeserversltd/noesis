@@ -1170,8 +1170,11 @@
   });
   document.addEventListener('pointercancel', () => { backdropPress = null; });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    const dismiss = topOverlay()?.querySelector('[data-modal-close]');
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const overlay = topOverlay();
+    // The browser cancels the top native dialog, not the legacy overlay behind it.
+    if (overlay instanceof HTMLDialogElement) return;
+    const dismiss = overlay?.querySelector('[data-modal-close]');
     if (dismiss) { event.preventDefault(); if (!event.repeat) dismiss.click(); }
   });
   window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
