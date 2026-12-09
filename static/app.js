@@ -353,20 +353,17 @@
       ? `Last update: ${updateLocalTime(latest.time)}` : 'Last update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
     strip.textContent = !historyReady ? 'History unavailable' : runs.length ? '' : 'No update runs recorded';
-    runs.forEach((run, index) => {
-      const mark = document.createElement('button');
-      mark.type = 'button';
-      const word = run.outcome ?? 'unknown';
-      const [symbol, tone] = word === 'ok' ? ['✓', 'success'] : word === 'failed' ? ['×', 'danger'] : ['?', 'secondary'];
-      mark.className = `ui-badge ui-badge--small ui-badge--${tone}`;
-      mark.title = `${updateLocalTime(run.time)} · ${word}`;
+    for (const run of runs) {
+      const tone = run.outcome ?? 'unknown';
+      const template = updateCard.querySelector(`template[data-update-outcome-pill="${tone}"]`);
+      const mark = template.content.firstElementChild.cloneNode(true);
+      const label = mark.textContent.trim();
+      mark.title = `${updateLocalTime(run.time)} · ${label}`;
       mark.setAttribute('aria-haspopup', 'dialog');
       mark.setAttribute('aria-label', mark.title);
-      mark.textContent = symbol;
       mark.addEventListener('click', () => openUpdateHistory(mark, run.run_id));
-      if (index) strip.append(document.createTextNode(' '));
       strip.append(mark);
-    });
+    }
     const signals = updateCard.querySelector('[data-update-failures]');
     signals.replaceChildren();
     if (outcome === 'failed') {

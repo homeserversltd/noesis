@@ -7,6 +7,7 @@ use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
+use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
 use xenia_kit::Render;
 use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 
@@ -868,7 +869,16 @@ fn update_status_card() -> Markup {
         (Card { body_wrapper: true, body: CardBody::Markup(html! {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
             p { small data-update-last { "Last update time unavailable" } }
-            p data-update-history aria-label="Recent update runs" { "History unavailable" }
+            (UpdateOutcomeStrip {
+                label: "Recent update runs".into(),
+                pills: vec![],
+                seats: vec![marker("data-update-history")],
+            })
+            @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
+                template data-update-outcome-pill=(tone.as_str()) {
+                    (UpdateOutcomePill { tone, interactive: true, ..UpdateOutcomePill::default() }.render())
+                }
+            }
             div data-update-failures {}
             div class="update-actions" {
                 span data-update-now { (now) }
