@@ -73,6 +73,33 @@
     if (selected === 'internet' && generation === turn) speedResult = result;
     drawSpeed();
   }
+  const boxServices = new Map([
+    ['face', ['Web interface', 'Noesis']],
+    ['manual', ['Documentation', 'Manual']],
+    ['hermes', ['Agent dashboard', 'Hermes']],
+  ]);
+  function formatServiceRow(row) {
+    const text = value => typeof value === 'string' ? value : '';
+    const port = Number.isInteger(row.port) && row.port > 0 ? `:${row.port}` : '';
+    if (text(row.model)) {
+      return {
+        left: [row.model, port, text(row.role), row.lan === true ? 'LAN' : ''].filter(Boolean).join(' · '),
+        right: text(row.slot) || row.name,
+      };
+    }
+    const path = text(row.path);
+    const endpoint = port + (port && path !== '/' ? path : '');
+    const box = boxServices.get(row.name);
+    const right = box ? box[1] : row.name;
+    let label = box ? box[0] : text(row.description);
+    if (!box && label && right) {
+      const name = right.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const repeatedName = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${name}(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
+      const distinct = label.replace(repeatedName, '');
+      if (distinct !== label) label = distinct.trim().replace(/\s{2,}/g, ' ');
+    }
+    return { left: [label, endpoint].filter(Boolean).join(' · '), right };
+  }
   function render(data) {
     let body;
     if (selected === 'internet') {
@@ -93,12 +120,12 @@
         const list = element('ul', 'service-status-list');
         data.services.rows.forEach(row => {
           const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
-          const description = typeof row.description === 'string' && row.description.length ? row.description : null;
+          const { left, right } = formatServiceRow(row);
           const item = element('li', `service-status-item ${state}`);
-          item.setAttribute('aria-label', `${row.name}${description ? `, ${description}` : ''}: ${state}`);
+          item.setAttribute('aria-label', `${right}${left ? `, ${left}` : ''}: ${state}`);
           const content = element('div', 'service-item-content');
-          if (description) content.append(element('span', 'service-description', description));
-          content.append(element('span', 'service-name', row.name));
+          if (left) content.append(element('span', 'service-description', left));
+          content.append(element('span', 'service-name', right));
           item.append(content);
           list.append(item);
         });

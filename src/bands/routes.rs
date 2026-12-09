@@ -379,6 +379,18 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
             if let Some(description) = portal_description(name) {
                 projected["description"] = json!(description);
             }
+            if let Some(port) = row.get("port").and_then(Value::as_u64)
+                .and_then(|port| u16::try_from(port).ok()).filter(|&port| port != 0) {
+                projected["port"] = json!(port);
+            }
+            for key in ["path", "slot", "model", "role"] {
+                if let Some(text) = row.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    projected[key] = json!(text);
+                }
+            }
+            if let Some(lan) = row.get("lan").and_then(Value::as_bool) {
+                projected["lan"] = json!(lan);
+            }
             Ok::<_, &str>(projected)
         }).collect::<Result<_, _>>()?;
 
