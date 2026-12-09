@@ -86,6 +86,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
+        .route("/admin-password", post(admin_password_write))
         .route("/pin/required", post(pin_required_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
@@ -105,7 +106,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
         .route("/static/app.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], concat!(include_str!("../../static/app.js"), "\n", include_str!("ui/secret.js"), "\n", include_str!("ui/notifications.js"), "\n", include_str!("ui/indicators.js"), "\n", include_str!("ui/memory.js"), "\n", include_str!("ui/wifi.js"), "\n", include_str!("ui/pin.js")))
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], ui::APP_JS)
         }))
         .route("/static/app.css", get(|| async {
             ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../../static/app.css"))
@@ -158,7 +159,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         return next.run(request).await;
     }
     // These handlers validate locally before any vault stage check.
-    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete") {
+    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
@@ -754,6 +755,80 @@ fn git_identity_reply(result: Result<caduceus::Reply, String>) -> Response {
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"git-identity-unavailable"}))).into_response(),
     }
 }
+
+#[derive(serde::Deserialize)]
+struct AdminPasswordInput {
+    #[serde(alias = "oldPassword")]
+    old_password: caduceus::Secret,
+    #[serde(alias = "newPassword")]
+    new_password: caduceus::Secret,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminPasswordReceipt {
+    ok: bool,
+    changed: Option<bool>,
+    converged: Option<bool>,
+    first_missing_signal: Option<caduceus::Secret>,
+}
+
+async fn admin_password_write(
+    State(machine): State<Arc<Machine>>,
+    headers: HeaderMap,
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> Response {
+    let respond = |status, value| (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response();
+    let refuse = |status, signal| respond(status, json!({"ok":false,"signal":signal}));
+    if !mutation_allowed(&headers) {
+        return refuse(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return refuse(rejection.status(), "admin-password-request-invalid"),
+    };
+    let input = serde_json::from_slice::<AdminPasswordInput>(&body);
+    drop(body);
+    let Ok(input) = input else {
+        return refuse(StatusCode::BAD_REQUEST, "admin-password-fields-required");
+    };
+    let old = std::str::from_utf8(input.old_password.as_ref()).expect("deserialized JSON string");
+    let new = std::str::from_utf8(input.new_password.as_ref()).expect("deserialized JSON string");
+    if old.trim().is_empty() || new.trim().is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "admin-password-fields-required");
+    }
+    if matches!(stage(&machine).await, Ok(true)) {
+        return refuse(StatusCode::LOCKED, "face-stage-vault");
+    }
+
+    // Validate with trim, but cross with the original password bytes. Keep the
+    // serialized copy in the same request-scoped, zero-on-drop buffer as secrets.
+    let mut payload = caduceus::Secret(Vec::with_capacity(6 * (old.len() + new.len()) + 64));
+    serde_json::to_writer(&mut payload.0, &BTreeMap::from([("old_password", old), ("new_password", new)]))
+        .expect("JSON password strings");
+    drop(input);
+    let Ok(reply) = machine.client.post_secret(caduceus::ADMIN_PASSWORD, payload, &headers).await else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "admin-password-unavailable");
+    };
+    let bytes = caduceus::Secret(reply.bytes);
+    let receipt = serde_json::from_slice::<AdminPasswordReceipt>(bytes.as_ref()).ok();
+    if let Some(value) = receipt.as_ref().filter(|value| reply.status.is_success() && value.ok && value.converged != Some(false)) {
+        return respond(reply.status, json!({"ok":true,"changed":value.changed,"firstMissingSignal":null}));
+    }
+
+    // Project fixed words, not upstream diagnostics (which may echo input).
+    let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.as_ref()).map(caduceus::Secret::as_ref);
+    if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        || matches!(signal, Some(b"caduceus-administrative-pin-required" | b"caduceus-administrative-pin-invalid" | b"exousia-pin-required" | b"exousia-pin-wrong")) {
+        return refuse(reply.status, "noesis-admin-attendance-required");
+    }
+    if reply.status == StatusCode::LOCKED { return refuse(reply.status, "face-stage-vault"); }
+    if reply.status.is_redirection() || (reply.status.is_success() && receipt.is_none()) {
+        return refuse(StatusCode::BAD_GATEWAY, "admin-password-reply-invalid");
+    }
+    refuse(reply.status, "admin-password-refused")
+}
+
 async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, action)): Path<(String, String)>, headers: HeaderMap) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || !matches!(action.as_str(), "run" | "silence" | "unsilence") {

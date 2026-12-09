@@ -1,11 +1,13 @@
 mod assets;
+pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Size};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Form, Size};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
+use xenia_kit::present::Paragraph;
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
 use xenia_kit::Render;
@@ -370,6 +372,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         }
                     }
                 }
+                (admin_password_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
@@ -583,6 +586,9 @@ fn admin_tabs(state: &Document) -> SubTabs {
                 div class="noesis-restart-action" data-restart-open { (Button { button_type: true, ..Button::new("Restart") }) }
                 div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
                 div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, ..Button::new("Git Identity") }) }
+                div data-admin-password-open {
+                    (Button { crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
+                }
                 div class="noesis-wifi-controls" data-wifi-controls hidden {
                     template data-wifi-row { (switch) }
                     div class="noesis-wifi-rows" data-wifi-rows {}
@@ -596,6 +602,37 @@ fn admin_tabs(state: &Document) -> SubTabs {
         }), updates,
     ], ..Default::default() }
 }
+fn admin_password_dialog_id() -> DialogId {
+    DialogId::new("noesis-admin-password").expect("static dialog id")
+}
+
+fn admin_password_dialog() -> Markup {
+    let row = |label: &str, name: &str, new_password| SettingRow {
+        label: label.into(),
+        field: Some(SettingField { name: name.into(), new_password, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut confirm = row("Confirm New Password", "confirm_password", true);
+    confirm.seats = SettingRowSeats {
+        status: vec![marker("data-admin-password-match")],
+        feedback: vec![marker("data-admin-password-feedback")],
+    };
+    let rows = SettingRows { label: "Admin password fields".into(), rows: vec![
+        row("Current Admin Password", "old_password", false),
+        row("New Admin Password", "new_password", true),
+        confirm,
+    ] };
+    let warning = Paragraph { text: "Changing this password updates the owner account (including SSH login and sudo when enabled) and the system encryption vault. If you lose it, recovery requires physical access with the factory access key (FAK) or root password.".into() };
+    let mut actions = ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
+        Button { disabled: true, ..Button::new("Update Password") },
+    );
+    actions.seats.confirm.push(marker("data-admin-password-update"));
+    let dialog = Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium,
+        html! { (warning) (rows) }).with_action_row(actions);
+    Form { method_post: true, hx: Default::default(), body: dialog.render() }.render()
+}
+
 fn memory_panel(state: &Document) -> Markup {
     use xenia_kit::composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus, MarkTone, StatusMark};
 

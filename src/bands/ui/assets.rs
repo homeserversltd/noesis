@@ -1,3 +1,14 @@
+pub const APP_JS: &str = concat!(
+    include_str!("../../../static/app.js"), "\n",
+    include_str!("secret.js"), "\n",
+    include_str!("notifications.js"), "\n",
+    include_str!("indicators.js"), "\n",
+    include_str!("memory.js"), "\n",
+    include_str!("wifi.js"), "\n",
+    include_str!("pin.js"), "\n",
+    include_str!("admin-password.js"),
+);
+
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/theme.css" { return Some(("text/css", xenia_kit::style::theme_css().as_bytes())); }
     if path == "crown/theme.js" { return Some(("text/javascript", xenia_kit::style::THEME_SCRIPT.as_bytes())); }

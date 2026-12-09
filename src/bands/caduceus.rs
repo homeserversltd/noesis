@@ -26,6 +26,7 @@ pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const KEYMAN_SECRET: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 pub const KEYMAN_SECRET_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
+pub const ADMIN_PASSWORD: &str = "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password";
 pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
@@ -235,6 +236,8 @@ impl Client {
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
         // Leave room for the delete door's declared 60-second deadline.
         if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }
+        // Leave room for the admin password door's declared 300-second deadline.
+        if path == ADMIN_PASSWORD { request = request.timeout(Duration::from_secs(310)); }
         // The staff's optional gateway restart can take up to 15 seconds.
         if path == HERMES_LOCAL_BRAIN_SET { request = request.timeout(Duration::from_secs(20)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
