@@ -3,6 +3,7 @@ use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Size};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
+use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
@@ -284,6 +285,18 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
                                 ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
                         }
+                    }
+                    section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
+                        (HeadlessDisconnect {
+                            logo: Some(PreEscaped(xenia_kit::style::NOESIS_FAVICON_SVG.into())),
+                            message: "You have been disconnected due to inactivity.".into(),
+                            action_label: "Reload Page".into(),
+                            footnote: Some("Product of HOMESERVER LLC".into()),
+                            seats: HeadlessDisconnectSeats {
+                                root: vec![marker("data-noesis-headless-viewport")],
+                                button: vec![marker("data-noesis-headless-reload")],
+                            },
+                        })
                     }
                 }
                 div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
@@ -1020,6 +1033,7 @@ const LIBRARY: &[&str] = &[
     "_detail-sheet.css",
     "_editable-field.css",
     "_file-input.css",
+    "_headless-disconnect.css",
     "_icon-button.css",
     "_input.css",
     "_ip-calendar.css",

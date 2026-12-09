@@ -64,23 +64,34 @@
   }
   let source = null, retry = null, controller = null, watchdog = null;
   let pulling = false, again = false;
+  let inactivityHeadless = false;
+  let lastEligibleActivity = Date.now();
+  let idleSeconds = null, idleReadInFlight = false, idleInterval = null;
   const connection = document.getElementById('connection-status');
   function close() {
     source?.close(); source = null;
     clearTimeout(retry); retry = null; clearTimeout(watchdog); watchdog = null; controller?.abort();
   }
   function renewWatchdog() {
+    if (inactivityHeadless) return;
     clearTimeout(watchdog);
-    watchdog = setTimeout(() => { close(); connection.textContent = 'Live updates paused'; if (!document.hidden) retry = setTimeout(open, 2000); }, 10000);
+    watchdog = setTimeout(() => {
+      if (inactivityHeadless) return;
+      close(); connection.textContent = 'Live updates paused';
+      if (!document.hidden) retry = setTimeout(open, 2000);
+    }, 10000);
   }
   async function pull() {
+    if (inactivityHeadless) return;
     if (pulling) { again = true; return; }
     pulling = true; controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4000);
     try {
       const response = await fetch('/state', { cache: 'no-store', signal: controller.signal });
       if (!response.ok) throw new Error('state unavailable');
-      project(document, await response.json());
+      const state = await response.json();
+      if (inactivityHeadless) return;
+      project(document, state);
       document.querySelectorAll('[data-stat-tile]').forEach(tile => {
         const meter = tile.querySelector('meter');
         tile.dataset.state = meter && meter.value >= meter.high ? 'warning' : 'normal';
@@ -95,16 +106,24 @@
         }
       });
       document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
-    } catch (_) { if (!document.hidden) connection.textContent = 'Live updates are not available yet'; }
-    finally { clearTimeout(timeout); pulling = false; if (again && !document.hidden) { again = false; pull(); } }
+    } catch (_) { if (!inactivityHeadless && !document.hidden) connection.textContent = 'Live updates are not available yet'; }
+    finally { clearTimeout(timeout); pulling = false; if (!inactivityHeadless && again && !document.hidden) { again = false; pull(); } }
   }
   function open() {
-    close(); if (document.hidden) { connection.textContent = 'Paused'; return; }
+    close();
+    if (inactivityHeadless) { connection.textContent = 'Disconnected'; return; }
+    if (document.hidden) { connection.textContent = 'Paused'; return; }
     connection.textContent = 'Connecting…'; source = new EventSource('/events');
     source.addEventListener('lease', renewWatchdog); source.addEventListener('heartbeat', renewWatchdog);
     source.addEventListener('state.changed', () => { renewWatchdog(); pull(); });
-    source.addEventListener('expired', () => { close(); if (!document.hidden) open(); });
-    source.onerror = () => { close(); connection.textContent = 'Reconnecting…'; if (!document.hidden) retry = setTimeout(open, 2000); };
+    source.addEventListener('expired', () => {
+      if (inactivityHeadless) return;
+      close(); if (!document.hidden) open();
+    });
+    source.onerror = () => {
+      if (inactivityHeadless) return;
+      close(); connection.textContent = 'Reconnecting…'; if (!document.hidden) retry = setTimeout(open, 2000);
+    };
     renewWatchdog();
   }
   document.addEventListener('visibilitychange', open); window.addEventListener('pagehide', close); window.addEventListener('pageshow', open);
@@ -1007,8 +1026,10 @@
     }
   }
   function selectTab(id) {
-    if (id !== 'portals' && !admin()) return;
-    tabs.forEach(tab => { const active = tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
+    if (inactivityHeadless) {
+      if (id !== 'headless') return;
+    } else if (id === 'headless' || (id !== 'portals' && !admin())) return;
+    tabs.forEach(tab => { const active = !inactivityHeadless && tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
     panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
     if (id === 'admin' && updateCard.closest('[data-tab-panel]').classList.contains('active')) loadUpdateStatus();
     document.dispatchEvent(new CustomEvent('noesis:pane', { detail: { id } }));
@@ -1028,40 +1049,53 @@
     });
     document.dispatchEvent(new CustomEvent('noesis:subtab', {detail: {scope: scope.dataset.tabScope, id}}));
   }
-  let idleTimer = null;
-  let idleSeconds = null;
-  let idleReadInFlight = false;
-  let idleRetryAt = 0;
-  function resetIdle() {
-    clearTimeout(idleTimer);
-    if (!admin()) return;
-    if (idleSeconds !== null) {
-      idleTimer = setTimeout(() => setAdmin(false), idleSeconds * 1000);
-      return;
-    }
-    if (idleReadInFlight || Date.now() < idleRetryAt) return;
+  async function readInactivityLimit() {
+    if (inactivityHeadless || idleSeconds !== null || idleReadInFlight) return;
     idleReadInFlight = true;
-    const attempt = adminAttempt;
-    fetch('/attendance/limit', { cache: 'no-store' })
-      .then(response => {
-        if (!response.ok) throw new Error('attendance-limit-unavailable');
-        return response.json();
-      })
-      .then(answer => {
-        if (answer?.ok !== true || !Number.isSafeInteger(answer.seconds) || answer.seconds <= 0) {
-          throw new Error('attendance-limit-invalid');
-        }
-        if (admin() && attempt === adminAttempt) idleSeconds = answer.seconds;
-      })
-      .catch(() => { idleRetryAt = Date.now() + 60 * 1000; })
-      .finally(() => {
-        idleReadInFlight = false;
-        if (admin() && (idleSeconds !== null || attempt !== adminAttempt)) resetIdle();
-      });
+    try {
+      const response = await fetch('/attendance/limit', { cache: 'no-store' });
+      if (!response.ok) return;
+      const answer = await response.json();
+      if (answer?.ok === true && Number.isSafeInteger(answer.seconds) && answer.seconds > 0) {
+        idleSeconds = answer.seconds;
+      }
+    } catch (_) { /* Retry on the next tick. */ }
+    finally { idleReadInFlight = false; }
+  }
+  function trackEligibleActivity(event) {
+    if (inactivityHeadless || event.isTrusted === false) return;
+    lastEligibleActivity = Date.now();
+  }
+  function enterInactivityHeadless() {
+    if (inactivityHeadless) return;
+    inactivityHeadless = true;
+    window.clearInterval(idleInterval); idleInterval = null;
+    // A Guest can have an Admin entry or PIN request pending across this tick.
+    adminModalOpen(false);
+    if (admin()) setAdmin(false);
+    close();
+    connection.textContent = 'Disconnected';
+    document.documentElement.dataset.connectionState = 'headless';
+    tabBar.classList.add('hidden');
+    // Retire open overlays through their own close actions before blocking input.
+    document.querySelectorAll(overlayFamily).forEach(overlay => {
+      if (overlay.classList.contains('open')) dismissOverlay(overlay);
+    });
+    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
+    document.querySelector('.top-bar').inert = true;
+    selectTab('headless');
+    document.querySelector('[data-noesis-headless-reload]').focus();
+    document.addEventListener('click', blockHeadlessAction, true);
+    document.addEventListener('keydown', blockHeadlessAction, true);
+  }
+  function blockHeadlessAction(event) {
+    if (event.target.closest?.('[data-noesis-headless-reload]')) return;
+    if (event.type === 'click') event.preventDefault();
+    event.stopImmediatePropagation();
   }
   function setAdmin(enabled) {
     if (!enabled && attendanceRequest) adminModalOpen(false);
-    if (!enabled) { attendance = null; adminAttempt++; idleSeconds = null; }
+    if (!enabled) { attendance = null; adminAttempt++; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
@@ -1082,11 +1116,11 @@
       scheduleGeneration++;
       if (scheduleDialog.open) scheduleDialog.close();
       renderUpdateSchedule(null); scheduleFeedback.textContent = '';
-      selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
+      if (!inactivityHeadless) {
+        selectScopedTab(document.querySelector('[data-tab-scope="admin"] [data-tab-id="system"]')); selectTab('portals');
+      }
     }
-    resetIdle();
   }
-  ['pointerdown', 'pointermove', 'keydown', 'wheel', 'scroll', 'touchstart'].forEach(name => document.addEventListener(name, resetIdle, { passive: true, capture: true }));
   function adminModalOpen(open) {
     if (!open) { adminAttempt++; adminInput.value = ''; }
     adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
@@ -1141,7 +1175,7 @@
   }
   adminForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (adminBusy) return;
+    if (inactivityHeadless || adminBusy) return;
     adminBusy = true;
     const attempt = ++adminAttempt, body = { pin: adminInput.value };
     adminInput.value = '';
@@ -1242,6 +1276,10 @@
       .catch(() => {});
   }
   function click(event) {
+    if (inactivityHeadless) {
+      if (event.target.closest('[data-noesis-headless-reload]')) window.location.reload();
+      return;
+    }
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
     if (event.target.closest('[data-admin-close]')) { adminModalOpen(false); return; }
     const subtab = event.target.closest('[data-tab-id]');
@@ -1257,8 +1295,18 @@
   }
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
+    if (inactivityHeadless) return;
     if (!['Enter', ' '].includes(event.key) || event.target.matches('input, textarea, select, button')) return;
     if (event.target.matches('[data-portal-card], [data-add-portal-open], .tab-bar [data-pane]')) { event.preventDefault(); click(event); }
   });
+  ['click', 'pointerdown', 'touchstart', 'keydown', 'input', 'scroll'].forEach(name => {
+    document.addEventListener(name, trackEligibleActivity, { capture: true, passive: true });
+  });
+  void readInactivityLimit();
+  idleInterval = window.setInterval(() => {
+    if (inactivityHeadless) return;
+    if (idleSeconds === null) void readInactivityLimit();
+    else if (Date.now() - lastEligibleActivity >= idleSeconds * 1000) enterInactivityHeadless();
+  }, 60 * 1000);
   open();
 })();
