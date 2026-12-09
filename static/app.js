@@ -1072,16 +1072,13 @@
     window.clearInterval(idleInterval); idleInterval = null;
     // A Guest can have an Admin entry or PIN request pending across this tick.
     adminModalOpen(false);
+    // Dismiss before admin teardown can hide modals and before blocking input.
+    closeAllNoesisModals();
     if (admin()) setAdmin(false);
     close();
     connection.textContent = 'Disconnected';
     document.documentElement.dataset.connectionState = 'headless';
     tabBar.classList.add('hidden');
-    // Retire open overlays through their own close actions before blocking input.
-    document.querySelectorAll(overlayFamily).forEach(overlay => {
-      if (overlay.classList.contains('open')) dismissOverlay(overlay);
-    });
-    document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close());
     document.querySelector('.top-bar').inert = true;
     selectTab('headless');
     document.querySelector('[data-noesis-headless-reload]').focus();
@@ -1143,6 +1140,25 @@
     overlay.querySelector('[data-modal-close]')?.click();
   }
   let backdropPress = null;
+  function closeAllNoesisModals() {
+    const isOpen = overlay => overlay.classList.contains('open') ||
+      (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
+    document.querySelectorAll(overlayFamily).forEach(overlay => {
+      if (!isOpen(overlay)) return;
+      overlay.querySelector('[data-modal-close], [data-modal-dismiss]')?.click();
+      if (isOpen(overlay)) {
+        overlay.classList.remove('open');
+        overlay.hidden = true;
+        overlay.setAttribute('aria-hidden', 'true');
+      }
+    });
+    document.querySelectorAll('dialog[open]').forEach(dialog => {
+      dialog.querySelector('[data-modal-dismiss], [data-modal-close]')?.click();
+      if (dialog.open) dialog.close();
+    });
+    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
+    backdropPress = null;
+  }
   document.addEventListener('pointerdown', event => {
     const overlay = topOverlay();
     backdropPress = event.isPrimary && event.button === 0 && event.target === overlay ? { overlay, pointerId: event.pointerId } : null;
@@ -1276,6 +1292,8 @@
       .catch(() => {});
   }
   function click(event) {
+    // Allow this delegated close during teardown, before input is blocked.
+    if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
     if (inactivityHeadless) {
       if (event.target.closest('[data-noesis-headless-reload]')) window.location.reload();
       return;
@@ -1286,8 +1304,6 @@
     if (subtab && subtab.closest('[data-tab-scope]')) { if (admin()) selectScopedTab(subtab); return; }
     const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
-    if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
-
     if (event.target.closest('[data-add-portal-open]')) { if (admin()) { resetPortalForm(); modal.hidden = false; openKindExplanation(); modal.querySelector('input[name="name"]').focus(); } return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
