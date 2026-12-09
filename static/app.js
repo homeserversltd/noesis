@@ -157,9 +157,10 @@
   const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   const modulesModal = document.querySelector('[data-update-modules-modal]');
-  const modulesBreaker = modulesModal.querySelector('[data-update-modules-safe-breaker]');
-  const breakerFrame = modulesBreaker.closest('.update-safe-breaker');
-  const breakerSummary = modulesModal.querySelector('[data-update-modules-safe-summary]');
+  const breakerFrame = modulesModal.querySelector('[data-update-modules-breaker-frame]');
+  const modulesBreaker = breakerFrame.querySelector('[data-update-modules-safe-breaker]');
+  const breakerSummary = breakerFrame.querySelector('.ui-update-safe-breaker__summary');
+  breakerSummary.setAttribute('aria-live', 'polite');
   const modeDeltaDialog = document.querySelector('[data-update-mode-delta-dialog]');
   let updatesGeneration = 0;
   let statusActionBusy = false, statusReady = false, timerEnabled = null;
@@ -444,9 +445,11 @@
     return { status };
   }
   const CORE_SYZYGY_MODULES = new Set(['harmonia', 'caduceus', 'sbin', 'documentation', 'sudoers', 'keyman', 'coronatio', 'noesis', 'sway']);
-  const modulesCore = modulesModal.querySelector('[data-update-modules-core]');
-  const modulesOther = modulesModal.querySelector('[data-update-modules-other]');
-  const modulesOtherSection = modulesModal.querySelector('[data-update-modules-other-section]');
+  const modulesCore = breakerFrame.querySelector('.ui-update-modules__grid');
+  const modulesOtherSection = modulesModal.querySelector('.ui-update-modules__other');
+  const modulesOther = modulesOtherSection.querySelector('.ui-update-modules__grid');
+  modulesCore.hidden = true;
+  modulesOtherSection.hidden = true;
   const modulesState = modulesModal.querySelector('[data-update-modules-state]');
   const modulesFeedback = modulesModal.querySelector('[data-update-modules-feedback]');
   const historyModal = document.querySelector('[data-update-history-modal]');
@@ -493,7 +496,11 @@
   for (const modal of [modulesModal, historyModal]) {
     modal.querySelector('[data-modal-close]').addEventListener('click', () => closeUpdateModal(modal));
   }
-  modulesModal.querySelector('[data-update-mode-delta-open]').addEventListener('click', () => {
+  const modulesInfo = breakerFrame.querySelector('[data-update-mode-delta-open]');
+  modulesInfo.setAttribute('aria-label', 'Compare Safe mode and Developer mode');
+  modulesInfo.setAttribute('aria-haspopup', 'dialog');
+  modulesInfo.setAttribute('aria-controls', modeDeltaDialog.id);
+  modulesInfo.addEventListener('click', () => {
     if (updateModalActive(modulesModal) && !modeDeltaDialog.open) modeDeltaDialog.showModal();
   });
   document.addEventListener('noesis:admin-exit', () => {
@@ -544,13 +551,14 @@
     }
     modulesState.textContent = modules === null ? 'Update modules unavailable.' : modules.length ? '' : 'No update modules found.';
     const core = [], other = [];
-    const template = modulesModal.querySelector('[data-update-module-row]');
+    const template = modulesModal.querySelector('template[data-update-module-row]');
     for (const module of modules ?? []) {
       const row = template.content.firstElementChild.cloneNode(true);
       const fallback = () => module.id.replace(/-/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
       const title = (typeof module.title === 'string' && module.title.trim()) || fallback();
-      row.querySelector('[data-update-module-title]').textContent = title;
-      const summary = row.querySelector('[data-update-module-summary]');
+      row.querySelector('.ui-update-module-bubble__title').textContent = title;
+      row.setAttribute('aria-label', title);
+      const summary = row.querySelector('.ui-update-module-bubble__summary');
       summary.textContent = typeof module.summary === 'string' ? module.summary.trim() : '';
       summary.hidden = !summary.textContent;
       const control = row.querySelector('[data-update-module-enabled]');

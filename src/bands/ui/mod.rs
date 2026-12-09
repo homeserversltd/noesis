@@ -630,7 +630,7 @@ fn admin_password_dialog() -> Markup {
     actions.seats.confirm.push(marker("data-admin-password-update"));
     let dialog = Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium,
         html! { (warning) (rows) }).with_action_row(actions);
-    Form { method_post: true, hx: Default::default(), body: dialog.render() }.render()
+    Form { method_post: true, hx: Default::default(), body: dialog.render(), seats: vec![] }.render()
 }
 
 fn memory_panel(state: &Document) -> Markup {
@@ -939,10 +939,20 @@ fn update_status_card() -> Markup {
     } }
 }
 fn update_modals() -> Markup {
-    let enabled = Switch { label: "Enabled".into(), seats: vec![marker("data-update-module-enabled")], ..Default::default() };
-    let breaker = Switch {
-        label: "Safe mode".into(), disabled: true,
-        seats: vec![marker("data-update-modules-safe-breaker")], ..Default::default()
+    use xenia_kit::composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker, UpdateSafeMode};
+
+    let bubble = UpdateModuleBubble {
+        summary: Some(String::new()),
+        input_seats: vec![marker("data-update-module-enabled")],
+        ..Default::default()
+    };
+    let breaker = UpdateSafeBreaker {
+        mode: UpdateSafeMode::Unknown,
+        summary: "Safe mode status unavailable.".into(),
+        breaker_seats: vec![marker("data-update-modules-safe-breaker")],
+        info_seats: vec![marker("data-update-mode-delta-open")],
+        seats: vec![marker("data-update-modules-breaker-frame")],
+        ..Default::default()
     };
     let close = html! { div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } } };
     html! {
@@ -950,29 +960,10 @@ fn update_modals() -> Markup {
             section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-modules-title" {
                 h2 id="update-modules-title" { "Update modules" }
                 div class="modal-body modal-content update-modules-content" {
-                    template data-update-module-row {
-                        li class="update-module-bubble" {
-                            strong data-update-module-title {}
-                            p class="muted" data-update-module-summary hidden {}
-                            (enabled)
-                        }
-                    }
-                    section class="update-safe-breaker" data-safe-mode="unknown" aria-label="Core update modules" {
-                        div class="update-safe-breaker__bar" {
-                            div class="update-safe-breaker__controls" {
-                                (breaker)
-                                button type="button" class="update-safe-breaker__info" data-update-mode-delta-open
-                                    aria-label="Compare Safe mode and Developer mode" aria-haspopup="dialog" aria-controls="update-mode-delta" { "ⓘ" }
-                            }
-                            p data-update-modules-safe-summary aria-live="polite" { "Safe mode status unavailable." }
-                        }
-                        ul class="update-module-grid" data-update-modules-core role="list" hidden {}
-                    }
+                    template data-update-module-row { (bubble) }
+                    (breaker)
                     p data-update-modules-state role="status" {}
-                    section class="update-modules-other" data-update-modules-other-section aria-labelledby="update-modules-other-title" hidden {
-                        h3 id="update-modules-other-title" { "Other modules" }
-                        ul class="update-module-grid" data-update-modules-other role="list" {}
-                    }
+                    (update_other_modules(&[]))
                     p data-update-modules-feedback role="status" {}
                 }
                 (close.clone())
@@ -1066,7 +1057,7 @@ fn indicator(value: Option<&Indicator>) -> Markup {
 
 const LIBRARY: &[&str] = &[
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css",
-    "_update-history.css", "_block-gauge.css", "_scale-strip.css",
+    "_update-history.css", "_update-modules.css", "_block-gauge.css", "_scale-strip.css",
     "_notification-tile.css",
     "_secret-tile.css",
     "_badge.css",
