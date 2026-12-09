@@ -13,7 +13,6 @@
 .modal-body form label, [data-admin-form] .modal-body label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
 .update-schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }
-[data-update-modules-modal] > .modal { width: min(760px, 100vw - 2rem); min-width: 0; max-width: 100%; }
 .update-modules-content { display: grid; align-content: start; gap: var(--theme-spacing-md); }
 .update-modules-content > p { margin: 0; }
 .update-modules-content > p:empty { display: none; }

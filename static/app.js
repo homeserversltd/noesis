@@ -44,10 +44,6 @@
         return;
       }
       if (node.hasAttribute?.('data-bind')) node.textContent = text(resolve(state, node.dataset.bind));
-      if (node.hasAttribute?.('data-bind-width')) {
-        const width = resolve(state, node.dataset.bindWidth);
-        node.style.width = typeof width === 'number' && Number.isFinite(width) ? `${Math.max(0, Math.min(100, width))}%` : '0%';
-      }
       if (node.hasAttribute?.('data-bind-src')) node.setAttribute('src', safeURL(resolve(state, node.dataset.bindSrc)));
       if (node.hasAttribute?.('data-bind-url')) node.setAttribute('href', safeURL(resolve(state, node.dataset.bindUrl)));
       if (node.hasAttribute?.('data-bind-show')) { node.hidden = !resolve(state, node.dataset.bindShow); node.removeAttribute('data-initial-hidden'); }
@@ -360,7 +356,9 @@
       const mark = template.content.firstElementChild.cloneNode(true);
       const label = mark.textContent.trim();
       mark.title = `${updateLocalTime(run.time)} · ${label}`;
+      mark.dataset.updateRunId = run.run_id;
       mark.setAttribute('aria-haspopup', 'dialog');
+      mark.setAttribute('aria-controls', historyModal.id);
       mark.setAttribute('aria-label', mark.title);
       mark.addEventListener('click', () => openUpdateHistory(mark, run.run_id));
       strip.append(mark);
@@ -452,22 +450,25 @@
   modulesOtherSection.hidden = true;
   const modulesState = modulesModal.querySelector('[data-update-modules-state]');
   const modulesFeedback = modulesModal.querySelector('[data-update-modules-feedback]');
+  const modulesButton = updateCard.querySelector('[data-update-modules-open] button');
   const historyModal = document.querySelector('[data-update-history-modal]');
   const historyBody = historyModal.querySelector('[data-update-history-body]');
   const historyButton = updateCard.querySelector('[data-update-history-open] button');
-  const historyTabs = [...historyModal.querySelectorAll('[data-update-history-view]')];
+  const historyTabs = [...historyModal.querySelectorAll('[data-update-history-view] button')];
+  const [activeHistoryTabClass, inactiveHistoryTabClass] = historyTabs.map(button => button.className);
   const ledgerControls = historyModal.querySelector('[data-update-ledger-controls]');
   const ledgerFilter = ledgerControls.querySelector('[data-update-ledger-module]');
-  const ledgerPrev = ledgerControls.querySelector('[data-update-ledger-prev]');
-  const ledgerNext = ledgerControls.querySelector('[data-update-ledger-next]');
+  const ledgerPrev = ledgerControls.querySelector('[data-update-ledger-prev] button');
+  const ledgerNext = ledgerControls.querySelector('[data-update-ledger-next] button');
   const ledgerPage = ledgerControls.querySelector('[data-update-ledger-page]');
-  let updateModalTrigger = null, modulesTurn = 0, modulesLoading = false, moduleSaving = false, historyView = null;
-  const updateModalActive = modal => updatesActive() && modal.classList.contains('open');
+  const updateModalTriggers = new Map();
+  let modulesTurn = 0, modulesLoading = false, moduleSaving = false, historyView = null;
+  const updateModalActive = modal => modal.open && updatesActive();
   function closeUpdateModal(modal, restoreFocus = true) {
-    if (modal === modulesModal && modeDeltaDialog.open) modeDeltaDialog.close();
-    if (!modal.classList.contains('open')) return;
-    modal.classList.remove('open');
-    modal.setAttribute('aria-hidden', 'true');
+    if (modal === modulesModal) closeUpdateModal(modeDeltaDialog, false);
+    if (modal.open) modal.close();
+    const trigger = updateModalTriggers.get(modal);
+    if (!updateModalTriggers.delete(modal)) return;
     if (modal === modulesModal) {
       modulesTurn++;
       modulesLoading = false;
@@ -475,53 +476,60 @@
       placeModuleBubbles([], []);
       modulesState.textContent = '';
       modulesFeedback.textContent = '';
-    } else {
+    } else if (modal === historyModal) {
       historyView = null;
       historyBody.replaceChildren();
       ledgerFilter.length = 1;
       ledgerPage.textContent = '';
     }
-    if (restoreFocus && updatesActive()) (updateModalTrigger?.isConnected ? updateModalTrigger : historyButton).focus();
-    updateModalTrigger = null;
+    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
+    if (restoreFocus && !inactivityHeadless && updatesActive()) {
+      // Overview may have refreshed and replaced the exact outcome button.
+      const replacement = modal === historyModal && !trigger.isConnected
+        ? [...updateCard.querySelectorAll('[data-update-run-id]')].find(button => button.dataset.updateRunId === trigger.dataset.updateRunId) ?? historyButton
+        : trigger;
+      if (replacement.getClientRects().length) replacement.focus();
+    }
   }
   function openUpdateModal(modal, trigger) {
-    if (!updatesActive()) return false;
-    closeUpdateModal(modal === modulesModal ? historyModal : modulesModal, false);
-    updateModalTrigger = trigger;
-    modal.classList.add('open');
-    modal.setAttribute('aria-hidden', 'false');
-    modal.querySelector('[data-modal-close]').focus();
+    if (inactivityHeadless || !updatesActive() || modal.open) return false;
+    if (modal === modeDeltaDialog) {
+      if (!modulesModal.open) return false;
+    } else {
+      closeUpdateModal(modal === modulesModal ? historyModal : modulesModal, false);
+    }
+    // Reconcile any native close whose close event has not run yet.
+    if (updateModalTriggers.has(modal)) closeUpdateModal(modal, false);
+    modal.showModal();
+    updateModalTriggers.set(modal, trigger);
+    document.body.classList.add('crown-dialog-open');
     return true;
   }
-  for (const modal of [modulesModal, historyModal]) {
-    modal.querySelector('[data-modal-close]').addEventListener('click', () => closeUpdateModal(modal));
+  for (const modal of [modulesModal, modeDeltaDialog, historyModal]) {
+    modal.addEventListener('click', event => {
+      if (event.target.closest('[data-modal-dismiss]')) closeUpdateModal(modal);
+    });
+    modal.addEventListener('close', () => {
+      if (!modal.open) closeUpdateModal(modal);
+    });
   }
   const modulesInfo = breakerFrame.querySelector('[data-update-mode-delta-open]');
   modulesInfo.setAttribute('aria-label', 'Compare Safe mode and Developer mode');
-  modulesInfo.setAttribute('aria-haspopup', 'dialog');
-  modulesInfo.setAttribute('aria-controls', modeDeltaDialog.id);
-  modulesInfo.addEventListener('click', () => {
-    if (updateModalActive(modulesModal) && !modeDeltaDialog.open) modeDeltaDialog.showModal();
-  });
-  document.addEventListener('noesis:admin-exit', () => {
+  for (const [opener, modal] of [[modulesButton, modulesModal], [modulesInfo, modeDeltaDialog], [historyButton, historyModal]]) {
+    opener.setAttribute('aria-haspopup', 'dialog');
+    opener.setAttribute('aria-controls', modal.id);
+  }
+  modulesInfo.addEventListener('click', () => openUpdateModal(modeDeltaDialog, modulesInfo));
+  function closeUpdateDialogs() {
     closeUpdateModal(modulesModal, false);
     closeUpdateModal(historyModal, false);
-  });
-  function updateText(tag, value, className = '') {
-    const node = document.createElement(tag);
-    node.textContent = value;
-    if (className) node.className = className;
-    return node;
   }
-  function updateCopy(value) {
-    const button = updateText('button', 'Copy');
-    button.type = 'button';
-    button.className = 'ui-button ui-button--secondary ui-button--small';
+  document.addEventListener('noesis:admin-exit', closeUpdateDialogs);
+  function bindUpdateCopy(button, value) {
     button.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(value); button.textContent = 'Copied'; }
       catch (_) { button.textContent = 'Copy unavailable'; }
     });
-    return button;
   }
   async function readUpdateModules() {
     const receipt = await readUpdateJSON('/update/modules');
@@ -594,23 +602,13 @@
       await loadModuleControls(current ? { id, requested, accepted: updateReplyOK(receipt) } : null);
     }
   }
-  updateCard.querySelector('[data-update-modules-open] button').addEventListener('click', event => {
+  modulesButton.addEventListener('click', event => {
     if (!openUpdateModal(modulesModal, event.currentTarget)) return;
     if (moduleSaving) modulesFeedback.textContent = 'Saving module settings…';
     else loadModuleControls(null, true);
   });
   const historyViewActive = view => historyView === view && updateModalActive(historyModal);
-  function updateHistoryStatus(tone) {
-    const label = tone === 'ok' ? 'OK' : tone === 'failed' ? 'Failed' : 'Unknown';
-    const pill = updateText('span', label, 'ui-update-history__pill ui-update-history__pill--status');
-    pill.dataset.tone = tone;
-    const dot = document.createElement('span');
-    dot.className = 'ui-update-history__dot';
-    dot.setAttribute('aria-hidden', 'true');
-    pill.prepend(dot);
-    return pill;
-  }
-  const updateHistoryTime = label => updateText('span', label, 'ui-update-history__pill ui-update-history__time');
+  const cloneHistoryTemplate = seat => historyModal.querySelector(`template[${seat}]`).content.firstElementChild.cloneNode(true);
   async function renderRecentRuns(view, selectedRun) {
     const current = () => historyViewActive(view);
     const history = await readUpdateHistory(current).catch(() => null);
@@ -618,40 +616,30 @@
     if (!updateHistoryReady(history)) { historyBody.textContent = 'Update history unavailable.'; return; }
     const runs = recentUpdateRuns(history);
     if (!runs.length) { historyBody.textContent = 'No update runs recorded.'; return; }
-    const list = document.createElement('ol');
-    list.className = 'ui-update-history__list';
+    const list = cloneHistoryTemplate('data-update-run-list');
     let target = null;
     for (const run of runs) {
-      const tone = run.outcome === 'ok' ? 'ok' : run.outcome === 'failed' ? 'failed' : 'unknown';
-      const row = document.createElement('li');
-      row.className = 'ui-update-history__item';
+      const tone = run.outcome ?? 'unknown';
+      const row = cloneHistoryTemplate('data-update-run-item');
       row.dataset.tone = tone;
-      const head = document.createElement('div');
-      head.className = 'ui-update-history__head';
-      const badges = document.createElement('div');
-      badges.className = 'ui-update-history__badges';
-      badges.append(updateHistoryStatus(tone));
+      const badges = row.querySelector('[data-update-run-badges]');
       if (run.run_id === selectedRun) {
         target = row;
         row.tabIndex = -1;
         row.setAttribute('aria-current', 'true');
-        badges.append(updateText('span', 'Selected run', 'ui-update-history__pill'));
-      }
-      head.append(badges, updateHistoryTime(updateLocalTime(run.time)));
+      } else badges.replaceChildren();
+      badges.prepend(cloneHistoryTemplate(`data-update-history-outcome="${tone}"`));
+      row.querySelector('[data-update-run-time]').textContent = updateLocalTime(run.time);
       const duration = run.duration_ms == null ? '—' : `${run.duration_ms} ms`;
-      row.append(head, updateText('p', `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`,
-        'ui-update-history__meta'));
-      if (run.failures.length) {
-        const failures = document.createElement('div');
-        failures.className = 'ui-update-history__failures';
-        for (const failure of run.failures) {
-          const signal = `${failure.module}: ${failure.signal}`;
-          const line = document.createElement('div');
-          line.className = 'ui-update-history__failure';
-          line.append(updateText('span', signal, 'ui-update-history__signal'), updateCopy(signal));
-          failures.append(line);
-        }
-        row.append(failures);
+      row.querySelector('[data-update-run-meta]').textContent = `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`;
+      const failures = row.querySelector('[data-update-run-failures]');
+      if (!run.failures.length) failures.remove();
+      for (const failure of run.failures) {
+        const signal = `${failure.module}: ${failure.signal}`;
+        const line = cloneHistoryTemplate('data-update-failure-item');
+        line.querySelector('[data-update-failure-signal]').textContent = signal;
+        bindUpdateCopy(line.querySelector('[data-update-copy]'), signal);
+        failures.append(line);
       }
       list.append(row);
     }
@@ -678,33 +666,32 @@
     ledgerPrev.disabled = view.page <= 1;
     ledgerNext.disabled = view.page >= receipt.totalPages;
     if (!receipt.entries.length) { historyBody.textContent = 'No receipt entries.'; return; }
-    const list = document.createElement('ul');
-    list.className = 'ui-update-history__list';
+    const list = cloneHistoryTemplate('data-update-receipt-list');
     for (const { entry } of receipt.entries) {
       const tone = entry.ok ? 'ok' : 'failed';
       const time = updateLocalTime(updateRunTime(entry.recorded_at));
-      const row = document.createElement('li');
-      row.className = 'ui-update-history__item';
+      const row = cloneHistoryTemplate('data-update-receipt-item');
       row.dataset.tone = tone;
-      const head = document.createElement('div');
-      head.className = 'ui-update-history__head';
-      head.append(updateText('strong', entry.module_id, 'ui-update-history__title'), updateHistoryTime(time));
-      const badges = document.createElement('div');
-      badges.className = 'ui-update-history__badges';
+      row.querySelector('[data-update-receipt-title]').textContent = entry.module_id;
+      row.querySelector('[data-update-receipt-time]').textContent = time;
+      row.querySelector('[data-update-receipt-badges]').prepend(cloneHistoryTemplate(`data-update-history-outcome="${tone}"`));
       const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : '—';
-      badges.append(updateHistoryStatus(tone), updateText('span', changed, 'ui-update-history__pill'));
+      row.querySelector('[data-update-receipt-change]').textContent = changed;
       const lines = [];
       if (entry.first_missing_signal && entry.first_missing_signal !== 'none') lines.push(`Signal: ${entry.first_missing_signal}`);
       if (entry.error) lines.push(`Error: ${entry.error}`);
       if (entry.step) lines.push(`Step: ${entry.step}`);
-      row.append(head, badges, ...lines.map(detail => updateText('p', detail, 'ui-update-history__detail')));
-      if (!entry.ok) {
+      const detail = row.querySelector('[data-update-receipt-detail]');
+      detail.replaceWith(...lines.map(line => {
+        const copy = detail.cloneNode(false);
+        copy.textContent = line;
+        return copy;
+      }));
+      if (entry.ok) row.querySelector('[data-update-receipt-actions]').remove();
+      else {
         const title = `${time} · ${entry.module_id} · Failed`;
         const details = [`Changed: ${entry.changed === true ? 'Yes' : entry.changed === false ? 'No' : '—'}`, ...lines];
-        const actions = document.createElement('div');
-        actions.className = 'ui-update-history__actions';
-        actions.append(updateCopy([title, ...details].join('\n')));
-        row.append(actions);
+        bindUpdateCopy(row.querySelector('[data-update-copy]'), [title, ...details].join('\n'));
       }
       list.append(row);
     }
@@ -714,10 +701,9 @@
     if (!updateModalActive(historyModal)) return;
     const view = historyView = { kind, turn: 0, page: 1 };
     for (const button of historyTabs) {
-      const active = button.dataset.updateHistoryView === kind;
+      const active = button.parentElement.dataset.updateHistoryView === kind;
       button.setAttribute('aria-pressed', String(active));
-      button.classList.toggle('ui-button--primary', active);
-      button.classList.toggle('ui-button--secondary', !active);
+      button.className = active ? activeHistoryTabClass : inactiveHistoryTabClass;
     }
     ledgerControls.hidden = kind !== 'ledger';
     if (kind === 'runs') {
@@ -739,7 +725,7 @@
     if (openUpdateModal(historyModal, trigger)) showHistoryView('runs', runId);
   }
   historyButton.addEventListener('click', () => openUpdateHistory(historyButton));
-  historyTabs.forEach(button => button.addEventListener('click', () => showHistoryView(button.dataset.updateHistoryView)));
+  historyTabs.forEach(button => button.addEventListener('click', () => showHistoryView(button.parentElement.dataset.updateHistoryView)));
   function pageUpdateLedger(change) {
     const view = historyView;
     if (view?.kind === 'ledger' && historyViewActive(view)) loadUpdateLedger(view, change ? view.page + change : 1);
@@ -1137,15 +1123,22 @@
   // Overlay family members name their own close control with data-modal-close.
   const overlayFamily = '.modal-backdrop, .portal-modal-overlay, .ux-modal-backdrop, .ui-modal-backdrop, .modal-overlay';
   function topOverlay() {
+    const native = document.activeElement?.closest('dialog:modal') ?? [...document.querySelectorAll('dialog:modal')].at(-1);
+    if (native) return native;
     return [...document.querySelectorAll(overlayFamily)]
       .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
       .reduce((top, node) => !top || (parseInt(getComputedStyle(node).zIndex, 10) || 0) >= (parseInt(getComputedStyle(top).zIndex, 10) || 0) ? node : top, null);
   }
-  function dismissOverlay(overlay) {
-    overlay.querySelector('[data-modal-close]')?.click();
+  function onBackdrop(overlay, event) {
+    if (!overlay || event.target !== overlay) return false;
+    if (!(overlay instanceof HTMLDialogElement)) return true;
+    // The native backdrop and the dialog's own padding have the same target.
+    const { left, right, top, bottom } = overlay.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
   }
   let backdropPress = null;
   function closeAllNoesisModals() {
+    closeUpdateDialogs();
     const isOpen = overlay => overlay.classList.contains('open') ||
       (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
     document.querySelectorAll(overlayFamily).forEach(overlay => {
@@ -1166,18 +1159,20 @@
   }
   document.addEventListener('pointerdown', event => {
     const overlay = topOverlay();
-    backdropPress = event.isPrimary && event.button === 0 && event.target === overlay ? { overlay, pointerId: event.pointerId } : null;
+    backdropPress = event.isPrimary && event.button === 0 && onBackdrop(overlay, event) ? { overlay, pointerId: event.pointerId } : null;
   });
   document.addEventListener('pointerup', event => {
     const press = backdropPress; backdropPress = null;
     if (press && event.isPrimary && event.button === 0 && event.pointerId === press.pointerId &&
-        event.target === press.overlay && topOverlay() === press.overlay && !press.overlay.hasAttribute('data-modal-sticky')) dismissOverlay(press.overlay);
+        onBackdrop(press.overlay, event) && topOverlay() === press.overlay && !press.overlay.hasAttribute('data-modal-sticky')) {
+      press.overlay.querySelector('[data-modal-close]')?.click();
+    }
   });
   document.addEventListener('pointercancel', () => { backdropPress = null; });
   document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || modeDeltaDialog.open) return;
-    const overlay = topOverlay();
-    if (overlay) { event.preventDefault(); dismissOverlay(overlay); }
+    if (event.key !== 'Escape') return;
+    const dismiss = topOverlay()?.querySelector('[data-modal-close]');
+    if (dismiss) { event.preventDefault(); if (!event.repeat) dismiss.click(); }
   });
   window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
   async function enterAdmin() {
@@ -1293,7 +1288,11 @@
     if (plainKindDot) kindSlot.replaceChildren(plainKindDot.cloneNode(true));
     fetch('/explain/portal-kind', { cache: 'no-store' })
       .then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); })
-      .then(markup => { if (opening === kindOpening && !modal.hidden) kindSlot.innerHTML = markup; })
+      .then(markup => {
+        if (opening !== kindOpening || modal.hidden) return;
+        const dot = new DOMParser().parseFromString(markup, 'text/html').body.firstElementChild;
+        if (dot?.matches('button[data-explain-dot], span[data-explain-disclosure]')) kindSlot.replaceChildren(dot);
+      })
       .catch(() => {});
   }
   function click(event) {

@@ -344,7 +344,6 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
                     }
                 }
-                (update_modals())
                 // Let the kit own the grid, without app.css's old backdrop-scoped flex rules.
                 div class="modal-backdrop" data-secret-modal-backdrop aria-hidden="true" {
                     section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
@@ -408,6 +407,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 }
                 noscript { p { "This page shows the current state. Live updates and changes need JavaScript." } }
             }
+            // Let the kit own dialog display; the app's Admin reveal rule reverts it.
+            (update_modals())
         }
     } }
 }
@@ -940,6 +941,7 @@ fn update_status_card() -> Markup {
 }
 fn update_modals() -> Markup {
     use xenia_kit::composite::{update_other_modules, UpdateModuleBubble, UpdateSafeBreaker, UpdateSafeMode};
+    use xenia_kit::ux::{DialogSeats, Select, SelectOption};
 
     let bubble = UpdateModuleBubble {
         summary: Some(String::new()),
@@ -954,70 +956,117 @@ fn update_modals() -> Markup {
         seats: vec![marker("data-update-modules-breaker-frame")],
         ..Default::default()
     };
-    let close = html! { div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } } };
+    let dialog = |id, title, size, hook, body| {
+        let mut modal = Dialog::new(DialogId::new(id).expect("static dialog id"), title, size, body)
+            .with_seats(DialogSeats {
+                dialog: vec![marker(hook), marker("data-admin-only")],
+                close: vec![marker("data-modal-close")],
+                ..Default::default()
+            });
+        modal.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
+        modal
+    };
+    let modules = dialog("update-modules", "Update modules", DialogSize::Large, "data-update-modules-modal", html! {
+        div class="update-modules-content" {
+            template data-update-module-row { (bubble) }
+            (breaker)
+            p data-update-modules-state role="status" {}
+            (update_other_modules(&[]))
+            p data-update-modules-feedback role="status" {}
+        }
+    });
+    let delta = dialog("update-mode-delta", "Safe mode vs Developer mode", DialogSize::Small, "data-update-mode-delta-dialog", html! {
+        div class="update-mode-delta__comparison" {
+            section {
+                h3 { "Safe mode" }
+                ul {
+                    li { "Core updates follow the signed Fire Seal, an approved set of releases." }
+                    li { "Failed updates roll back automatically." }
+                    li { "External packages wait 7 days after release." }
+                }
+            }
+            section {
+                h3 { "Developer mode" }
+                ul {
+                    li { "Modules take their newest release right away." }
+                    li { "Failed updates do not roll back automatically." }
+                    li { "External packages update immediately." }
+                }
+            }
+        }
+    });
+    let button = |label, tone, disabled| Button { button_type: true, tone: Some(tone), disabled, ..Button::new(label) };
+    let filter = Select {
+        label: "Filter by module".into(),
+        choices: vec![SelectOption { label: "All modules".into(), ..Default::default() }],
+        disabled: true,
+        seats: vec![marker("data-update-ledger-module")],
+        ..Default::default()
+    };
+    let history = dialog("update-history", "Update history", DialogSize::Large, "data-update-history-modal", html! {
+        div class="modal-toolbar" role="group" aria-label="Update history view" {
+            span data-update-history-view="runs" { (button("Recent runs", ButtonTone::Primary, false)) }
+            span data-update-history-view="ledger" { (button("Receipt ledger", ButtonTone::Secondary, false)) }
+        }
+        div data-update-ledger-controls hidden {
+            (filter)
+            div class="modal-pager" {
+                span data-update-ledger-prev { (button("Previous", ButtonTone::Secondary, true)) }
+                span data-update-ledger-page role="status" {}
+                span data-update-ledger-next { (button("Next", ButtonTone::Secondary, true)) }
+            }
+        }
+        div data-update-history-body {}
+        (update_history_templates())
+    });
+    html! { (modules) (delta) (history) }
+}
+
+fn update_history_templates() -> Markup {
+    use xenia_kit::composite::{UpdateHistoryFailure, UpdateHistoryList, UpdateReceiptItem, UpdateReceiptItemSeats, UpdateRunItem, UpdateRunItemSeats};
+
+    let run = UpdateRunItem {
+        omit_status_pill: true,
+        extra_badges: vec!["Selected run".into()],
+        seats: UpdateRunItemSeats {
+            badges: vec![marker("data-update-run-badges")],
+            time: vec![marker("data-update-run-time")],
+            meta: vec![marker("data-update-run-meta")],
+            failures: vec![marker("data-update-run-failures")],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let failure = UpdateHistoryFailure {
+        signal_seats: vec![marker("data-update-failure-signal")],
+        copy_seats: vec![marker("data-update-copy")],
+        ..Default::default()
+    };
+    let receipt = UpdateReceiptItem {
+        omit_status_pill: true,
+        seats: UpdateReceiptItemSeats {
+            title: vec![marker("data-update-receipt-title")],
+            time: vec![marker("data-update-receipt-time")],
+            badges: vec![marker("data-update-receipt-badges")],
+            change: vec![marker("data-update-receipt-change")],
+            detail: vec![marker("data-update-receipt-detail")],
+            actions: vec![marker("data-update-receipt-actions")],
+            copy: vec![marker("data-update-copy")],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
     html! {
-        div class="modal-backdrop" data-update-modules-modal aria-hidden="true" {
-            section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-modules-title" {
-                h2 id="update-modules-title" { "Update modules" }
-                div class="modal-body modal-content update-modules-content" {
-                    template data-update-module-row { (bubble) }
-                    (breaker)
-                    p data-update-modules-state role="status" {}
-                    (update_other_modules(&[]))
-                    p data-update-modules-feedback role="status" {}
-                }
-                (close.clone())
+        @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
+            template data-update-history-outcome=(tone.as_str()) {
+                (UpdateOutcomePill { tone, ..Default::default() })
             }
         }
-        dialog id="update-mode-delta" class="crown-dialog" data-size="small" data-update-mode-delta-dialog
-            aria-labelledby="update-mode-delta-title" {
-            h2 class="crown-dialog__title" id="update-mode-delta-title" { "Safe mode vs Developer mode" }
-            div class="crown-dialog__body" {
-                div class="update-mode-delta__comparison" {
-                    section {
-                        h3 { "Safe mode" }
-                        ul {
-                            li { "Core updates follow the signed Fire Seal, an approved set of releases." }
-                            li { "Failed updates roll back automatically." }
-                            li { "External packages wait 7 days after release." }
-                        }
-                    }
-                    section {
-                        h3 { "Developer mode" }
-                        ul {
-                            li { "Modules take their newest release right away." }
-                            li { "Failed updates do not roll back automatically." }
-                            li { "External packages update immediately." }
-                        }
-                    }
-                }
-            }
-            form class="crown-dialog__actions" method="dialog" {
-                button type="submit" class="ui-button ui-button--secondary" autofocus { "Close" }
-            }
-        }
-        div class="modal-backdrop" data-update-history-modal aria-hidden="true" {
-            section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="update-history-title" {
-                h2 id="update-history-title" { "Update history" }
-                div class="modal-toolbar" role="group" aria-label="Update history view" {
-                    button class="ui-button ui-button--primary" type="button" data-update-history-view="runs" aria-pressed="true" { "Recent runs" }
-                    button class="ui-button ui-button--secondary" type="button" data-update-history-view="ledger" aria-pressed="false" { "Receipt ledger" }
-                }
-                div data-update-ledger-controls hidden {
-                    label class="ui-input-wrapper" {
-                        span class="ui-input-label" { "Filter by module" }
-                        select class="ui-input" data-update-ledger-module disabled { option value="" { "All modules" } }
-                    }
-                    div class="modal-pager" {
-                        button class="ui-button ui-button--secondary" type="button" data-update-ledger-prev disabled { "Previous" }
-                        span data-update-ledger-page role="status" {}
-                        button class="ui-button ui-button--secondary" type="button" data-update-ledger-next disabled { "Next" }
-                    }
-                }
-                div class="modal-body modal-content" data-update-history-body {}
-                (close)
-            }
-        }
+        template data-update-run-list { (UpdateHistoryList { ordered: true, ..Default::default() }) }
+        template data-update-receipt-list { (UpdateHistoryList::default()) }
+        template data-update-run-item { (run) }
+        template data-update-failure-item { (failure) }
+        template data-update-receipt-item { (receipt) }
     }
 }
 fn marker(name: &str) -> DataSeat { DataSeat::new(name, None).expect("static data seat") }
