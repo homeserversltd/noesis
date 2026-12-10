@@ -21,6 +21,19 @@ pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
     }
 }
 
+pub fn hermes_matrix_dot(url: Option<Option<&str>>) -> Dot {
+    let dot = xenia_kit::explain_dot!(
+        "Matrix Connection",
+        "Connects Hermes to your household Matrix chat server.",
+        Put,
+        "Paste the access key for your Hermes account, or leave it blank to keep the saved one."
+    );
+    match url {
+        Some(url) => dot.pointer(Pointer { id: ExplainId::new("hermes-matrix").expect("literal explain id"), page: "homesi/matrix.md", about: "connecting Hermes to Matrix", url }),
+        None => dot,
+    }
+}
+
 use crate::living::BuiltinSecret;
 use maud::PreEscaped;
 use xenia_kit::composite::{SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SecretTiles};
@@ -653,7 +666,10 @@ fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
-                p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
+                div class="ui-inline-explain-head" {
+                    div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
+                    p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
+                }
                 (Input {
                     label: Some("Homeserver".into()),
                     name: Some("homeserver".into()),

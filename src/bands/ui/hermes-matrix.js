@@ -11,6 +11,8 @@
   const save = form.querySelector('[data-hermes-matrix-save]');
   const status = form.querySelector('[data-hermes-matrix-status]');
   const feedback = form.querySelector('[data-hermes-matrix-feedback]');
+  const explainSlot = form.querySelector('[data-hermes-matrix-explain]');
+  const plainDot = explainSlot?.firstElementChild?.cloneNode(true);
   const controls = [homeserver, accessToken, allowedUsers, allowAll, save];
   let generation = 0, connecting = false;
 
@@ -19,6 +21,18 @@
   const current = turn => dialog.open && turn === generation;
   function setEditable(enabled) {
     controls.forEach(control => { control.disabled = !enabled; });
+  }
+
+  async function readExplanation(turn) {
+    if (!plainDot) return;
+    try {
+      const response = await fetch('/explain/hermes-matrix', { cache: 'no-store', redirect: 'error' });
+      if (!response.ok) return;
+      const markup = await response.text();
+      if (!current(turn)) return;
+      const dot = new DOMParser().parseFromString(markup, 'text/html').body.firstElementChild;
+      if (dot?.matches('button[data-explain-dot], span[data-explain-disclosure]')) explainSlot.replaceChildren(dot);
+    } catch (_) { /* Keep the plain dot when the explanation cannot be loaded. */ }
   }
 
   async function readStatus(turn, prefill) {
@@ -52,6 +66,7 @@
     status.textContent = '';
     feedback.textContent = '';
     setEditable(false);
+    if (plainDot) explainSlot.replaceChildren(plainDot.cloneNode(true));
   }
 
   function close() {
@@ -67,6 +82,7 @@
     status.textContent = 'Loading Matrix connection…';
     dialog.showModal();
     document.body.classList.add('crown-dialog-open');
+    void readExplanation(turn);
     const loaded = await readStatus(turn, true);
     if (current(turn)) setEditable(loaded);
   });

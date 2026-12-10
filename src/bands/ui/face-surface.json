@@ -172,6 +172,6 @@
     ]
   },
   "manual": {
-    "pages": ["admin/portals.md"]
+    "pages": ["admin/portals.md", "homesi/matrix.md"]
   }
 }

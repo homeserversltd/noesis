@@ -47,6 +47,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/restart/{name}", post(restart_listed))
         .route("/portals", post(portal_add))
         .route("/explain/portal-kind", get(portal_kind_explain))
+        .route("/explain/hermes-matrix", get(hermes_matrix_explain))
         .route("/portals/{slug}", axum::routing::delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
@@ -903,6 +904,18 @@ async fn portal_kind_explain(State(machine): State<Arc<Machine>>) -> Response {
                 .then(|| row.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())).flatten()
         }));
     page(ui::portal_kind_dot(Some(url)).render(), StatusCode::OK)
+}
+
+async fn hermes_matrix_explain(State(machine): State<Arc<Machine>>) -> Response {
+    use xenia_kit::Render;
+    let reply = machine.client.post_read(caduceus::MANUAL_PAGES, None).await.ok();
+    let url = reply.as_ref().filter(|value| value.get("ok").and_then(Value::as_bool) == Some(true))
+        .and_then(|value| value.get("pages").and_then(Value::as_array))
+        .and_then(|pages| pages.iter().find_map(|row| {
+            (row.get("page").and_then(Value::as_str) == Some("homesi/matrix.md"))
+                .then(|| row.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())).flatten()
+        }));
+    page(ui::hermes_matrix_dot(Some(url)).render(), StatusCode::OK)
 }
 
 async fn portal_add(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
