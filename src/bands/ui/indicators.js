@@ -118,24 +118,27 @@
     modal.setAttribute('data-power-ready', '');
   }
 
-  function element(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text !== undefined) node.textContent = text;
-    return node;
-  }
   function drawSpeed() {
     const section = content.querySelector('.speed-test-section');
     if (!section) return;
-    const button = element('button', '', speedRunning ? 'Running Speed Test...' : 'Run Speed Test');
-    button.type = 'button'; button.dataset.speedTest = ''; button.disabled = speedRunning;
-    section.replaceChildren(button);
-    if (typeof speedResult === 'string') section.append(element('p', '', speedResult));
-    else if (speedResult) {
-      section.append(element('p', '', `Download: ${speedResult.download} Mbps`),
-        element('p', '', `Upload: ${speedResult.upload} Mbps`),
-        element('p', '', `Latency: ${speedResult.latency} ms`));
-    }
+    const button = section.querySelector('[data-speed-test]');
+    const label = speedRunning ? 'Running Speed Test...' : 'Run Speed Test';
+    button.disabled = speedRunning;
+    if (button.textContent !== label) button.textContent = label;
+
+    const failed = typeof speedResult === 'string';
+    const message = section.querySelector('[data-speed-message]');
+    const failure = failed ? speedResult : '';
+    message.hidden = !failed;
+    if (message.textContent !== failure) message.textContent = failure;
+    const result = failed ? null : speedResult;
+    section.querySelectorAll('[data-speed-reading]').forEach(row => {
+      row.hidden = result === null;
+      if (result === null) return;
+      const value = row.querySelector('[data-speed-value]');
+      const text = String(result[row.dataset.speedReading]);
+      if (value.textContent !== text) value.textContent = text;
+    });
   }
   async function runSpeedTest() {
     if (selected !== 'internet' || speedRunning) return;
@@ -182,46 +185,50 @@
     }
     return { left: [label, endpoint].filter(Boolean).join(' · '), right };
   }
+  function renderServices(body, rows) {
+    const list = body.querySelector('[data-services-list]');
+    body.querySelector('[data-services-empty]').hidden = rows.length !== 0;
+    list.hidden = rows.length === 0;
+    list.replaceChildren();
+    const template = modal.querySelector('template[data-service-row-template]');
+    for (const row of rows) {
+      const item = template.content.firstElementChild.cloneNode(true);
+      const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
+      const { left, right } = formatServiceRow(row);
+      item.classList.add(state);
+      item.setAttribute('aria-label', `${right}${left ? `, ${left}` : ''}: ${state}`);
+      const description = item.querySelector('[data-service-description]');
+      description.hidden = !left;
+      description.textContent = left;
+      item.querySelector('[data-service-name]').textContent = right;
+      list.append(item);
+    }
+  }
   function render(data) {
-    let body;
-    if (selected === 'internet') {
-      body = element('div', 'internet-status-modal');
-      const section = element('div', 'status-section');
-      const word = data.internet.status || 'Unavailable';
-      const css = ['connected', 'disconnected', 'partial'].includes(word) ? ` ${word}` : '';
-      section.append(element('p', `status-text${css}`, word));
-      if (data.internet.signal) section.append(element('p', '', data.internet.signal));
-      body.append(section);
-      const speed = element('div', 'speed-test-section');
-      speed.setAttribute('data-admin-only', '');
-      body.append(speed);
-    } else if (selected === 'services') {
-      body = element('div', 'services-status-modal');
-      if (!data.services.rows.length) body.append(element('p', '', 'No services on this box.'));
-      else {
-        const list = element('ul', 'service-status-list');
-        data.services.rows.forEach(row => {
-          const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
-          const { left, right } = formatServiceRow(row);
-          const item = element('li', `service-status-item ${state}`);
-          item.setAttribute('aria-label', `${right}${left ? `, ${left}` : ''}: ${state}`);
-          const content = element('div', 'service-item-content');
-          if (left) content.append(element('span', 'service-description', left));
-          content.append(element('span', 'service-name', right));
-          item.append(content);
-          list.append(item);
-        });
-        body.append(list);
-      }
-    } else if (selected === 'power-meter') {
+    if (selected === 'power-meter') {
       renderPower(data.power);
       return;
-    } else {
-      body = element('div', 'status-section');
-      body.append(element('p', 'status-text', data[selected]?.status || 'Unavailable'));
     }
-    content.replaceChildren(body);
-    if (selected === 'internet') drawSpeed();
+    if (content.firstElementChild?.dataset.indicatorBody !== selected) {
+      const template = modal.querySelector(`template[data-indicator-template="${selected}"]`);
+      content.replaceChildren(template.content.cloneNode(true));
+    }
+    const body = content.firstElementChild;
+    if (selected === 'services') {
+      renderServices(body, data.services.rows);
+      return;
+    }
+    const status = body.querySelector('[data-indicator-status]');
+    const word = data[selected]?.status || 'Unavailable';
+    if (status.textContent !== word) status.textContent = word;
+    if (selected === 'internet') {
+      for (const name of ['connected', 'disconnected', 'partial']) status.classList.toggle(name, word === name);
+      const signal = body.querySelector('[data-internet-signal]');
+      const diagnostic = data.internet.signal || '';
+      signal.hidden = !diagnostic;
+      if (signal.textContent !== diagnostic) signal.textContent = diagnostic;
+      drawSpeed();
+    }
   }
   async function writeCalibration(target, resetRequested) {
     if (selected !== 'power-meter' || document.querySelector('.app')?.dataset.adminMode !== 'true') return;

@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, Input, Size, Tone};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
@@ -111,10 +111,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         template { (indicator(None)) } @for row in &state.indicators { (indicator(Some(row))) }
                     }
 
-                        button type="button" class="indicator notifications-indicator" data-notifications-open data-bind-attr="title:notifications.label,aria-label:notifications.label" title=(state.notifications.label) aria-label=(state.notifications.label) {
-                            i class="fas fa-bell" aria-hidden="true" {}
-                            span class="ui-badge ui-badge--small ui-badge--secondary" data-bind="notifications.count" data-bind-hide="notifications.empty" hidden[state.notifications.empty] { (state.notifications.count) }
-                        }
+                        (notifications_indicator(&state.notifications))
                     }
                     div class="header-right" {
                         button type="button" class="theme-button" data-theme-button data-admin-only title="Current theme: dark. Click to switch theme." { span { "dark" } }
@@ -504,6 +501,41 @@ fn indicator_dialog() -> Markup {
                 div class="power-average-row" {
                     div class="power-average-label" data-power-gpu-label {}
                     div class="power-average-value" data-power-gpu-watts {}
+                }
+            }
+            template data-indicator-template="internet" {
+                div class="internet-status-modal" data-indicator-body="internet" {
+                    div class="status-section" {
+                        p class="status-text" data-indicator-status {}
+                        p data-internet-signal data-admin-only hidden {}
+                    }
+                    div class="speed-test-section" data-admin-only {
+                        (Button { button_type: true, seats: vec![marker("data-speed-test")],
+                            ..Button::new("Run Speed Test") })
+                        p data-speed-message hidden {}
+                        @for (key, label, unit) in [("download", "Download", "Mbps"), ("upload", "Upload", "Mbps"), ("latency", "Latency", "ms")] {
+                            p data-speed-reading=(key) hidden { (label) ": " span data-speed-value {} " " (unit) }
+                        }
+                    }
+                }
+            }
+            template data-indicator-template="services" {
+                div class="services-status-modal" data-indicator-body="services" {
+                    p data-services-empty hidden { "No services on this box." }
+                    ul class="service-status-list" data-services-list hidden {}
+                }
+            }
+            template data-service-row-template {
+                li class="service-status-item" {
+                    div class="service-item-content" {
+                        span class="service-description" data-service-description {}
+                        span class="service-name" data-service-name {}
+                    }
+                }
+            }
+            @for kind in ["tailscale", "openvpn"] {
+                template data-indicator-template=(kind) {
+                    div class="status-section" data-indicator-body=(kind) { p class="status-text" data-indicator-status {} }
                 }
             }
         }).with_seats(seats).with_action_row(actions).render()
@@ -1509,10 +1541,45 @@ fn portal(value: Option<&Portal>) -> Markup {
     }.render()
 }
 fn indicator(value: Option<&Indicator>) -> Markup {
-    html! { button type="button" class=(value.map(|v| v.class_name.as_str()).unwrap_or("indicator")) data-indicator=(value.map(|v| v.id.as_str()).unwrap_or("")) data-bind-attr="class:class_name,title:label,aria-label:label,data-indicator:id" title=(value.map(|v| v.label.as_str()).unwrap_or("")) aria-label=(value.map(|v| v.label.as_str()).unwrap_or("")) {
-        svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(value.map(|v| v.icon_path.as_str()).unwrap_or("")) data-bind-attr="d:icon_path" {} }
-        span class="power-value-small" data-bind-show="is_power" hidden[!value.is_some_and(|v| v.is_power)] { span class="power-value-small-number" data-bind="reading" { (value.map(|v| v.reading.as_str()).unwrap_or("")) } span class="power-value-small-unit" { "W" } }
-    } }
+    let label = value.map(|v| v.label.as_str()).unwrap_or("");
+    IndicatorChip {
+        // The kit adds `indicator`; give frame zero the same class list as the live projector.
+        kind_class: value.and_then(|v| v.class_name.strip_prefix("indicator ")).map(str::to_owned),
+        title: Some(label.into()), aria_label: label.into(),
+        icon: html! {
+            svg class="indicator-icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(value.map(|v| v.icon_path.as_str()).unwrap_or("")) data-bind-attr="d:icon_path" {} }
+        },
+        badge: Some(html! {
+            span class="power-value-small" data-bind-show="is_power" hidden[!value.is_some_and(|v| v.is_power)] { span class="power-value-small-number" data-bind="reading" { (value.map(|v| v.reading.as_str()).unwrap_or("")) } span class="power-value-small-unit" { "W" } }
+        }),
+        seats: vec![
+            data("data-indicator", value.map(|v| v.id.clone()).unwrap_or_default()),
+            data("data-bind-attr", "class:class_name,title:label,aria-label:label,data-indicator:id".into()),
+        ],
+        ..IndicatorChip::default()
+    }.render()
+}
+
+fn notifications_indicator(state: &crate::notifications::Notifications) -> Markup {
+    // The same count controls the initial badge and each live projection.
+    let mut seats = vec![
+        data("data-bind", "notifications.count".into()),
+        data("data-bind-show", "notifications.count".into()),
+    ];
+    if state.empty { seats.push(marker("data-initial-hidden")); }
+    let badge = Badge { tone: Some(Tone::Secondary), size: Some(Size::Small), seats,
+        ..Badge::new(state.count.to_string()) };
+    IndicatorChip {
+        kind_class: Some("notifications-indicator".into()),
+        title: Some(state.label.clone()), aria_label: state.label.clone(),
+        icon: html! { i class="fas fa-bell" aria-hidden="true" {} },
+        badge: Some(badge.render()),
+        seats: vec![
+            marker("data-notifications-open"),
+            data("data-bind-attr", "title:notifications.label,aria-label:notifications.label".into()),
+        ],
+        ..IndicatorChip::default()
+    }.render()
 }
 
 const LIBRARY: &[&str] = &[
