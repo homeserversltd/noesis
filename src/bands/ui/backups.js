@@ -137,12 +137,22 @@
     const attendance = window.noesisAttendanceHeaders();
     return attendance && { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendance };
   }
+  function closeDialog(dialog) {
+    if (dialog.open) dialog.close();
+    window.CrownModalDismiss?.reset(dialog);
+  }
+  function wireDismiss(dialog, close) {
+    dialog.addEventListener('click', event => {
+      if (event.target.closest('[data-modal-dismiss], [data-backups-cancel]')) close();
+    });
+    dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  }
   function clearDialogs() {
     generation++;
     pinInput.value = '';
     pinFeedback.textContent = '';
-    if (choice.open) choice.close();
-    if (pinDialog.open) pinDialog.close();
+    closeDialog(pinDialog);
+    closeDialog(choice);
     activeId = null; selectedDevice = null;
   }
   function displayAsks(state) {
@@ -216,14 +226,14 @@
   };
   async function pairYes(flash) {
     const h = headers();
-    if (!activeId || !active() || busy || !h) { feedback.textContent = 'Enter Admin Mode and try again.'; return; }
+    if (!activeId || !viewActive() || busy || !h) { feedback.textContent = 'Enter Admin Mode and try again.'; return; }
     const turn = generation, id = activeId;
     const body = {}; if (selectedDevice) body.device = selectedDevice; if (flash) body.flash = true;
     busy = true;
     try {
       const response = await fetch(`/notifications/${encodeURIComponent(id)}/pair-yes`, {method: 'POST', cache: 'no-store', headers: h, body: JSON.stringify(body)});
       const receipt = await response.json();
-      if (turn !== generation || !active()) return;
+      if (turn !== generation || !viewActive()) return;
       const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
       if (response.ok && receipt.ok === true && receipt.converged !== false) {
         clearDialogs(); feedback.textContent = 'Your backup drive is paired.'; await refresh();
@@ -239,22 +249,22 @@
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
         pinInput.value = ''; pinFeedback.textContent = ''; pinDialog.showModal(); pinInput.focus();
       } else feedback.textContent = messages[signal] || 'Pairing did not go through. Try again.';
-    } catch (_) { if (turn === generation && active()) feedback.textContent = 'Pairing could not be reached. Try again.'; }
+    } catch (_) { if (turn === generation && viewActive()) feedback.textContent = 'Pairing could not be reached. Try again.'; }
     finally { busy = false; }
   }
   pinForm.addEventListener('submit', async event => {
     event.preventDefault();
     const h = headers();
-    if (!active() || !activeId || busy || !h) { pinInput.value = ''; return; }
+    if (!pinDialog.open || !viewActive() || !activeId || busy || !h) { pinInput.value = ''; return; }
     const turn = generation, pin = pinInput.value;
     pinInput.value = ''; busy = true;
     try {
       const response = await fetch('/exousia/verify', {method: 'POST', cache: 'no-store', headers: h, body: JSON.stringify({pin})});
       const answer = await response.json();
-      if (turn !== generation || !active() || !pinDialog.open) return;
+      if (turn !== generation || !viewActive() || !pinDialog.open) return;
       if (!response.ok) { pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; return; }
       if (answer.verified !== true) { pinFeedback.textContent = 'That is not your PIN.'; return; }
-      pinDialog.close(); busy = false;
+      closeDialog(pinDialog); busy = false;
       await pairYes(true);
     } catch (_) { if (turn === generation) pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; }
     finally { pinInput.value = ''; busy = false; }
@@ -276,12 +286,14 @@
     const addForm = inside('add-form'), pathInput = inside('path'), addPath = addForm.querySelector('button');
     const typedResult = inside('typed-result'), typedGlyph = inside('typed-glyph');
     const typedPath = inside('typed-path'), typedMessage = inside('typed-message');
-    const form = inside('form'), save = inside('save'), cancel = inside('cancel');
+    const form = inside('form'), save = inside('save');
+    const title = dialog.querySelector('#box-sync-dialog-title');
+    title.tabIndex = -1;
     const houseFeedback = inside('house-feedback'), saveFeedback = inside('save-feedback');
     const linkDialog = document.querySelector('[data-box-sync-link-dialog]');
     const linkPart = name => linkDialog.querySelector(`[data-box-sync-link-${name}]`);
     const linkForm = linkPart('form'), linkPin = linkPart('pin'), linkFeedback = linkPart('feedback');
-    const linkCancel = linkPart('cancel'), linkSubmit = linkPart('submit');
+    const linkSubmit = linkPart('submit');
     const selectionPath = '/api/backups/box-sync/folders';
     const listPath = '/api/backups/local-folders';
     const empty = 'No folders chosen yet.';
@@ -318,7 +330,7 @@
     let linked;
     let selectionTurn = 0, recordTurn = 0, viewTurn = 0, linkTurn = 0, showing = false;
     let saving = false, copying = false, linking = false;
-    const inView = () => showing && active();
+    const inView = () => showing && viewActive();
 
     function controls() {
       const unlinked = linked === false;
@@ -327,10 +339,9 @@
       copy.disabled = unlinked || !saved?.size || copying || saving || linking;
       linkAction.hidden = !unlinked;
       link.disabled = copying || saving || linking;
-      linkPin.readOnly = linkSubmit.disabled = linkCancel.disabled = linking;
+      linkPin.readOnly = linkSubmit.disabled = linking;
       save.disabled = !draft || saving || draft.checking ||
         (saved !== null && saved.size === draft.folders.size && [...saved.keys()].every(path => draft.folders.has(path)));
-      cancel.disabled = saving;
       editor.inert = saving;
       pathInput.disabled = !draft?.prefix;
       pathInput.readOnly = draft?.checking === true;
@@ -559,7 +570,7 @@
     });
     function closeChooser() {
       draft = null;
-      if (dialog.open) dialog.close();
+      closeDialog(dialog);
       house.replaceChildren(); typed.replaceChildren();
       pathInput.value = houseFeedback.textContent = saveFeedback.textContent = '';
       clearTypedResult();
@@ -570,11 +581,10 @@
       draft = {folders: new Map(saved), house: null, prefix: null, checking: false};
       controls();
       dialog.showModal();
-      dialog.querySelector('#box-sync-dialog-title').focus();
+      title.focus();
       void readHouse(draft);
     });
-    cancel.addEventListener('click', () => { if (!saving) closeChooser(); });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); if (!saving) closeChooser(); });
+    wireDismiss(dialog, closeChooser);
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (!inView() || save.disabled) return;
@@ -616,7 +626,7 @@
     }
     function closeLink() {
       clearLinkForm();
-      if (linkDialog.open) linkDialog.close();
+      closeDialog(linkDialog);
     }
     link.addEventListener('click', () => {
       if (!inView() || linked !== false || link.disabled || draft || linkDialog.open) return;
@@ -624,11 +634,7 @@
       linkDialog.showModal();
       linkPin.focus();
     });
-    linkCancel.addEventListener('click', closeLink);
-    linkDialog.addEventListener('cancel', event => {
-      event.preventDefault();
-      if (!linking) closeLink();
-    });
+    wireDismiss(linkDialog, closeLink);
     linkDialog.addEventListener('close', () => { if (!linkDialog.open) clearLinkForm(); });
     linkForm.addEventListener('submit', async event => {
       event.preventDefault();
@@ -661,7 +667,7 @@
       } finally {
         linking = false; controls(); drawState();
         if (inView()) {
-          if (turn !== viewTurn) void refreshSelection();
+          if (turn !== viewTurn || (!accepted && !linkDialog.open)) void refreshSelection();
           else if (accepted) (copy.disabled ? choose : copy).focus();
           else if (linkDialog.open) linkPin.focus();
         }
@@ -717,12 +723,11 @@
       : Number.isInteger(count) && count > 1 ? `${count} folders` : '';
   });
   document.addEventListener('noesis:projected', refreshAsks);
-  document.querySelectorAll('[data-backups-cancel]').forEach(button => button.addEventListener('click', clearDialogs));
-  pinDialog.addEventListener('cancel', clearDialogs);
-  choice.addEventListener('cancel', clearDialogs);
+  wireDismiss(pinDialog, clearDialogs);
+  wireDismiss(choice, clearDialogs);
   pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
   document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });
   new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); leaveDrive(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});
-  window.addEventListener('pagehide', () => { pageAway = true; boxSync.leave(); leaveDrive(); });
+  window.addEventListener('pagehide', () => { pageAway = true; clearDialogs(); boxSync.leave(); leaveDrive(); });
   window.addEventListener('pageshow', event => { pageAway = false; if (event.persisted && active()) refresh(); });
 })();

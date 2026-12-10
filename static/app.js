@@ -1132,22 +1132,19 @@
     if (attendance) return Promise.resolve(true);
     return new Promise(resolve => { attendanceRequest = resolve; adminModalOpen(true); });
   } });
-  // Overlay family members name their own close control with data-modal-close.
-  const overlayFamily = '.modal-backdrop, .portal-modal-overlay, .ux-modal-backdrop, .ui-modal-backdrop, .modal-overlay';
-  const dismissControl = '[data-modal-dismiss], [data-modal-close]';
+  const dismissControl = '[data-modal-dismiss]';
   // These native dialogs opt into the shared Escape path via their owner-wired corner control.
   const nativeOwnerClose = ':scope > [data-modal-dismiss][data-noesis-dialog-close]';
   function topOverlay() {
-    const native = document.activeElement?.closest('dialog:modal') ??
-      document.elementFromPoint(0, 0)?.closest('dialog:modal') ?? [...document.querySelectorAll('dialog:modal')].at(-1);
-    if (native) return native;
-    return [...document.querySelectorAll(overlayFamily)]
-      .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
-      .reduce((top, node) => !top || (parseInt(getComputedStyle(node).zIndex, 10) || 0) >= (parseInt(getComputedStyle(top).zIndex, 10) || 0) ? node : top, null);
+    // Hit-test the top layer (including its backdrop), not the dialogs' DOM order.
+    const top = document.elementFromPoint(0, 0)?.closest('dialog:modal') ??
+      document.activeElement?.closest('dialog:modal');
+    if (top) return top;
+    const dialogs = document.querySelectorAll('dialog:modal');
+    return dialogs.length === 1 ? dialogs[0] : null;
   }
   function onBackdrop(overlay, event) {
     if (!overlay || event.target !== overlay) return false;
-    if (!(overlay instanceof HTMLDialogElement)) return true;
     // The native backdrop and the dialog's own padding have the same target.
     const { left, right, top, bottom } = overlay.getBoundingClientRect();
     return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
@@ -1155,21 +1152,11 @@
   let backdropPress = null;
   function closeAllNoesisModals() {
     closeUpdateDialogs();
-    const isOpen = overlay => overlay.classList.contains('open') ||
-      (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
-    document.querySelectorAll(overlayFamily).forEach(overlay => {
-      if (!isOpen(overlay)) return;
-      overlay.querySelector(dismissControl)?.click();
-      if (isOpen(overlay)) {
-        overlay.classList.remove('open');
-        overlay.hidden = true;
-        overlay.setAttribute('aria-hidden', 'true');
-      }
-    });
-    document.querySelectorAll('dialog[open]').forEach(dialog => {
+    for (const dialog of [topOverlay(), ...document.querySelectorAll('dialog[open]')]) {
+      if (!dialog?.open) continue;
       dialog.querySelector(dismissControl)?.click();
       if (dialog.open) dialog.close();
-    });
+    }
     if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
     backdropPress = null;
   }
@@ -1188,13 +1175,45 @@
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     const overlay = topOverlay();
-    const dismiss = overlay?.querySelector(overlay instanceof HTMLDialogElement ? nativeOwnerClose : dismissControl);
+    const dismiss = overlay?.querySelector(nativeOwnerClose);
     if (dismiss) { event.preventDefault(); if (!event.repeat) dismiss.click(); }
   });
   document.addEventListener('cancel', event => {
     if (event.target instanceof HTMLDialogElement && event.target.querySelector(nativeOwnerClose)) event.preventDefault();
   }, true);
-  window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
+  const confirmDialog = document.querySelector('[data-confirm-dialog]');
+  const confirmMessage = confirmDialog.querySelector('[data-confirm-message]');
+  const confirmButton = confirmDialog.querySelector('[data-confirm-accept]');
+  confirmDialog.setAttribute('aria-describedby', confirmMessage.id);
+  let resolveConfirmation = null;
+  function finishConfirmation(accepted) {
+    const resolve = resolveConfirmation;
+    if (!resolve) return;
+    if (confirmDialog.open) confirmDialog.close();
+    window.CrownModalDismiss?.reset(confirmDialog);
+    confirmMessage.textContent = '';
+    resolveConfirmation = null;
+    resolve(accepted);
+  }
+  window.noesisConfirm = (message, confirmLabel = 'Confirm') => {
+    if (!admin() || inactivityHeadless || resolveConfirmation || confirmDialog.open) return Promise.resolve(false);
+    confirmMessage.textContent = message;
+    confirmButton.textContent = confirmLabel;
+    return new Promise(resolve => {
+      resolveConfirmation = resolve;
+      try { confirmDialog.showModal(); }
+      catch (_) { finishConfirmation(false); }
+    });
+  };
+  confirmDialog.addEventListener('click', event => {
+    if (!confirmDialog.open) return;
+    if (event.target.closest('[data-confirm-accept]')) finishConfirmation(admin() && !inactivityHeadless);
+    else if (event.target.closest(dismissControl)) finishConfirmation(false);
+  });
+  confirmDialog.addEventListener('cancel', event => { event.preventDefault(); finishConfirmation(false); });
+  confirmDialog.addEventListener('close', () => { if (!confirmDialog.open) finishConfirmation(false); });
+  document.addEventListener('noesis:admin-exit', () => finishConfirmation(false));
+  window.addEventListener('pagehide', () => { finishConfirmation(false); adminModalOpen(false); setAdmin(false); });
   async function enterAdmin() {
     if (adminBusy) return;
     adminBusy = true;
@@ -1336,6 +1355,13 @@
     portalDialog.showModal();
     openKindExplanation(opening);
   }
+  async function removePortal(slug) {
+    if (!slug || !admin() || changing || !await window.noesisConfirm('Remove this portal?', 'Remove portal')) return;
+    // The projector can replace the original control while the prompt is open.
+    const stillPresent = [...document.querySelectorAll('#pane-portals.active [data-portal-remove]')]
+      .some(button => button.dataset.slug === slug);
+    if (stillPresent && !inactivityHeadless) await change(slug, 'DELETE', {});
+  }
   function click(event) {
     if (inactivityHeadless) {
       if (event.target.closest('[data-noesis-headless-reload]')) window.location.reload();
@@ -1349,7 +1375,7 @@
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
     if (event.target.closest('[data-add-portal-open]')) { openPortalDialog(); return; }
     const remove = event.target.closest('[data-portal-remove]');
-    if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
+    if (remove) { void removePortal(remove.dataset.slug); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));
   }
   document.addEventListener('click', click);

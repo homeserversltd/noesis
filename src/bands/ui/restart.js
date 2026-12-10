@@ -98,9 +98,12 @@
   }
 
   async function restart(name, label, face) {
+    if (!modal.open || attendanceHeaders() === null || busy) return;
+    const turn = generation;
+    if (!await window.noesisConfirm(face ? 'Restart Noesis now? This page will reconnect.' : `Restart ${label} now?`, 'Restart')) return;
     const attendance = attendanceHeaders();
+    if (turn !== generation) return;
     if (!modal.open || attendance === null || busy) return;
-    if (!window.confirm(face ? 'Restart Noesis now? This page will reconnect.' : `Restart ${label} now?`)) return;
     busy = true;
     closeButton.focus();
     disableRows(true);

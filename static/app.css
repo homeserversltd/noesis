@@ -117,8 +117,6 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }
 .noesis-wifi-feedback:empty { display: none; }
-/* The drive-format dialog is a native dialog, outside the kit's .modal rule; its PIN box takes the modal text-box ground. */
-dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground); }
 [data-git-identity-feedback] { margin: 0; }
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }

@@ -191,11 +191,11 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 template data-box-sync-mark { (StatusMark::new(MarkTone::Idle, "Not copied")) }
                                 div data-box-sync-selection {}
                                 div class="noesis-box-sync-actions" {
-                                    (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
+                                    (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-choose"), marker("data-admin-only")], confirm: vec![marker("data-box-sync-copy")], ..Default::default() },
                                         ..ActionRow::new(Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Choose folders") },
                                             Button { button_type: true, disabled: true, ..Button::new("Copy to HomeServer now") }) })
                                     div data-box-sync-link-action hidden {
-                                        (Button { button_type: true, tone: Some(ButtonTone::Primary), ..Button::new("Link to HomeServer") })
+                                        (Button { button_type: true, tone: Some(ButtonTone::Primary), seats: vec![marker("data-admin-only")], ..Button::new("Link to HomeServer") })
                                     }
                                 }
                                 p data-box-sync-feedback role="status" aria-live="polite" hidden {
@@ -245,72 +245,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             }
                         }
                     }
-                    dialog class="crown-dialog" data-size="medium" data-box-sync-dialog data-admin-only aria-labelledby="box-sync-dialog-title" {
-                        h2 class="crown-dialog__title" id="box-sync-dialog-title" tabindex="-1" { "Choose folders" }
-                        div class="crown-dialog__body" {
-                            div class="ux-stack" data-box-sync-editor {
-                                ul class="noesis-folder-rows" data-box-sync-house role="list" {}
-                                p data-box-sync-house-feedback role="status" aria-live="polite" {}
-                                ul class="noesis-folder-rows" data-box-sync-typed role="list" {}
-                                template data-box-sync-house-template { li { (Checkbox::default()) } }
-                                template data-box-sync-typed-template {
-                                    li class="noesis-typed-folder" {
-                                        code class="noesis-path" {}
-                                        small class="noesis-typed-tag" { "typed" }
-                                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Remove") })
-                                    }
-                                }
-                                form data-box-sync-add-form {
-                                    label for="box-sync-typed-path" { "Another folder: type its full path" }
-                                    div class="noesis-typed-input-row" {
-                                        input class="ui-input" id="box-sync-typed-path" type="text" autocomplete="off" spellcheck="false" data-box-sync-path disabled;
-                                        (Button { disabled: true, ..Button::new("Add") })
-                                    }
-                                }
-                                div class="noesis-typed-result" data-box-sync-typed-result role="status" aria-live="polite" hidden {
-                                    span data-box-sync-typed-glyph aria-hidden="true" {}
-                                    code class="noesis-path" data-box-sync-typed-path {}
-                                    span data-box-sync-typed-message {}
-                                }
-                            }
-                            p data-box-sync-save-feedback role="status" aria-live="polite" {}
-                        }
-                        form class="crown-dialog__actions" data-box-sync-form method="dialog" {
-                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-cancel")], confirm: vec![marker("data-box-sync-save")], ..Default::default() },
-                                ..ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true, ..Button::new("Save") }) })
-                        }
-                    }
-                    dialog class="crown-dialog" data-size="small" data-box-sync-link-dialog data-admin-only aria-labelledby="box-sync-link-title" aria-describedby="box-sync-link-intro" {
-                        h2 class="crown-dialog__title" id="box-sync-link-title" { "Link to HomeServer" }
-                        form class="crown-dialog__body" data-box-sync-link-form method="dialog" autocomplete="off" {
-                            div class="ux-stack" {
-                                p id="box-sync-link-intro" { "Enter your HomeServer PIN to allow this box to copy folders to your HomeServer." }
-                                label class="ui-input-wrapper ui-input-label" {
-                                    "HomeServer PIN"
-                                    input class="ui-input" data-box-sync-link-pin type="password" autocomplete="off" autofocus;
-                                }
-                                p data-box-sync-link-feedback role="status" aria-live="polite" {}
-                            }
-                            div class="crown-dialog__actions" {
-                                (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-link-cancel")], confirm: vec![marker("data-box-sync-link-submit")], ..Default::default() },
-                                    ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Link")) })
-                            }
-                        }
-                    }
-                    dialog class="crown-dialog" data-size="medium" data-backups-choice data-admin-only aria-label="Choose a USB drive" {
-                        p { "Choose the USB drive to use for your backup." }
-                        div class="ux-stack" data-backups-choices {}
-                        div class="crown-dialog__actions" { button type="button" class="ui-button" data-backups-cancel { "Cancel" } }
-                    }
-                    dialog class="crown-dialog" data-size="small" data-backups-pin data-admin-only aria-label="Confirm drive format" {
-                        form data-backups-pin-form {
-                            p { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
-                            label class="ui-input-wrapper ui-input-label" { "PIN" input class="ui-input" name="pin" type="password" autocomplete="off" required; }
-                            p data-backups-pin-feedback role="status" {}
-                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
-                                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
-                        }
-                    }
+                    (box_sync_dialog())
+                    (box_sync_link_dialog())
+                    (backups_choice_dialog())
+                    (backups_pin_dialog())
                     section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
                         (HeadlessDisconnect {
                             logo: Some(PreEscaped(xenia_kit::style::NOESIS_FAVICON_SVG.into())),
@@ -336,6 +274,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 (power_reboot_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 (add_portal_dialog())
+                (confirm_dialog())
                 noscript { p { "This page shows the current state. Live updates and changes need JavaScript." } }
             }
             // Let the kit own dialog display; the app's Admin reveal rule reverts it.
@@ -349,6 +288,124 @@ fn modal_seats(host: &str) -> DialogSeats {
         close: vec![marker("data-noesis-dialog-close")],
         ..Default::default()
     }
+}
+
+fn box_sync_dialog() -> Markup {
+    let add = Form {
+        seats: vec![marker("data-box-sync-add-form")],
+        body: html! {
+            label for="box-sync-typed-path" { "Another folder: type its full path" }
+            div class="noesis-typed-input-row" {
+                (Input { id: Some("box-sync-typed-path".into()), kind: Some("text".into()),
+                    autocomplete: Some("off".into()), spellcheck: Some(false), disabled: true,
+                    seats: vec![marker("data-box-sync-path")], ..Input::default() })
+                (Button { disabled: true, ..Button::new("Add") })
+            }
+        },
+        ..Default::default()
+    };
+    let save = Form {
+        method_post: true,
+        seats: vec![marker("data-box-sync-form")],
+        body: html! {
+            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-cancel")], confirm: vec![marker("data-box-sync-save")], ..Default::default() },
+                ..ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true, ..Button::new("Save") }) })
+        },
+        ..Default::default()
+    };
+    let mut dialog = Dialog::new(DialogId::new("box-sync-dialog").expect("static dialog id"),
+        "Choose folders", DialogSize::Medium, html! {
+            div class="ux-stack" data-box-sync-editor {
+                ul class="noesis-folder-rows" data-box-sync-house role="list" {}
+                p data-box-sync-house-feedback role="status" aria-live="polite" {}
+                ul class="noesis-folder-rows" data-box-sync-typed role="list" {}
+                template data-box-sync-house-template { li { (Checkbox::default()) } }
+                template data-box-sync-typed-template {
+                    li class="noesis-typed-folder" {
+                        code class="noesis-path" {}
+                        small class="noesis-typed-tag" { "typed" }
+                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Remove") })
+                    }
+                }
+                (add)
+                div class="noesis-typed-result" data-box-sync-typed-result role="status" aria-live="polite" hidden {
+                    span data-box-sync-typed-glyph aria-hidden="true" {}
+                    code class="noesis-path" data-box-sync-typed-path {}
+                    span data-box-sync-typed-message {}
+                }
+            }
+            p data-box-sync-save-feedback role="status" aria-live="polite" {}
+        }).with_seats(modal_seats("data-box-sync-dialog"));
+    // Keep Add and Save as separate native submits, with Save in the fixed action slot.
+    dialog.actions = Some(save.render());
+    dialog.render()
+}
+
+fn box_sync_link_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-box-sync-link-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                p id="box-sync-link-intro" { "Enter your HomeServer PIN to allow this box to copy folders to your HomeServer." }
+                (Input { label: Some("HomeServer PIN".into()), kind: Some("password".into()),
+                    autocomplete: Some("off".into()), autofocus: true,
+                    aria_describedby: Some("box-sync-link-intro".into()),
+                    seats: vec![marker("data-box-sync-link-pin")], ..Input::default() })
+                p data-box-sync-link-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-box-sync-link-cancel")], confirm: vec![marker("data-box-sync-link-submit")], ..Default::default() },
+                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Link")) })
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("box-sync-link").expect("static dialog id"),
+        "Link to HomeServer", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-box-sync-link-dialog")).render()
+}
+
+fn backups_choice_dialog() -> Markup {
+    let mut dialog = Dialog::new(DialogId::new("backups-choice").expect("static dialog id"),
+        "Choose a USB drive", DialogSize::Medium, html! {
+            p { "Choose the USB drive to use for your backup." }
+            div class="ux-stack" data-backups-choices {}
+        }).with_seats(modal_seats("data-backups-choice"));
+    dialog.actions = Some(Button { seats: vec![marker("data-backups-cancel")], ..Button::dismiss("Cancel") }.render());
+    dialog.render()
+}
+
+fn backups_pin_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-backups-pin-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                p id="backups-pin-intro" { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
+                (Input { label: Some("PIN".into()), name: Some("pin".into()), kind: Some("password".into()),
+                    autocomplete: Some("off".into()), required: true, autofocus: true,
+                    aria_describedby: Some("backups-pin-intro".into()), ..Input::default() })
+                p data-backups-pin-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
+                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("backups-pin").expect("static dialog id"),
+        "Confirm drive format", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-backups-pin")).render()
+}
+
+fn confirm_dialog() -> Markup {
+    Dialog::new(DialogId::new("noesis-confirm").expect("static dialog id"),
+        "Confirm action", DialogSize::Small, html! { p id="noesis-confirm-message" data-confirm-message {} })
+        .with_seats(modal_seats("data-confirm-dialog"))
+        .with_action_row(ActionRow::new(Button::dismiss("Cancel"), Button {
+            button_type: true, tone: Some(ButtonTone::Danger), seats: vec![marker("data-confirm-accept")],
+            ..Button::new("Confirm")
+        })).render()
 }
 
 fn admin_pin_dialog() -> Markup {

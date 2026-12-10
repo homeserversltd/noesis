@@ -3,7 +3,7 @@
   const selector = '[data-secret-form]';
   const pending = new WeakSet();
   const words = { ok: 'OK', saved: 'Saved', unset: 'Not set', saving: 'Saving', error: 'Error' };
-  let adminGeneration = 0;
+  let adminGeneration = 0, modalOpening = 0;
 
   const feedback = form => form.querySelector('[data-secret-feedback]');
   const clear = form => form.querySelectorAll('input').forEach(input => { input.value = ''; });
@@ -23,7 +23,9 @@
     window.CrownModalDismiss?.reset(modal);
   }
   opener.addEventListener('click', () => {
-    if (window.noesisAttendanceHeaders() !== null && !modal.open) modal.showModal();
+    if (window.noesisAttendanceHeaders() === null || modal.open) return;
+    modalOpening++;
+    modal.showModal();
   });
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) closeModal();
@@ -138,14 +140,17 @@
   modal.addEventListener('click', async event => {
     const button = event.target.closest('[data-secret-delete]');
     const form = button?.closest('[data-secret-form="named"]');
-    if (!form || button.disabled || pending.has(form)) return;
+    if (!modal.open || !form || button.disabled || pending.has(form)) return;
     const name = form.dataset.secretName;
     if (!name) return;
+    if (window.noesisAttendanceHeaders() === null) { error(form, refusal(null, 401)); return; }
+    const generation = adminGeneration, opening = modalOpening;
+    if (!await window.noesisConfirm('Delete the key ' + name + '?', 'Delete key')) return;
+    if (generation !== adminGeneration || opening !== modalOpening || !modal.open || !form.isConnected ||
+        form.dataset.secretName !== name || button.disabled || pending.has(form)) return;
     const headers = window.noesisAttendanceHeaders();
-    if (!headers) { error(form, refusal(null, 401)); return; }
-    if (!window.confirm('Delete the key ' + name + '?')) return;
+    if (headers === null) return;
 
-    const generation = adminGeneration;
     clear(form);
     pending.add(form);
     disable(form, true);
