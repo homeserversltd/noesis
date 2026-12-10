@@ -139,9 +139,10 @@
     // have independent ordering and cannot replace either a baseline or a draft.
     const filterRead = opening === undefined ? null : ++napFilterRead;
     const result = await read('nap').catch(() => null);
+    if (opening !== undefined && !currentNapOpening(opening)) return;
     const value = result?.ok && isNapStatus(result.value) ? result.value : null;
     if (showingNap() && turn === napRead) renderNap(value);
-    if (filterRead === null || filterRead !== napFilterRead || !currentNapOpening(opening) || napChanging) return;
+    if (filterRead === null || filterRead !== napFilterRead || napChanging) return;
     if (!hasNapFilter(value) || value.converged === false) {
       setText(napFilterFeedback, 'Could not load the saved filter rules. Reopen Memory Max to try again.');
       return;
@@ -825,12 +826,12 @@ ${napFilterInput.value}`;
     } finally { setBusy(false); }
   }
   async function setNapAutomatic() {
+    const opening = napOpening;
     const enabled = napToggle.checked;
     napToggle.checked = napEnabled;
-    if (!memoryMaxDialog.open || !showingNap() || busy || enabled === napEnabled) return;
+    if (!currentNapOpening(opening) || !showingNap() || busy || enabled === napEnabled) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
-    const selected = visit;
     // A read started before the write must not repaint the returned status.
     napChanging = true;
     const turn = ++napRead;
@@ -839,7 +840,7 @@ ${napFilterInput.value}`;
     try {
       const unavailable = 'Could not confirm the automatic cleanup change. Try again.';
       const {value, error} = await memoryAction('/memory/nap', 'PUT', {enabled}, attendance, unavailable, isNapStatus);
-      if (!showingNap() || visit !== selected || turn !== napRead) return;
+      if (!currentNapOpening(opening) || !showingNap() || turn !== napRead) return;
       if (error) {
         setText(napFeedback, error);
       } else {
@@ -848,7 +849,7 @@ ${napFilterInput.value}`;
           : napEnabled ? 'Automatic cleanup is on.' : 'Automatic cleanup is paused.');
       }
     } finally {
-      finishNapChange(visit !== selected || turn !== napRead);
+      finishNapChange(!currentNapOpening(opening) || turn !== napRead);
     }
   }
   function finishNapChange(refreshStatus) {
@@ -897,15 +898,15 @@ ${napFilterInput.value}`;
     }
   }
   async function runNap() {
-    if (!showingNap() || busy) return;
+    const opening = napOpening;
+    if (!currentNapOpening(opening) || !showingNap() || busy) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
-    const selected = visit;
     setBusy(true);
     napFeedback.textContent = 'Running Nap…';
     try {
       const {value, error} = await memoryAction('/memory/nap', 'POST', {payload:{}}, attendance, 'Could not confirm the Nap result.');
-      if (showingNap() && visit === selected) {
+      if (currentNapOpening(opening) && showingNap()) {
         const {judged, folded, stale} = value || {};
         napFeedback.textContent = error || ([judged, folded, stale].every(Number.isInteger)
           ? `Nap finished: ${judged} checked, ${folded} duplicates and ${stale} stale memories marked.` : 'Nap finished.');
