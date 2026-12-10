@@ -380,6 +380,75 @@ fn indicator_dialog() -> Markup {
     Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
         "Indicator details", DialogSize::Medium, html! {
             div data-indicator-content role="status" aria-live="polite" {}
+            template data-power-modal-template {
+                div class="power-meter-modal" {
+                    div class="power-usage-display" {
+                        div class="power-value" {
+                            span class="power-value-number" {}
+                            span class="power-value-unit" {}
+                        }
+                    }
+                    div class="power-history-section" {
+                        div class="power-averages" {
+                            @for (label, key) in [("5 second average", "average5"), ("30 second average", "average30"), ("60 second average", "average60")] {
+                                div class="power-average-row" {
+                                    div class="power-average-label" { (label) }
+                                    div class="power-average-value" data-power-average=(key) {}
+                                }
+                            }
+                        }
+                        div class="power-averages" data-power-breakdown hidden {
+                            div class="power-average-row" {
+                                div class="power-average-label" { "CPU (RAPL)" }
+                                div class="power-average-value" data-power-cpu-watts {}
+                            }
+                            div data-power-gpu-rows {}
+                        }
+                    }
+                    div class="power-calibration" data-admin-only {
+                        div {
+                            p data-power-processor {}
+                            p data-power-default {}
+                            p data-power-override {}
+                            (Input {
+                                label: Some("Calibration factor".into()), kind: Some("number".into()),
+                                step: Some("0.01".into()), seats: vec![marker("data-power-factor")],
+                                ..Input::default()
+                            })
+                            (Button {
+                                button_type: true, tone: Some(ButtonTone::Secondary),
+                                seats: vec![marker("data-power-reset")], ..Button::new("Reset to default")
+                            })
+                            p role="status" data-power-status {}
+                        }
+                        div data-gpu-power-calibration hidden {
+                            p data-gpu-power-rev {}
+                            p data-gpu-power-default {}
+                            p data-gpu-power-override {}
+                            (Input {
+                                label: Some("GPU calibration factor".into()), kind: Some("number".into()),
+                                step: Some("0.01".into()), seats: vec![marker("data-gpu-power-factor")],
+                                ..Input::default()
+                            })
+                            (Button {
+                                button_type: true, tone: Some(ButtonTone::Primary),
+                                seats: vec![marker("data-gpu-power-save")], ..Button::new("Save GPU")
+                            })
+                            (Button {
+                                button_type: true, tone: Some(ButtonTone::Secondary),
+                                seats: vec![marker("data-gpu-power-reset")], ..Button::new("Reset GPU to default")
+                            })
+                            p role="status" data-gpu-power-status {}
+                        }
+                    }
+                }
+            }
+            template data-power-gpu-row-template {
+                div class="power-average-row" {
+                    div class="power-average-label" data-power-gpu-label {}
+                    div class="power-average-value" data-power-gpu-watts {}
+                }
+            }
         }).with_seats(seats).with_action_row(actions).render()
 }
 

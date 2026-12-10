@@ -9,31 +9,113 @@
   const titles = { internet: 'Internet Status', services: 'Services Status', 'power-meter': 'Power Consumption', tailscale: 'Tailscale', openvpn: 'VPN' };
   let selected = null, opener = null, generation = 0, busy = false, again = false;
   let speedRunning = false, speedResult = null;
-  let powerWritePending = false;
+  let powerWritePending = false, powerWriteVersion = 0;
+  const reading = number => Number.isFinite(number) ? number.toFixed(1) : '—';
+
+  function calibrationControls(panel, target) {
+    const gpu = target === 'gpu';
+    const seat = name => panel.querySelector(`[data-${gpu ? 'gpu-' : ''}power-${name}]`);
+    return {
+      input: seat('factor'), save: gpu ? seat('save') : save, reset: seat('reset'), status: seat('status'),
+      hardware: seat(gpu ? 'rev' : 'processor'), defaultLine: seat('default'), overrideLine: seat('override'),
+    };
+  }
+
   function setPowerRange(input, power) {
-    if (typeof power.minimum === 'number' && typeof power.maximum === 'number') {
+    if (Number.isFinite(power.minimum) && Number.isFinite(power.maximum) && power.minimum <= power.maximum) {
       input.min = power.minimum; input.max = power.maximum;
     } else {
       input.removeAttribute('min'); input.removeAttribute('max');
     }
   }
 
-  function syncPowerControls(input, reset) {
-    input.disabled = save.disabled = powerWritePending;
-    reset.disabled = powerWritePending || !reset.hasAttribute('data-power-default-available');
+  function syncPowerControls(panel) {
+    for (const target of ['cpu', 'gpu']) {
+      const {input, save, reset} = calibrationControls(panel, target);
+      const disabled = powerWritePending || (target === 'gpu' && panel.querySelector('[data-gpu-power-calibration]').hidden);
+      input.disabled = disabled;
+      save.disabled = disabled || !input.hasAttribute('min') || !input.hasAttribute('max');
+      reset.disabled = disabled || !reset.hasAttribute('data-power-default-available');
+    }
   }
-  function setPowerDetails(panel, power) {
-    const hasDefault = typeof power.default === 'number' && Number.isFinite(power.default);
+
+  function setPowerFactor(input, factor) {
+    const value = Number.isFinite(factor) ? String(factor) : '';
+    const changed = input.value !== value;
+    if (changed) input.value = value;
+    input.defaultValue = value;
+    input.removeAttribute('data-dirty');
+    return changed;
+  }
+
+  function resetCleanPowerDraft(panel) {
+    // Programmatic values must not look like user edits to the shared dismiss rule.
+    if (!panel.querySelector('[data-power-factor][data-dirty], [data-gpu-power-factor][data-dirty]')) {
+      window.CrownModalDismiss?.reset(modal);
+    }
+  }
+
+  function setPowerDetails(panel, target, power) {
+    const gpu = target === 'gpu';
+    const {input, reset, hardware, defaultLine, overrideLine} = calibrationControls(panel, target);
+    const hasDefault = Number.isFinite(power.default);
     const defaultLabel = hasDefault ? `×${power.default.toFixed(2)}` : '—';
-    panel.querySelector('[data-power-processor]').textContent = `Processor: ${power.processor || 'Unavailable'}`;
-    panel.querySelector('[data-power-default]').textContent =
-      `Known default: ${defaultLabel}${hasDefault && power.known === false ? ' (no table entry)' : ''}`;
-    const source = power.overridden === true ? 'Owner override' : power.overridden === false ? 'Processor default' : 'Unavailable';
-    panel.querySelector('[data-power-override]').textContent = `Calibration source: ${source}`;
-    const reset = panel.querySelector('[data-power-reset]');
-    reset.textContent = hasDefault ? `Reset to default (${defaultLabel})` : 'Reset to default';
+    hardware.textContent = gpu ? `GPU Rev: ${power.rev || 'Unavailable'}` : `Processor: ${power.processor || 'Unavailable'}`;
+    defaultLine.textContent = `${gpu ? 'Known GPU default' : 'Known default'}: ${defaultLabel}${hasDefault && power.known === false ? ' (no table entry)' : ''}`;
+    const source = power.overridden === true ? 'Owner override' : power.overridden === false ? (gpu ? 'Rev default' : 'Processor default') : 'Unavailable';
+    overrideLine.textContent = `${gpu ? 'GPU calibration source' : 'Calibration source'}: ${source}`;
+    const resetLabel = gpu ? 'Reset GPU to default' : 'Reset to default';
+    reset.textContent = hasDefault ? `${resetLabel} (${defaultLabel})` : resetLabel;
     reset.toggleAttribute('data-power-default-available', hasDefault);
-    syncPowerControls(panel.querySelector('[data-power-factor]'), reset);
+    setPowerRange(input, power);
+    return !input.hasAttribute('data-dirty') && document.activeElement !== input && setPowerFactor(input, power.factor);
+  }
+
+  function renderPower(power) {
+    let panel = content.querySelector('.power-meter-modal');
+    if (!panel) {
+      content.replaceChildren(modal.querySelector('template[data-power-modal-template]').content.cloneNode(true));
+      panel = content.querySelector('.power-meter-modal');
+      for (const target of ['cpu', 'gpu']) {
+        const {input, reset, save} = calibrationControls(panel, target);
+        input.addEventListener('input', () => {
+          const dirty = input.validity.badInput || input.value !== input.defaultValue;
+          input.toggleAttribute('data-dirty', dirty);
+          if (!dirty) resetCleanPowerDraft(panel);
+        });
+        reset.addEventListener('click', () => writeCalibration(target, true));
+        if (target === 'gpu') save.addEventListener('click', () => writeCalibration(target, false));
+      }
+    }
+
+    const gpu = power.gpuCalibration;
+    const gpuActive = gpu?.active === true;
+    const gpuSection = panel.querySelector('[data-gpu-power-calibration]');
+    panel.querySelector('[data-power-breakdown]').hidden = gpuSection.hidden = !gpuActive;
+    const suffix = !gpuActive && Number.isFinite(power.factor) && power.factor !== 1 ? ` ×${power.factor.toFixed(2)}` : '';
+    panel.querySelector('.power-value-number').textContent = reading(power.watts);
+    panel.querySelector('.power-value-unit').textContent = ` W${suffix}`;
+    panel.querySelectorAll('[data-power-average]').forEach(node => { node.textContent = `${reading(power[node.dataset.powerAverage])} W`; });
+
+    const cpuHydrated = setPowerDetails(panel, 'cpu', power);
+    const gpuRows = panel.querySelector('[data-power-gpu-rows]');
+    let gpuHydrated = false;
+    if (gpuActive) {
+      panel.querySelector('[data-power-cpu-watts]').textContent = `${reading(power.cpuWatts)} W`;
+      const template = modal.querySelector('template[data-power-gpu-row-template]');
+      gpuRows.replaceChildren(...(power.gpuDevices ?? []).map(device => {
+        const row = template.content.cloneNode(true);
+        row.querySelector('[data-power-gpu-label]').textContent = `GPU (${device.id})`;
+        row.querySelector('[data-power-gpu-watts]').textContent = `${reading(device.calibratedWatts)} W`;
+        return row;
+      }));
+      gpuHydrated = setPowerDetails(panel, 'gpu', gpu);
+    } else {
+      gpuRows.replaceChildren();
+    }
+    if (cpuHydrated || gpuHydrated) resetCleanPowerDraft(panel);
+    syncPowerControls(panel);
+    modal.setAttribute('data-power-ready', '');
   }
 
   function element(tag, className, text) {
@@ -132,108 +214,69 @@
         body.append(list);
       }
     } else if (selected === 'power-meter') {
-      const existing = content.querySelector('.power-meter-modal');
-      const reading = number => typeof number === 'number' && Number.isFinite(number) ? number.toFixed(1) : '—';
-      const factor = data.power.factor;
-      const suffix = typeof factor === 'number' && Number.isFinite(factor) && factor !== 1 ? ` ×${factor.toFixed(2)}` : '';
-      if (existing) {
-        existing.querySelector('.power-value-number').textContent = reading(data.power.watts);
-        existing.querySelector('.power-value-unit').textContent = ` W${suffix}`;
-        existing.querySelectorAll('[data-power-average]').forEach(node => { node.textContent = `${reading(data.power[node.dataset.powerAverage])} W`; });
-        const input = existing.querySelector('[data-power-factor]');
-        setPowerRange(input, data.power);
-        if (!powerWritePending && input.dataset.dirty !== 'true' && document.activeElement !== input) input.value = factor ?? '';
-        setPowerDetails(existing, data.power);
-        return;
-      }
-      body = element('div', 'power-meter-modal');
-      const display = element('div', 'power-usage-display');
-      const value = element('div', 'power-value');
-      value.append(element('span', 'power-value-number', reading(data.power.watts)), element('span', 'power-value-unit', ` W${suffix}`));
-      display.append(value); body.append(display);
-      const history = element('div', 'power-history-section');
-      const averages = element('div', 'power-averages');
-      [[5, 'average5'], [30, 'average30'], [60, 'average60']].forEach(([seconds, key]) => {
-        const row = element('div', 'power-average-row');
-        const average = element('div', 'power-average-value', `${reading(data.power[key])} W`);
-        average.dataset.powerAverage = key;
-        row.append(element('div', 'power-average-label', `${seconds} second average`), average);
-        averages.append(row);
-      });
-      history.append(averages); body.append(history);
-      const controls = element('div', 'power-calibration');
-      controls.dataset.adminOnly = '';
-      const processor = element('p'); processor.dataset.powerProcessor = '';
-      const defaultLine = element('p'); defaultLine.dataset.powerDefault = '';
-      const overrideLine = element('p'); overrideLine.dataset.powerOverride = '';
-      const label = element('label', '', 'Calibration factor ');
-      const input = element('input');
-      input.type = 'number'; input.step = '0.01'; setPowerRange(input, data.power);
-      input.value = factor ?? ''; input.dataset.powerFactor = '';
-      input.addEventListener('input', () => { input.dataset.dirty = 'true'; });
-      label.append(input);
-      const reset = element('button', 'secondary');
-      reset.type = 'button'; reset.dataset.powerReset = '';
-      reset.addEventListener('click', () => writeCalibration(true));
-      const status = element('p', '', ''); status.setAttribute('role', 'status');
-      status.dataset.powerStatus = '';
-      controls.append(processor, defaultLine, overrideLine, label, reset, status); body.append(controls);
-      setPowerDetails(controls, data.power);
+      renderPower(data.power);
+      return;
     } else {
       body = element('div', 'status-section');
       body.append(element('p', 'status-text', data[selected]?.status || 'Unavailable'));
     }
     content.replaceChildren(body);
-    if (selected === 'power-meter') modal.setAttribute('data-power-ready', '');
     if (selected === 'internet') drawSpeed();
   }
-  async function writeCalibration(resetRequested) {
+  async function writeCalibration(target, resetRequested) {
     if (selected !== 'power-meter' || document.querySelector('.app')?.dataset.adminMode !== 'true') return;
-    const input = content.querySelector('[data-power-factor]');
-    const reset = content.querySelector('[data-power-reset]');
-    const status = content.querySelector('[data-power-status]');
+    const panel = content.querySelector('.power-meter-modal');
+    if (!panel || powerWritePending) return;
+    const {input, save, reset, status} = calibrationControls(panel, target);
     const attendance = window.noesisAttendanceHeaders();
-    if (!input || !reset || !status || attendance === null || powerWritePending || (resetRequested && reset.disabled)) return;
+    if (attendance === null || (resetRequested ? reset.disabled : save.disabled)) return;
     const factor = input.valueAsNumber;
-    if (!resetRequested && input.hasAttribute('min') && input.hasAttribute('max') &&
-        (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
+    if (!resetRequested && (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
       status.textContent = `Enter a factor from ${input.min} to ${input.max}.`; return;
     }
+    const gpu = target === 'gpu';
+    const payload = gpu ? {target: 'gpu'} : {};
+    if (!resetRequested) payload.factor = factor;
     const turn = generation;
     const failure = resetRequested ? 'Calibration could not be reset. Please try again.' : 'Calibration could not be saved. Please try again.';
     powerWritePending = true;
-    syncPowerControls(input, reset);
+    syncPowerControls(panel);
     status.textContent = resetRequested ? 'Resetting…' : 'Saving…';
     try {
       const response = await fetch(resetRequested ? '/power/calibration/reset' : '/power/calibration', {method:'POST', cache:'no-store',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:resetRequested ? '{}' : JSON.stringify({factor})});
+        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload)});
       const result = await response.json();
-      if (!response.ok || typeof result.factor !== 'number' || !Number.isFinite(result.factor)) throw new Error('unavailable');
+      if (!response.ok || !Number.isFinite(result?.factor) || (gpu && result.target !== 'gpu')) throw new Error('unavailable');
+      powerWriteVersion++;
       if (generation === turn) {
-        input.value = result.factor; input.dataset.dirty = 'false';
-        status.textContent = resetRequested ? `Reset to processor default ×${result.factor.toFixed(2)}.` : `Saved: ${result.factor.toFixed(2)}`;
+        setPowerFactor(input, result.factor);
+        resetCleanPowerDraft(panel);
+        status.textContent = resetRequested
+          ? `Reset to ${gpu ? 'GPU' : 'processor'} default ×${result.factor.toFixed(2)}.` : `Saved: ${result.factor.toFixed(2)}`;
       }
       if (selected === 'power-meter') refresh();
     } catch (_) { if (generation === turn) status.textContent = failure; }
     finally {
       powerWritePending = false;
-      save.disabled = false;
-      const activeInput = content.querySelector('[data-power-factor]');
-      const activeReset = content.querySelector('[data-power-reset]');
-      if (activeInput && activeReset) syncPowerControls(activeInput, activeReset);
+      const activePanel = content.querySelector('.power-meter-modal');
+      if (activePanel) syncPowerControls(activePanel);
+      else save.disabled = false;
     }
   }
-  save.addEventListener('click', () => writeCalibration(false));
+  save.addEventListener('click', () => writeCalibration('cpu', false));
   async function refresh() {
     if (!selected || document.hidden) return;
     if (busy) { again = true; return; }
     busy = true;
     const requestGeneration = generation;
+    const requestWriteVersion = powerWriteVersion;
     try {
       const response = await fetch('/indicator-panels', { cache: 'no-store' });
       if (!response.ok) throw new Error('unavailable');
       const data = await response.json();
-      if (selected && requestGeneration === generation) render(data);
+      // A pre-write Power read must not overwrite a confirmed factor.
+      if (selected && requestGeneration === generation &&
+          (selected !== 'power-meter' || requestWriteVersion === powerWriteVersion)) render(data);
     } catch (_) {
       if (selected && requestGeneration === generation &&
           !(selected === 'internet' && content.querySelector('.speed-test-section')) &&
@@ -271,6 +314,7 @@
     refresh();
   });
   document.addEventListener('noesis:projected', () => { if (selected) refresh(); });
+  document.addEventListener('noesis:admin-exit', () => { if (selected === 'power-meter') close(); });
   document.addEventListener('visibilitychange', () => { if (selected && !document.hidden) refresh(); });
   window.addEventListener('pagehide', close);
 })();
