@@ -558,9 +558,12 @@
       modulesFeedback.textContent = change.accepted && observed === change.requested ? '' : 'Module change could not be confirmed.';
     }
     modulesState.textContent = modules === null ? 'Update modules unavailable.' : modules.length ? '' : 'No update modules found.';
+    const safeOn = Array.isArray(safeModules) && safeModules.includes('harmonia');
     const core = [], other = [];
     const template = modulesModal.querySelector('template[data-update-module-row]');
     for (const module of modules ?? []) {
+      const isCore = CORE_SYZYGY_MODULES.has(module.id) || Boolean(safeModules?.includes(module.id));
+      const safeLocked = safeOn && isCore && module.enabled === true;
       const row = template.content.firstElementChild.cloneNode(true);
       const fallback = () => module.id.replace(/-/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
       const title = (typeof module.title === 'string' && module.title.trim()) || fallback();
@@ -572,14 +575,14 @@
       const control = row.querySelector('[data-update-module-enabled]');
       const available = /^[a-z][a-z0-9-]{0,63}$/.test(module.id);
       control.checked = module.enabled;
-      control.setAttribute('aria-label', `${title}: Enabled`);
-      disableUpdateSwitch(control, !available || moduleSaving);
+      control.setAttribute('aria-label', safeLocked ? `${title}: Enabled (locked by Safe mode)` : `${title}: Enabled`);
+      disableUpdateSwitch(control, !available || moduleSaving || safeLocked);
       control.addEventListener('change', () => {
         const requested = control.checked;
         control.checked = module.enabled;
-        if (available && requested !== module.enabled) saveModuleEnabled(module.id, requested);
+        if (!safeLocked && available && requested !== module.enabled) saveModuleEnabled(module.id, requested);
       });
-      (CORE_SYZYGY_MODULES.has(module.id) || safeModules?.includes(module.id) ? core : other).push(row);
+      (isCore ? core : other).push(row);
     }
     placeModuleBubbles(core, other);
     modulesLoading = false;
