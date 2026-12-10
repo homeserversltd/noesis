@@ -175,8 +175,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                             }
                         }
                         div data-backups-places {
-                            section data-backups-place="folders" aria-labelledby="box-sync-title" {
-                                div class="noesis-place-label" {
+                            section class="ui-pane-frame" data-pane-tone="accent" data-backups-place="folders" aria-labelledby="box-sync-title" {
+                                div class="noesis-place-label ui-pane-frame__head" {
                                     span id="box-sync-title" { "Folders copied to your HomeServer" }
                                     (xenia_kit::explain_dot!("Folders copied to your HomeServer", "The folders of this box that are kept on your HomeServer.", Does, "A copy only adds files, so nothing already on your HomeServer is removed.", Put, "Choose folders sets which ones are copied, and Copy to HomeServer now sends them at once."))
                                 }
@@ -206,8 +206,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                     p data-box-sync-record-feedback role="status" aria-live="polite" {}
                                 }
                             }
-                            section data-backups-place="drive" aria-labelledby="backups-drive-title" {
-                                div class="noesis-place-label" {
+                            section class="ui-pane-frame" data-pane-tone="success" data-backups-place="drive" aria-labelledby="backups-drive-title" {
+                                div class="noesis-place-label ui-pane-frame__head" {
                                     span id="backups-drive-title" { "USB drive in this box" }
                                     (xenia_kit::explain_dot!("USB drive in this box", "The backup drive that your HomeServer fills with a full copy.", Does, "Your HomeServer copies to it, and this box only shows what is on it.", Put, "Plug a drive into this box, then add this box from your HomeServer's Backups tab."))
                                 }
@@ -601,18 +601,18 @@ fn admin_tabs(state: &Document) -> SubTabs {
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! {
             div class="noesis-admin-panes" {
-                section class="noesis-admin-pane" data-admin-pane="stats" aria-labelledby="admin-stats-title" {
-                    div class="noesis-place-label" { span id="admin-stats-title" { "System Stats" } }
+                section class="noesis-admin-pane ui-pane-frame" data-pane-tone="accent" data-admin-pane="stats" aria-labelledby="admin-stats-title" {
+                    div class="noesis-place-label ui-pane-frame__head" { span id="admin-stats-title" { "System Stats" } }
                     (system)
                 }
-                section class="noesis-admin-pane" data-admin-pane="controls" data-admin-only aria-label="System controls" {
+                section class="noesis-admin-pane ui-pane-frame" data-pane-tone="info" data-admin-pane="controls" data-admin-only aria-label="System controls" {
                     div class="noesis-admin-banner" {
                         div class="noesis-admin-power-actions" {
                             div data-power-shutdown-open {
                                 (Button { button_type: true, tone: Some(ButtonTone::Danger), crown_dialog_open: Some(power_shutdown_dialog_id()), ..Button::new("Shutdown") })
                             }
                             div data-power-reboot-open {
-                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(power_reboot_dialog_id()), ..Button::new("Reboot") })
+                                (Button { button_type: true, tone: Some(ButtonTone::Warning), crown_dialog_open: Some(power_reboot_dialog_id()), ..Button::new("Reboot") })
                             }
                             div class="noesis-restart-action" data-restart-open {
                                 (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Services") })
@@ -624,20 +624,20 @@ fn admin_tabs(state: &Document) -> SubTabs {
                         }
                     }
                     div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
-                        div class="noesis-place-label" { span id="admin-secrets-title" { "Secrets & Access" } }
+                        div class="noesis-place-label ui-pane-frame__head" { span id="admin-secrets-title" { "Secrets & Access" } }
                         div class="noesis-admin-pills" {
-                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
+                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Secrets") }) }
                             div data-admin-password-open {
-                                (Button { crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
+                                (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                             }
-                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, ..Button::new("Git Identity") }) }
+                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Git Identity") }) }
                         }
                     }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
-                        div class="noesis-place-label" { span id="admin-connections-title" { "Connections" } }
+                        div class="noesis-place-label ui-pane-frame__head" { span id="admin-connections-title" { "Connections" } }
                         div class="noesis-admin-connections-row" {
                             div data-admin-only data-hermes-matrix-open {
-                                (Button { crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
+                                (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
                             }
                             div class="noesis-wifi-controls" data-wifi-controls hidden {
                                 template data-wifi-row { (switch) }
@@ -946,15 +946,15 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
         template data-memory-panes {
             div class="memory-panes" data-memory-panes {
-                section data-memory-slots data-memory-pane="on-card" aria-labelledby="memory-on-card-title" {
-                    div class="memory-pane__head" {
+                section class="ui-pane-frame" data-pane-tone="accent" data-memory-slots data-memory-pane="on-card" aria-labelledby="memory-on-card-title" {
+                    div class="memory-pane__head ui-pane-frame__head" {
                         span id="memory-on-card-title" { "On card" }
                         (clear_non_brain)
                     }
                     (rows("Model slots", vec![]))
                 }
-                section data-memory-shelf data-memory-pane="shelf" aria-labelledby="memory-shelf-title" {
-                    div class="memory-pane__head" {
+                section class="ui-pane-frame" data-pane-tone="info" data-memory-shelf data-memory-pane="shelf" aria-labelledby="memory-shelf-title" {
+                    div class="memory-pane__head ui-pane-frame__head" {
                         span id="memory-shelf-title" { "Model shelf" }
                     }
                     (rows("Model shelf", vec![]))
@@ -974,8 +974,8 @@ fn memory_panel(state: &Document) -> Markup {
         }
         div class="memory-layout" {
             div class="memory-panes" {
-                section data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
-                    div class="memory-pane__head" {
+                section class="ui-pane-frame" data-pane-tone="accent" data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
+                    div class="memory-pane__head ui-pane-frame__head" {
                         span id="memory-assistant-label" { "Assistant model" }
                         (assistant_open)
                     }
@@ -983,8 +983,8 @@ fn memory_panel(state: &Document) -> Markup {
                     p class="memory-copy" { "Switch between your cloud provider and the local model loaded in your BRAIN slot." }
                     p data-memory-hermes-feedback role="status" aria-live="polite" {}
                 }
-                section data-memory-pane="gpu" aria-labelledby="memory-gpu-label" {
-                    div class="memory-pane__head" {
+                section class="ui-pane-frame" data-pane-tone="info" data-memory-pane="gpu" aria-labelledby="memory-gpu-label" {
+                    div class="memory-pane__head ui-pane-frame__head" {
                         span id="memory-gpu-label" { "GPU activity & VRAM" }
                     }
                     div class="memory-gpu-live" data-memory-gpu-live data-bind-show="system.gpu" hidden[gpu.is_none()] {
@@ -1002,8 +1002,8 @@ fn memory_panel(state: &Document) -> Markup {
                 div data-memory-content { "Loading…" }
                 p data-memory-feedback role="status" aria-live="polite" {}
             }
-            section data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
-                div class="memory-pane__head" {
+            section class="ui-pane-frame" data-pane-tone="accent" data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
+                div class="memory-pane__head ui-pane-frame__head" {
                     span id="memory-longterm-label" { "Memory Max" }
                     span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
                     (memory_max_open)
@@ -1041,7 +1041,7 @@ fn update_status_card() -> Markup {
         description: Some("Hold core appliance updates to the signed Fire Seal with automatic rollback.".into()),
         disabled: true, seats: vec![marker("data-update-safe-mode")], ..Default::default()
     };
-    html! { section data-update-status-card aria-label="Update status" {
+    html! { section class="ui-pane-frame" data-pane-tone="accent" data-update-status-card aria-label="Update status" {
         (Card { body_wrapper: true, body: CardBody::Markup(html! {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
             p { small data-update-last { "Last update time unavailable" } }
@@ -1267,6 +1267,7 @@ const LIBRARY: &[&str] = &[
     "_folder-picker.css",
     "_schedule-modal.css",
     "_nested-button.css",
+    "_pane-frame.css",
     "_plus-button.css",
     "_progress-bar.css",
     "_row-info-tile.css",
