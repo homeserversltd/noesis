@@ -435,6 +435,12 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": {"watts": power.get("calibratedWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "cpuWatts": power.get("calibratedCpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "rawCpuWatts": power.get("cpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "gpuWatts": power.get("calibratedGpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "rawGpuWatts": power.get("gpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "gpuDevices": power.get("gpuDevices").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+                "gpuCalibration": power.get("gpuCalibration").filter(|v| v.is_object()).cloned(),
                 "average5": power.pointer("/calibratedAverages/5s").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "average30": power.pointer("/calibratedAverages/30s").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "average60": power.pointer("/calibratedAverages/60s").and_then(Value::as_f64).filter(|v| v.is_finite()),
@@ -737,11 +743,16 @@ async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, bod
 }
 async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let factor = serde_json::from_slice::<Value>(&body).ok()
-        .and_then(|value| value.get("factor").cloned());
-    let Some(factor) = factor else { return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"); };
-    let payload = json!({"factor":factor}).to_string().into_bytes();
-    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_SET, Some(payload), &headers).await {
+    let input: Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"),
+    };
+    let Some(factor) = input.get("factor") else { return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"); };
+    let mut payload = json!({"factor":factor});
+    if let Some(target) = input.get("target").filter(|value| !value.is_null()) {
+        payload["target"] = target.clone();
+    }
+    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_SET, Some(payload.to_string().into_bytes()), &headers).await {
         if reply.status == StatusCode::BAD_REQUEST {
             return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
         }
@@ -751,9 +762,24 @@ async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderM
     }
     (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Calibration could not be saved. Please try again."}))).into_response()
 }
-async fn power_calibration_reset(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+async fn power_calibration_reset(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_RESET, Some(b"{}".to_vec()), &headers).await {
+    let input: Value = if body.is_empty() {
+        Value::Null
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(value) => value,
+            Err(_) => return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid"),
+        }
+    };
+    let payload = match input.get("target").filter(|value| !value.is_null()) {
+        Some(target) => json!({"target":target}),
+        None => json!({}),
+    };
+    if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_RESET, Some(payload.to_string().into_bytes()), &headers).await {
+        if reply.status == StatusCode::BAD_REQUEST {
+            return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
+        }
         if let Some(response) = power_calibration_success(&machine, reply) {
             return response;
         }
@@ -765,7 +791,7 @@ fn power_calibration_success(machine: &Machine, reply: caduceus::Reply) -> Optio
     if value.get("ok").and_then(Value::as_bool) != Some(true) { return None; }
     let factor = value.get("factor").filter(|value| value.is_number())?;
     let mut result = json!({"factor":factor});
-    for key in ["default", "processor", "known", "overridden"] {
+    for key in ["default", "processor", "known", "overridden", "target", "rev", "gpu"] {
         if let Some(field) = value.get(key) { result[key] = field.clone(); }
     }
     machine.refresh_portals();
