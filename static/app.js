@@ -126,7 +126,7 @@
   document.addEventListener('noesis:refresh', pull);
   // Page-local presentation and explicit intent are not appliance authority.
   const app = document.querySelector('.app'), adminButton = document.querySelector('[data-admin-button]');
-  const modal = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
+  const portalDialog = document.querySelector('[data-add-portal-modal]'), feedback = document.getElementById('action-status');
   const tabBar = document.querySelector('.tab-bar');
   const tabs = [...tabBar.querySelectorAll('[data-pane]')];
   const panes = [...document.querySelectorAll('[data-pane-panel]')];
@@ -1085,14 +1085,14 @@
     event.stopImmediatePropagation();
   }
   function setAdmin(enabled) {
-    if (!enabled && attendanceRequest) adminModalOpen(false);
+    if (!enabled && (attendanceRequest || adminModal.open)) adminModalOpen(false);
     if (!enabled) { attendance = null; adminAttempt++; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
     if (enabled) loadUpdates();
     else {
-      updatesGeneration++; modal.hidden = true;
+      updatesGeneration++; closePortalDialog();
       if (updateWatch) {
         clearInterval(updateWatch.ticking);
         if (updateWatch.ownsRequest) statusActionBusy = false;
@@ -1113,11 +1113,20 @@
     }
   }
   function adminModalOpen(open) {
-    if (!open) { adminAttempt++; adminInput.value = ''; }
-    adminModal.classList.toggle('open', open); adminModal.setAttribute('aria-hidden', String(!open));
-    if (open) { adminFeedback.textContent = ''; adminInput.focus(); }
-    else if (attendanceRequest) { const finish = attendanceRequest; attendanceRequest = null; finish(false); }
+    if (open) {
+      if (!adminModal.open) { adminFeedback.textContent = ''; adminModal.showModal(); }
+      return;
+    }
+    adminAttempt++;
+    adminInput.value = '';
+    adminFeedback.textContent = '';
+    if (adminModal.open) adminModal.close();
+    window.CrownModalDismiss?.reset(adminModal);
+    if (attendanceRequest) { const finish = attendanceRequest; attendanceRequest = null; finish(false); }
   }
+  adminModal.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) adminModalOpen(false);
+  });
   Object.defineProperty(window, 'noesisRequestAttendance', { value: () => {
     if (!admin() || adminBusy || attendanceRequest) return Promise.resolve(false);
     if (attendance) return Promise.resolve(true);
@@ -1125,8 +1134,12 @@
   } });
   // Overlay family members name their own close control with data-modal-close.
   const overlayFamily = '.modal-backdrop, .portal-modal-overlay, .ux-modal-backdrop, .ui-modal-backdrop, .modal-overlay';
+  const dismissControl = '[data-modal-dismiss], [data-modal-close]';
+  // These native dialogs opt into the shared Escape path via their owner-wired corner control.
+  const nativeOwnerClose = ':scope > [data-modal-dismiss][data-noesis-dialog-close]';
   function topOverlay() {
-    const native = document.activeElement?.closest('dialog:modal') ?? [...document.querySelectorAll('dialog:modal')].at(-1);
+    const native = document.activeElement?.closest('dialog:modal') ??
+      document.elementFromPoint(0, 0)?.closest('dialog:modal') ?? [...document.querySelectorAll('dialog:modal')].at(-1);
     if (native) return native;
     return [...document.querySelectorAll(overlayFamily)]
       .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
@@ -1146,7 +1159,7 @@
       (!overlay.hidden && overlay.getAttribute('aria-hidden') !== 'true' && overlay.getClientRects().length > 0);
     document.querySelectorAll(overlayFamily).forEach(overlay => {
       if (!isOpen(overlay)) return;
-      overlay.querySelector('[data-modal-close], [data-modal-dismiss]')?.click();
+      overlay.querySelector(dismissControl)?.click();
       if (isOpen(overlay)) {
         overlay.classList.remove('open');
         overlay.hidden = true;
@@ -1154,7 +1167,7 @@
       }
     });
     document.querySelectorAll('dialog[open]').forEach(dialog => {
-      dialog.querySelector('[data-modal-dismiss], [data-modal-close]')?.click();
+      dialog.querySelector(dismissControl)?.click();
       if (dialog.open) dialog.close();
     });
     if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
@@ -1168,18 +1181,19 @@
     const press = backdropPress; backdropPress = null;
     if (press && event.isPrimary && event.button === 0 && event.pointerId === press.pointerId &&
         onBackdrop(press.overlay, event) && topOverlay() === press.overlay && !window.CrownModalDismiss?.hasTypedText(press.overlay)) {
-      press.overlay.querySelector('[data-modal-dismiss], [data-modal-close]')?.click();
+      press.overlay.querySelector(dismissControl)?.click();
     }
   });
   document.addEventListener('pointercancel', () => { backdropPress = null; });
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     const overlay = topOverlay();
-    // The browser cancels the top native dialog, not the legacy overlay behind it.
-    if (overlay instanceof HTMLDialogElement) return;
-    const dismiss = overlay?.querySelector('[data-modal-close]');
+    const dismiss = overlay?.querySelector(overlay instanceof HTMLDialogElement ? nativeOwnerClose : dismissControl);
     if (dismiss) { event.preventDefault(); if (!event.repeat) dismiss.click(); }
   });
+  document.addEventListener('cancel', event => {
+    if (event.target instanceof HTMLDialogElement && event.target.querySelector(nativeOwnerClose)) event.preventDefault();
+  }, true);
   window.addEventListener('pagehide', () => { adminModalOpen(false); setAdmin(false); });
   async function enterAdmin() {
     if (adminBusy) return;
@@ -1197,7 +1211,7 @@
   }
   adminForm.addEventListener('submit', async event => {
     event.preventDefault();
-    if (inactivityHeadless || adminBusy) return;
+    if (inactivityHeadless || adminBusy || !adminModal.open) return;
     adminBusy = true;
     const attempt = ++adminAttempt, body = { pin: adminInput.value };
     adminInput.value = '';
@@ -1217,17 +1231,30 @@
     finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
   });
   let changing = false;
-  const portalForm = modal.querySelector('[data-portal-add]');
+  let portalOpening = 0;
+  const portalForm = portalDialog.querySelector('[data-portal-add]');
+  // Port validity is conditional on Kind; keep the form's own inline validation.
+  portalForm.noValidate = true;
+  const portalFields = portalForm.querySelector('[data-dialog-form-fields]');
   const portalNameError = portalForm.querySelector('[data-portal-name-error]');
   const portalError = portalForm.querySelector('[data-portal-add-error]');
   function clearPortalErrors() {
     for (const slot of [portalNameError, portalError]) { slot.textContent = ''; slot.hidden = true; }
-    portalForm.querySelector('.form-actions').before(portalError);
+    portalFields.append(portalError);
   }
   function resetPortalForm() {
     portalForm.reset(); clearPortalErrors();
     portalForm.querySelectorAll('details').forEach(details => { details.open = false; });
   }
+  function closePortalDialog() {
+    if (!portalDialog.open) return;
+    portalDialog.close();
+    window.CrownModalDismiss?.reset(portalDialog);
+    resetPortalForm();
+  }
+  portalDialog.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) closePortalDialog();
+  });
   function portalFailure(message, field) {
     const slot = field === 'name' ? portalNameError : portalError;
     if (field && field !== 'name') {
@@ -1240,6 +1267,8 @@
   }
   async function change(slug, method, body) {
     if (!admin() || changing) return;
+    const opening = portalOpening;
+    const current = () => portalDialog.open && opening === portalOpening;
     changing = true;
     feedback.textContent = 'Saving…';
     try {
@@ -1247,13 +1276,14 @@
       let receipt;
       try { receipt = await response.json(); } catch (_) { throw { unreadable: true, status: response.status }; }
       if (!response.ok || receipt.ok === false || receipt.converged === false) throw { status: response.status, receipt };
-      feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.'; modal.hidden = true;
-      if (method === 'POST') resetPortalForm();
+      feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.';
+      if (method === 'POST' && current()) closePortalDialog();
       // The collector and the single projector own the cards, never this intent.
     } catch (failure) {
       if (method === 'DELETE') feedback.textContent = 'Your portal could not be changed. Please try again.';
       else {
         feedback.textContent = '';
+        if (!current()) return;
         const receipt = failure.receipt || {};
         const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
         if (signal === 'caduceus-portals-slug-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
@@ -1264,16 +1294,16 @@
     }
     finally { changing = false; }
   }
-  document.addEventListener('submit', event => {
-    const form = event.target.closest('[data-portal-add]'); if (!form) return;
-    event.preventDefault(); if (!admin()) return;
+  portalForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!admin() || !portalDialog.open || changing) return;
     clearPortalErrors();
-    const data = new FormData(form), name = String(data.get('name') || '').trim();
+    const data = new FormData(portalForm), name = String(data.get('name') || '').trim();
     if (!name) { portalFailure('Give the portal a name.', 'name'); return; }
     if (!/[\p{Alphabetic}\p{Number}]/u.test(name)) { portalFailure("That name can't be used. Use letters or numbers.", 'name'); return; }
 
     const type = String(data.get('type') || 'link');
-    const portInput = form.elements.namedItem('port');
+    const portInput = portalForm.elements.namedItem('port');
     const port = portInput.value;
     if (type !== 'link' && (portInput.validity.badInput || (port && (!Number.isInteger(Number(port)) || Number(port) < 1 || Number(port) > 65535)))) {
       portalFailure('Use a number from 1 to 65535.', 'port'); return;
@@ -1285,36 +1315,39 @@
     change(null, 'POST', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
       type, port: type === 'link' || !port ? null : Number(port), localURL, remoteURL: null });
   });
-  const kindSlot = modal.querySelector('[data-portal-kind-dot]');
+  const kindSlot = portalDialog.querySelector('[data-portal-kind-dot]');
   const plainKindDot = kindSlot?.firstElementChild?.cloneNode(true) || null;
-  let kindOpening = 0;
-  function openKindExplanation() {
+  function openKindExplanation(opening) {
     if (!kindSlot) return;
-    const opening = ++kindOpening;
     if (plainKindDot) kindSlot.replaceChildren(plainKindDot.cloneNode(true));
     fetch('/explain/portal-kind', { cache: 'no-store' })
       .then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); })
       .then(markup => {
-        if (opening !== kindOpening || modal.hidden) return;
+        if (opening !== portalOpening || !portalDialog.open) return;
         const dot = new DOMParser().parseFromString(markup, 'text/html').body.firstElementChild;
         if (dot?.matches('button[data-explain-dot], span[data-explain-disclosure]')) kindSlot.replaceChildren(dot);
       })
       .catch(() => {});
   }
+  function openPortalDialog() {
+    if (!admin() || portalDialog.open) return;
+    resetPortalForm();
+    const opening = ++portalOpening;
+    portalDialog.showModal();
+    openKindExplanation(opening);
+  }
   function click(event) {
-    // Allow this delegated close during teardown, before input is blocked.
-    if (event.target.closest('[data-add-portal-close]')) { modal.hidden = true; return; }
     if (inactivityHeadless) {
       if (event.target.closest('[data-noesis-headless-reload]')) window.location.reload();
       return;
     }
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
-    if (event.target.closest('[data-admin-close]')) { adminModalOpen(false); return; }
+
     const subtab = event.target.closest('[data-tab-id]');
     if (subtab && subtab.closest('[data-tab-scope]')) { if (admin()) selectScopedTab(subtab); return; }
     const tab = event.target.closest('.tab-bar [data-pane]'); if (tab) { selectTab(tab.dataset.pane); return; }
     const update = event.target.closest('[data-update-action]'); if (update) { updateAction(update); return; }
-    if (event.target.closest('[data-add-portal-open]')) { if (admin()) { resetPortalForm(); modal.hidden = false; openKindExplanation(); modal.querySelector('input[name="name"]').focus(); } return; }
+    if (event.target.closest('[data-add-portal-open]')) { openPortalDialog(); return; }
     const remove = event.target.closest('[data-portal-remove]');
     if (remove) { if (admin() && confirm('Remove this portal?')) change(remove.dataset.slug, 'DELETE', {}); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));

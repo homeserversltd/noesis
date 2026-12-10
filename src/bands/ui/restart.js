@@ -3,12 +3,12 @@
   const modal = document.querySelector('[data-restart-modal-backdrop]');
   if (!modal) return;
   const opener = document.querySelector('[data-restart-open] button');
-  const closeButton = modal.querySelector('[data-modal-close]');
+  const closeButton = modal.querySelector('[data-noesis-dialog-close]');
   const template = modal.querySelector('[data-restart-row]');
   const rows = modal.querySelector('[data-restart-rows]');
   const feedback = modal.querySelector('[data-restart-feedback]');
   const attendanceHeaders = () => window.noesisAttendanceHeaders();
-  const isOpen = () => modal.classList.contains('open');
+
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   let generation = 0, busy = false;
 
@@ -19,12 +19,11 @@
   }
 
   function close() {
-    if (!isOpen()) return;
+    if (!modal.open) return;
     generation++;
-    modal.classList.remove('open');
-    modal.setAttribute('aria-hidden', 'true');
     if (!busy) clear();
-    if (opener.getClientRects().length) opener.focus();
+    modal.close();
+    window.CrownModalDismiss?.reset(modal);
   }
 
   function draw(entries) {
@@ -48,10 +47,8 @@
 
   async function open() {
     const attendance = attendanceHeaders();
-    if (attendance === null || isOpen()) return;
-    modal.classList.add('open');
-    modal.setAttribute('aria-hidden', 'false');
-    closeButton.focus();
+    if (attendance === null || modal.open) return;
+    modal.showModal();
     // An accepted restart still owns its wait if the dialog is dismissed.
     if (busy) return;
     const turn = ++generation;
@@ -102,7 +99,7 @@
 
   async function restart(name, label, face) {
     const attendance = attendanceHeaders();
-    if (!isOpen() || attendance === null || busy) return;
+    if (!modal.open || attendance === null || busy) return;
     if (!window.confirm(face ? 'Restart Noesis now? This page will reconnect.' : `Restart ${label} now?`)) return;
     busy = true;
     closeButton.focus();
@@ -129,14 +126,14 @@
     } finally {
       busy = false;
       disableRows(false);
-      if (!isOpen()) clear();
+      if (!modal.open) clear();
     }
   }
 
   opener.addEventListener('click', open);
-  closeButton.addEventListener('click', close);
-  // Escape and backdrop already target data-modal-close in the shared overlay code.
-  new MutationObserver(() => { if (attendanceHeaders() === null) close(); })
-    .observe(document.querySelector('.app'), {attributes:true, attributeFilter:['data-admin-mode']});
+  modal.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) close();
+  });
+  document.addEventListener('noesis:admin-exit', close);
   window.addEventListener('pagehide', close);
 })();

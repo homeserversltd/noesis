@@ -324,112 +324,18 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         })
                     }
                 }
-                div class="modal-backdrop" data-admin-modal-backdrop aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-modal-title" {
-                        h2 id="admin-modal-title" { "Enter Admin Mode" }
-                        form data-admin-form autocomplete="off" {
-                            div class="modal-body" {
-                                label { "Household PIN" input class="ui-input" name="pin" type="password" autocomplete="off" required; }
-                                p data-admin-feedback role="status" aria-live="polite" {}
-                            }
-                            (ActionRow { seats: ActionRowSeats { back: vec![marker("data-admin-close"), marker("data-modal-close")], ..Default::default() },
-                                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Enter")) })
-                        }
-                    }
-                }
-
+                (admin_pin_dialog())
                 (crate::notifications::modal(&state.notifications))
-                div class="modal-backdrop" data-indicator-modal-backdrop aria-hidden="true" {
-                    section class="modal" role="dialog" aria-modal="true" aria-labelledby="indicator-modal-title" {
-                        h2 id="indicator-modal-title" data-indicator-title {}
-                        div class="modal-body modal-content" data-indicator-content role="status" aria-live="polite" {}
-                        (ActionRow { seats: ActionRowSeats {
-                            back: vec![marker("data-indicator-close"), marker("data-modal-close")],
-                            confirm: vec![marker("data-power-save")], ..Default::default()
-                        }, ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") },
-                            Button { button_type: true, ..Button::new("Save") }) })
-                    }
-                }
-                div class="modal-backdrop" data-restart-modal-backdrop aria-hidden="true" {
-                    section class="modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="restart-modal-title" {
-                        h2 id="restart-modal-title" { "Restart" }
-                        div class="modal-body modal-content" {
-                            template data-restart-row {
-                                li class="noesis-restart-row" {
-                                    span { span data-restart-label {} small data-restart-here hidden { "this page" } }
-                                    (Button { button_type: true, ..Button::new("Restart") })
-                                }
-                            }
-                            ul class="noesis-restart-rows" data-restart-rows aria-label="Restartable services" hidden {}
-                            p data-restart-feedback role="status" aria-live="polite" {}
-                        }
-                        div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
-                    }
-                }
-                // Let the kit own the grid, without app.css's old backdrop-scoped flex rules.
-                div class="modal-backdrop" data-secret-modal-backdrop aria-hidden="true" {
-                    section class="modal noesis-secrets-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="secrets-modal-title" {
-                        h2 id="secrets-modal-title" { "Secrets" }
-                        div class="modal-body modal-content" {
-                            p { "Use your saved keys in local scripts with " code { "cli.py keyman secret get <name> --raw" } "." }
-                            (secret_tiles(state))
-                        }
-                        div class="modal-actions" { button type="button" class="secondary" data-modal-close { "Close" } }
-                    }
-                }
-                div class="modal-backdrop" data-git-identity-modal-backdrop aria-hidden="true" {
-                    section class="modal noesis-git-identity-modal" data-admin-only role="dialog" aria-modal="true" aria-labelledby="git-identity-modal-title" {
-                        h2 id="git-identity-modal-title" { "Git Identity" }
-                        form data-git-identity-form action="/git-identity" method="post" autocomplete="off" {
-                            div class="modal-body" {
-                                label class="ui-input-wrapper ui-input-label" { "Name" input class="ui-input" name="name" type="text" required disabled; }
-                                label class="ui-input-wrapper ui-input-label" { "Email" input class="ui-input" name="email" type="email" required disabled; }
-                                p data-git-identity-feedback role="status" aria-live="polite" {}
-                            }
-                            (ActionRow { seats: ActionRowSeats {
-                                back: vec![marker("data-modal-close")], confirm: vec![marker("data-git-identity-save")], ..Default::default()
-                            }, ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") },
-                                Button { disabled: true, ..Button::new("Save") }) })
-                        }
-                    }
-                }
+                (indicator_dialog())
+                (restart_dialog())
+                (secrets_dialog(state))
+                (git_identity_dialog())
                 (admin_password_dialog())
                 (hermes_matrix_dialog())
                 (power_shutdown_dialog())
                 (power_reboot_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
-                div class="portal-modal-overlay" data-add-portal-modal hidden {
-                    section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
-                        div class="modal-header" { h2 id="add-portal-title" { "Add Portal" } button type="button" class="close-button" data-add-portal-close data-modal-close aria-label="Close" { "×" } }
-                        form class="portal-form" data-portal-add novalidate {
-                            @for (name, label, dot, example) in [
-                                ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name."), "Jellyfin"),
-                                ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for."), "Family movies and shows"),
-                                ("localURL", "Address", xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
-                            ] {
-                                div class="form-group" {
-                                    label for=(format!("portal-{name}")) { (label) (dot) }
-                                    input id=(format!("portal-{name}")) name=(name) maxlength="2048" placeholder=(example);
-                                    @if name == "name" { p class="error-text" data-portal-name-error role="alert" hidden {} }
-                                }
-                            }
-                            div class="form-group" {
-                                div class="noesis-portal-kind-row" { label { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
-                                (Choice { name: "type".into(), label: "Kind".into(), options: vec![
-                                    ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true },
-                                    ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false },
-                                    ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false },
-                                ], seats: vec![] })
-                            }
-                            (CollapsibleBubble { title: "More options".into(), line: "Programs and port".into(), open: false, seats: vec![marker("data-portal-more"), marker("data-portal-service-fields")], body: html! {
-                                div class="form-group" data-portal-service-fields { label for="portal-services" { "Programs that run it" (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) } input id="portal-services" name="services" placeholder="jellyfin"; }
-                                div class="form-group" data-portal-service-fields { label for="portal-port" { "Port" (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) } input id="portal-port" name="port" type="number" min="1" max="65535" placeholder="8096"; }
-                            } })
-                            p class="error-text" data-portal-add-error role="alert" hidden {}
-                            div class="form-actions" { (Button::new("Add Portal")) }
-                        }
-                    }
-                }
+                (add_portal_dialog())
                 noscript { p { "This page shows the current state. Live updates and changes need JavaScript." } }
             }
             // Let the kit own dialog display; the app's Admin reveal rule reverts it.
@@ -437,6 +343,144 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
         }
     } }
 }
+fn modal_seats(host: &str) -> DialogSeats {
+    DialogSeats {
+        dialog: vec![marker(host)],
+        close: vec![marker("data-noesis-dialog-close")],
+        ..Default::default()
+    }
+}
+
+fn admin_pin_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-admin-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                (Input { label: Some("Household PIN".into()), name: Some("pin".into()),
+                    kind: Some("password".into()), autocomplete: Some("off".into()),
+                    required: true, autofocus: true, ..Input::default() })
+                p data-admin-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow::new(Button::dismiss("Cancel"), Button::new("Enter")))
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("admin-pin").expect("static dialog id"),
+        "Enter Admin Mode", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-admin-modal-backdrop")).render()
+}
+
+fn indicator_dialog() -> Markup {
+    let mut seats = modal_seats("data-indicator-modal-backdrop");
+    seats.title.push(marker("data-indicator-title"));
+    let mut actions = ActionRow::new(Button::dismiss("Close"), Button { button_type: true, ..Button::new("Save") });
+    actions.seats.confirm.push(marker("data-power-save"));
+    Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
+        "Indicator details", DialogSize::Medium, html! {
+            div data-indicator-content role="status" aria-live="polite" {}
+        }).with_seats(seats).with_action_row(actions).render()
+}
+
+fn restart_dialog() -> Markup {
+    let mut dialog = Dialog::new(DialogId::new("restart-modal").expect("static dialog id"),
+        "Restart", DialogSize::Medium, html! {
+            template data-restart-row {
+                li class="noesis-restart-row" {
+                    span { span data-restart-label {} small data-restart-here hidden { "this page" } }
+                    (Button { button_type: true, ..Button::new("Restart") })
+                }
+            }
+            ul class="noesis-restart-rows" data-restart-rows aria-label="Restartable services" hidden {}
+            p data-restart-feedback role="status" aria-live="polite" {}
+        }).with_seats(modal_seats("data-restart-modal-backdrop"));
+    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
+    dialog.render()
+}
+
+fn secrets_dialog(state: &Document) -> Markup {
+    let mut dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
+        "Secrets", DialogSize::Large, html! {
+            p { "Use your saved keys in local scripts with " code { "cli.py keyman secret get <name> --raw" } "." }
+            (secret_tiles(state))
+        }).with_seats(modal_seats("data-secret-modal-backdrop"));
+    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
+    dialog.render()
+}
+
+fn git_identity_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        action: Some("/git-identity".into()),
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-git-identity-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                @for (name, label, kind) in [("name", "Name", "text"), ("email", "Email", "email")] {
+                    (Input { label: Some(label.into()), name: Some(name.into()), kind: Some(kind.into()),
+                        required: true, disabled: true, ..Input::default() })
+                }
+                p data-git-identity-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow::new(Button::dismiss("Close"), Button { disabled: true,
+                seats: vec![marker("data-git-identity-save")], ..Button::new("Save") }))
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("git-identity-modal").expect("static dialog id"),
+        "Git Identity", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-git-identity-modal-backdrop")).render()
+}
+
+fn add_portal_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        seats: vec![marker("data-portal-add")],
+        body: html! {
+            div class="portal-form" data-dialog-form-fields {
+                @for (name, label, dot, example) in [
+                    ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name."), "Jellyfin"),
+                    ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for."), "Family movies and shows"),
+                    ("localURL", "Address", xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
+                ] {
+                    div {
+                        div class="ui-inline-explain-head" { label for=(format!("portal-{name}")) { (label) } (dot) }
+                        (Input { id: Some(format!("portal-{name}")), name: Some(name.into()), maxlength: Some(2048),
+                            placeholder: Some(example.into()), autofocus: name == "name", ..Input::default() })
+                        @if name == "name" { p class="error-text" data-portal-name-error role="alert" hidden {} }
+                    }
+                }
+                div {
+                    div class="noesis-portal-kind-row" { span { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
+                    (Choice { name: "type".into(), label: "Kind".into(), options: vec![
+                        ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true },
+                        ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false },
+                        ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false },
+                    ], seats: vec![] })
+                }
+                (CollapsibleBubble { title: "More options".into(), line: "Programs and port".into(), open: false, seats: vec![marker("data-portal-more"), marker("data-portal-service-fields")], body: html! {
+                    div {
+                        div class="ui-inline-explain-head" { label for="portal-services" { "Programs that run it" } (xenia_kit::explain_dot!("Programs that run it", "The background programs behind this app, like jellyfin.", Put, "Separate several with commas.", Limit, "The box watches whether they're running.")) }
+                        (Input { id: Some("portal-services".into()), name: Some("services".into()), placeholder: Some("jellyfin".into()), ..Input::default() })
+                    }
+                    div {
+                        div class="ui-inline-explain-head" { label for="portal-port" { "Port" } (xenia_kit::explain_dot!("Port", "The number the app listens on, like 8096.", Put, "Use a number from 1 to 65535.")) }
+                        (Input { id: Some("portal-port".into()), name: Some("port".into()), kind: Some("number".into()),
+                            min: Some("1".into()), max: Some("65535".into()), placeholder: Some("8096".into()), ..Input::default() })
+                    }
+                } })
+                p class="error-text" data-portal-add-error role="alert" hidden {}
+            }
+            (ActionRow::new(Button::dismiss("Cancel"), Button::new("Add Portal")))
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("add-portal").expect("static dialog id"),
+        "Add Portal", DialogSize::Medium, form.render())
+        .with_seats(modal_seats("data-add-portal-modal")).render()
+}
+
 fn data(name: &str, value: String) -> DataSeat { DataSeat::new(name, Some(value)).expect("static data seat") }
 fn raised_tile(title: &str, glyph: &str, reading: &str) -> StatTile {
     let mut tile = StatTile::new(title, reading);
@@ -622,7 +666,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
                                 (Button { button_type: true, tone: Some(ButtonTone::Warning), crown_dialog_open: Some(power_reboot_dialog_id()), ..Button::new("Reboot") })
                             }
                             div class="noesis-restart-action" data-restart-open {
-                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Services") })
+                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Services") })
                             }
                         }
                         div class="noesis-pin-controls" {
@@ -633,11 +677,11 @@ fn admin_tabs(state: &Document) -> SubTabs {
                     div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-secrets-title" { "Secrets & Access" } }
                         div class="noesis-admin-pills" {
-                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Secrets") }) }
+                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Secrets") }) }
                             div data-admin-password-open {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                             }
-                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Git Identity") }) }
+                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Git Identity") }) }
                         }
                     }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {

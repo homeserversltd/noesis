@@ -56,19 +56,20 @@
     const confirm = updateView?.querySelector('[data-notification-pin-confirm]');
     if (confirm) confirm.disabled = !admin() || pending !== null || updateMode === 'pair-sent';
   }
-  function open(enabled) {
+  function open() {
+    if (modal.open) return;
     showHidden(false);
-    modal.classList.toggle('open', enabled);
-    modal.setAttribute('aria-hidden', String(!enabled));
-    if (enabled) {
-      sync();
-      modal.querySelector('[data-notifications-modal-close]').focus();
-      refresh();
-    } else {
-      clearUpdate();
-      if (!pending) { pauseLists(false); refresh(); }
-      opener.focus();
-    }
+    sync();
+    modal.showModal();
+    refresh();
+  }
+  function close() {
+    if (!modal.open) return;
+    clearUpdate();
+    showHidden(false);
+    modal.close();
+    window.CrownModalDismiss?.reset(modal);
+    if (!pending) { pauseLists(false); refresh(); }
   }
   const messages = {
     'link-up-name-invalid': 'Use a name such as my-device.home.arpa.',
@@ -133,7 +134,7 @@
         body: JSON.stringify(flash ? { flash: true } : {}),
       });
       const receipt = await response.json();
-      if (generation !== updateGeneration || modal.getAttribute('aria-hidden') !== 'false' || !admin()) return;
+      if (generation !== updateGeneration || !modal.open || !admin()) return;
       const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
         .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
       if (response.ok && receipt.ok === true && receipt.converged !== false) {
@@ -151,7 +152,7 @@
       if (generation === updateGeneration && feedback) { feedback.textContent = 'This could not be reached. Please try again.'; feedback.hidden = false; }
     } finally {
       pending = null;
-      if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { pauseLists(false); refresh(); }
+      if (!modal.open || !admin()) { pauseLists(false); refresh(); }
       sync();
     }
   }
@@ -173,7 +174,7 @@
         body: JSON.stringify({ pin }),
       });
       const answer = await response.json();
-      if (generation !== updateGeneration || modal.getAttribute('aria-hidden') !== 'false' || !admin()) return;
+      if (generation !== updateGeneration || !modal.open || !admin()) return;
       resultLine.hidden = false;
       if (!response.ok) { resultLine.textContent = 'This could not be reached. Please try again.'; return; }
       if (answer.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
@@ -227,7 +228,7 @@
       feedback.textContent = 'This request could not be changed. Please try again.';
     } finally {
       pending = null;
-      if (modal.getAttribute('aria-hidden') === 'true' || !admin()) { pauseLists(false); refresh(); }
+      if (!modal.open || !admin()) { pauseLists(false); refresh(); }
       sync();
     }
   }
@@ -261,7 +262,7 @@
       if (feedback) feedback.textContent = 'This could not be changed. Please try again.';
     } finally {
       pending = null;
-      if (modal.getAttribute('aria-hidden') === 'true' || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
+      if (!modal.open || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
       sync();
     }
   }
@@ -325,7 +326,7 @@
       });
       let answer;
       try { answer = await response.json(); } catch (_) { answer = null; }
-      if (generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false') {
+      if (generation === updateGeneration && modal.open) {
         const readable = answer && typeof answer.line === 'string' && answer.line.trim();
         resultLine.textContent = readable ? answer.line : 'Update now was refused';
         resultLine.dataset.ok = String(!!readable && answer.ok === true);
@@ -333,7 +334,7 @@
         pinRefused = typeof answer?.signal === 'string' && answer.signal.startsWith('exousia-pin-');
       }
     } catch (_) {
-      if (generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false') {
+      if (generation === updateGeneration && modal.open) {
         resultLine.textContent = 'This could not be reached. Please try again.';
         resultLine.dataset.ok = 'false';
         resultLine.hidden = false;
@@ -341,16 +342,16 @@
     } finally {
       pending = null;
       sync();
-      if (withPin && generation === updateGeneration && modal.getAttribute('aria-hidden') === 'false' && updateView && !updateView.hidden) {
+      if (withPin && generation === updateGeneration && modal.open && updateView && !updateView.hidden) {
         if (pinRefused && pinInput) pinInput.focus();
         else updateView.querySelector('[data-notifications-back-update] button')?.focus();
       }
       refresh();
     }
   }
-  document.addEventListener('click', event => {
-    if (event.target.closest('[data-notifications-open]')) { open(true); return; }
-    if (event.target.closest('[data-notifications-modal-close]')) { open(false); return; }
+  opener.addEventListener('click', open);
+  modal.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) { close(); return; }
     if (event.target.closest('[data-notifications-hidden-open] button')) { showHidden(true); modal.querySelector('[data-notifications-back] button').focus(); return; }
     if (event.target.closest('[data-notifications-back] button')) { showHidden(false); modal.querySelector('[data-notifications-hidden-open] button').focus(); return; }
     if (event.target.closest('[data-notifications-back-update] button')) { backFromUpdate(); return; }
@@ -371,8 +372,8 @@
   modal.addEventListener('input', event => {
     if (event.target.matches('input[name="names"]')) pauseLists(true);
   });
-  document.addEventListener('keydown', event => {
-    if (modal.getAttribute('aria-hidden') !== 'false') return;
+  modal.addEventListener('keydown', event => {
+    if (!modal.open) return;
     if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
         event.target instanceof Element && event.target.matches('input[name="pin"]') &&
         event.target.closest('form[data-notification-pin]') === pinForm && updateView && !updateView.hidden) {
@@ -384,12 +385,7 @@
       const row = event.target.closest('[data-notification]');
       if (row) { event.preventDefault(); act(row, 'accept'); }
     }
-    if (event.key === 'Tab') {
-      const controls = [...modal.querySelectorAll('button, input, summary')].filter(node => !node.disabled && !node.closest('[hidden], [data-initial-hidden]') && (admin() || !node.closest('[data-admin-only]')));
-      const first = controls[0], last = controls[controls.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
-    }
+
   });
   new MutationObserver(() => {
     if (!admin()) { if (updateView && !updateView.hidden) clearUpdate(); showHidden(false); }

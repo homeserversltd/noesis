@@ -2,15 +2,13 @@
 [data-initial-hidden] { display: none !important; }
 [hidden] { display: none !important; }
 [data-power-save] { display: none !important; }
-.app[data-admin-mode="true"] [data-indicator-modal-backdrop][data-power-ready] [data-power-save] { display: inline-flex !important; }
+.app[data-admin-mode="true"] dialog[data-indicator-modal-backdrop][data-power-ready] [data-power-save] { display: inline-flex !important; }
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .noesis-git-identity-modal[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .noesis-secrets-modal[data-admin-only] { display: flex; }
+.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only] { display: flex; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-admin-pane="controls"][data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-notification-hide][data-admin-only] { display: inline-flex; }
-.modal-body form label, [data-admin-form] .modal-body label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
+body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
 .update-schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }
 .update-modules-content { display: grid; align-content: start; gap: var(--theme-spacing-md); }
@@ -121,27 +119,13 @@
 .noesis-wifi-feedback:empty { display: none; }
 /* The drive-format dialog is a native dialog, outside the kit's .modal rule; its PIN box takes the modal text-box ground. */
 dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground); }
-.noesis-secrets-modal { width: min(960px, 100vw - 2rem); max-width: min(960px, 100vw - 2rem); max-height: calc(100svh - 2rem); display: flex; flex-direction: column; }
-.noesis-secrets-modal > .modal-body.modal-content { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
-.noesis-git-identity-modal { width: min(640px, 100%); min-width: 0; max-width: 100%; max-height: calc(100svh - 2rem); flex-direction: column; overflow: visible; }
-[data-git-identity-form] { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; gap: var(--theme-spacing-md); }
-[data-git-identity-form] > .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-[data-git-identity-form] > .ui-action-row { flex: none; }
 [data-git-identity-feedback] { margin: 0; }
-@media (max-width: 640px) {
-  [data-git-identity-modal-backdrop] { padding: 0; }
-  .noesis-git-identity-modal { width: 100%; height: 100svh; max-height: none; border-radius: 0;
-    padding: max(var(--theme-card-padding), env(safe-area-inset-top)) max(var(--theme-card-padding), env(safe-area-inset-right))
-      max(var(--theme-card-padding), env(safe-area-inset-bottom)) max(var(--theme-card-padding), env(safe-area-inset-left)); }
-}
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
 .noesis-restart-row small { margin-inline-start: var(--theme-spacing-sm); color: var(--text-muted); }
-/* Stretch each row independently, including the last one. */
-[data-secrets-modal-backdrop] .ui-secret-tiles { display: flex; flex-wrap: wrap; gap: 12px; }
-[data-secrets-modal-backdrop] .ui-secret-tile { flex: 1 1 min(100%, 24rem); min-width: 0; }
 [data-secret-builtins] { display: contents; }
 [data-secret-named] { display: contents; }
+[data-add-portal-modal] .portal-form { padding: 0; }
 .noesis-portal-kind-row { display: flex; align-items: baseline; }
 
 [data-backups-strip] {

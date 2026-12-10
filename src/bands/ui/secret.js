@@ -9,7 +9,7 @@
   const clear = form => form.querySelectorAll('input').forEach(input => { input.value = ''; });
   const modal = document.querySelector('[data-secret-modal-backdrop]');
   const opener = document.querySelector('[data-secrets-open] button');
-  const closeButton = modal.querySelector('[data-modal-close]');
+
   function collapse(form) {
     form.removeAttribute('data-secret-open');
     clear(form);
@@ -18,19 +18,16 @@
     modal.querySelectorAll(selector).forEach(collapse);
   }
   function closeModal() {
-    const wasOpen = modal.classList.contains('open');
-    modal.classList.remove('open');
-    modal.setAttribute('aria-hidden', 'true');
     collapseAll();
-    if (wasOpen && opener.getClientRects().length) opener.focus();
+    if (modal.open) modal.close();
+    window.CrownModalDismiss?.reset(modal);
   }
   opener.addEventListener('click', () => {
-    if (window.noesisAttendanceHeaders() === null || modal.classList.contains('open')) return;
-    modal.classList.add('open');
-    modal.setAttribute('aria-hidden', 'false');
-    closeButton.focus();
+    if (window.noesisAttendanceHeaders() !== null && !modal.open) modal.showModal();
   });
-  closeButton.addEventListener('click', closeModal);
+  modal.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) closeModal();
+  });
   document.addEventListener('noesis:admin-exit', closeModal);
   window.addEventListener('pagehide', closeModal);
   const disable = (form, disabled) => form.querySelectorAll('input, button').forEach(control => { control.disabled = disabled; });

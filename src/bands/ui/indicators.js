@@ -4,7 +4,7 @@
   if (!modal) return;
   const title = modal.querySelector('[data-indicator-title]');
   const content = modal.querySelector('[data-indicator-content]');
-  const closeButton = modal.querySelector('[data-indicator-close]');
+
   const save = modal.querySelector('[data-power-save]');
   const titles = { internet: 'Internet Status', services: 'Services Status', 'power-meter': 'Power Consumption', tailscale: 'Tailscale', openvpn: 'VPN' };
   let selected = null, opener = null, generation = 0, busy = false, again = false;
@@ -249,25 +249,27 @@
     if (id === 'internet') speedResult = null;
     selected = null; generation++; again = false;
     modal.removeAttribute('data-power-ready'); save.disabled = powerWritePending;
-    modal.classList.remove('open'); modal.setAttribute('aria-hidden', 'true');
     content.replaceChildren();
+    if (modal.open) modal.close();
+    window.CrownModalDismiss?.reset(modal);
     const current = [...document.querySelectorAll('button[data-indicator]')].find(button => button.dataset.indicator === id);
-    (current || opener)?.focus();
+    const trigger = current || opener;
+    if (trigger?.getClientRects().length) trigger.focus();
     opener = null;
   }
+  modal.addEventListener('click', event => {
+    if (event.target.closest('[data-modal-dismiss]')) close();
+  });
   document.addEventListener('click', event => {
-    if (event.target.closest('[data-indicator-close]')) { close(); return; }
     if (event.target.closest('[data-speed-test]')) { runSpeedTest(); return; }
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
     selected = chip.dataset.indicator; opener = chip; generation++;
     modal.removeAttribute('data-power-ready'); save.disabled = powerWritePending;
     title.textContent = titles[selected]; content.textContent = 'Loading…';
-    modal.classList.add('open'); modal.setAttribute('aria-hidden', 'false');
-    closeButton.focus(); refresh();
+    if (!modal.open) modal.showModal();
+    refresh();
   });
-  // The face's existing overlay family sends Escape and backdrop presses to
-  // this modal's data-modal-close button. Projected events follow its poll.
   document.addEventListener('noesis:projected', () => { if (selected) refresh(); });
   document.addEventListener('visibilitychange', () => { if (selected && !document.hidden) refresh(); });
   window.addEventListener('pagehide', close);

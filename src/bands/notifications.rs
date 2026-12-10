@@ -4,7 +4,7 @@ use maud::{html, Markup};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use xenia_kit::{composite::{NotificationTile, NotificationTileSeats, NoticeTone}, fragment::DataSeat, ux::{Button, ButtonTone, Size}, Render};
+use xenia_kit::{composite::{NotificationTile, NotificationTileSeats, NoticeTone}, fragment::DataSeat, ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size}, Render};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Name { pub name: String }
@@ -132,36 +132,38 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
 
 pub fn modal(state: &Notifications) -> Markup {
     let button = |text: &str| Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new(text) };
-    html! { div class="modal-backdrop" data-notifications-modal-backdrop aria-hidden="true" {
-        section class="modal" role="dialog" aria-modal="true" aria-labelledby="notifications-modal-title" {
-            h2 id="notifications-modal-title" { "Notifications" }
-            div class="modal-body modal-content" {
-                p class="notifications-result" data-notification-result role="status" hidden {}
-                div class="ui-notification-tiles" data-notifications-view="main" {
-                    div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
-                        template { (notification(None, false)) }
-                        p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
-                        @for row in &state.rows { (notification(Some(row), false)) }
-                    }
-                    div data-notifications-hidden-open data-admin-only { (button(&state.hidden_label)) }
-                    span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
-                }
-                div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
-                    div data-notifications-back data-admin-only { (button("Back")) }
-                    div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
-                        template { (notification(None, true)) }
-                        p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
-                        @for row in &state.hidden_rows { (notification(Some(row), true)) }
-                    }
-                }
-                div class="ui-notification-tiles" data-notifications-view="update" hidden {
-                    div data-notifications-back-update data-admin-only { (button("Back")) }
-                    div class="ui-notification-tiles__list" { (update_tile()) }
-                }
+    let marker = |name: &str| DataSeat::new(name, None).expect("static notification seat");
+    let mut dialog = Dialog::new(DialogId::new("notifications-modal").expect("static dialog id"),
+        "Notifications", DialogSize::Medium, html! {
+        p class="notifications-result" data-notification-result role="status" hidden {}
+        div class="ui-notification-tiles" data-notifications-view="main" {
+            div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
+                template { (notification(None, false)) }
+                p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
+                @for row in &state.rows { (notification(Some(row), false)) }
             }
-            div class="modal-actions" { button type="button" class="secondary" data-notifications-modal-close data-modal-close { "Close" } }
+            div data-notifications-hidden-open data-admin-only { (button(&state.hidden_label)) }
+            span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
         }
-    } }
+        div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
+            div data-notifications-back data-admin-only { (button("Back")) }
+            div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
+                template { (notification(None, true)) }
+                p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
+                @for row in &state.hidden_rows { (notification(Some(row), true)) }
+            }
+        }
+        div class="ui-notification-tiles" data-notifications-view="update" hidden {
+            div data-notifications-back-update data-admin-only { (button("Back")) }
+            div class="ui-notification-tiles__list" { (update_tile()) }
+        }
+    }).with_seats(DialogSeats {
+        dialog: vec![marker("data-notifications-modal-backdrop")],
+        close: vec![marker("data-noesis-dialog-close")],
+        ..Default::default()
+    });
+    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
+    dialog.render()
 }
 fn update_tile() -> Markup {
     let marker = |name: &str| DataSeat::new(name, None).expect("static notification seat");
