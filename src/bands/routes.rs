@@ -8,6 +8,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, convert::Infallible, sync::Arc, time::Duration};
+use xenia_kit::Render;
 
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
@@ -50,6 +51,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/portals", post(portal_add))
         .route("/explain/portal-kind", get(portal_kind_explain))
         .route("/explain/hermes-matrix", get(hermes_matrix_explain))
+        .route("/explain/nap-guide", get(nap_guide))
         .route("/portals/{slug}", axum::routing::delete(portal_delete))
         .route("/interactables", get(interactables))
         .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
@@ -681,7 +683,7 @@ async fn memory_read(machine: &Machine, kind: &str) -> Response {
         "card" => caduceus::LOCAL_AI_CARD,
         "library" => caduceus::LOCAL_AI_LIBRARY,
         "memory" => caduceus::LOCAL_AI_MEMORY,
-        "nap" => caduceus::PID2_NAP_STATUS,
+        "nap" => caduceus::LOCAL_AI_NAP,
         _ => return refusal(StatusCode::NOT_FOUND, "memory-read-unavailable"),
     };
     memory_proxy(machine, Method::GET, path, None, &HeaderMap::new()).await
@@ -921,28 +923,28 @@ async fn interactable_action(State(machine): State<Arc<Machine>>, Path((id, acti
         }
     }
 }
+async fn manual_page_url(machine: &Machine, key: &str) -> Option<String> {
+    let reply = machine.client.post_read(caduceus::MANUAL_PAGES, None).await.ok()?;
+    if reply.get("ok")?.as_bool() != Some(true) { return None; }
+    reply.get("pages")?.as_array()?.iter().find_map(|row| {
+        if row.get("page")?.as_str()? != key { return None; }
+        row.get("url")?.as_str().filter(|url| !url.is_empty()).map(str::to_owned)
+    })
+}
+
 async fn portal_kind_explain(State(machine): State<Arc<Machine>>) -> Response {
-    use xenia_kit::Render;
-    let reply = machine.client.post_read(caduceus::MANUAL_PAGES, None).await.ok();
-    let url = reply.as_ref().filter(|value| value.get("ok").and_then(Value::as_bool) == Some(true))
-        .and_then(|value| value.get("pages").and_then(Value::as_array))
-        .and_then(|pages| pages.iter().find_map(|row| {
-            (row.get("page").and_then(Value::as_str) == Some("admin/portals.md"))
-                .then(|| row.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())).flatten()
-        }));
-    page(ui::portal_kind_dot(Some(url)).render(), StatusCode::OK)
+    let url = manual_page_url(&machine, "admin/portals.md").await;
+    page(ui::portal_kind_dot(Some(url.as_deref())).render(), StatusCode::OK)
 }
 
 async fn hermes_matrix_explain(State(machine): State<Arc<Machine>>) -> Response {
-    use xenia_kit::Render;
-    let reply = machine.client.post_read(caduceus::MANUAL_PAGES, None).await.ok();
-    let url = reply.as_ref().filter(|value| value.get("ok").and_then(Value::as_bool) == Some(true))
-        .and_then(|value| value.get("pages").and_then(Value::as_array))
-        .and_then(|pages| pages.iter().find_map(|row| {
-            (row.get("page").and_then(Value::as_str) == Some("homesi/matrix.md"))
-                .then(|| row.get("url").and_then(Value::as_str).filter(|url| !url.is_empty())).flatten()
-        }));
-    page(ui::hermes_matrix_dot(Some(url)).render(), StatusCode::OK)
+    let url = manual_page_url(&machine, "homesi/matrix.md").await;
+    page(ui::hermes_matrix_dot(Some(url.as_deref())).render(), StatusCode::OK)
+}
+
+async fn nap_guide(State(machine): State<Arc<Machine>>) -> Response {
+    let url = manual_page_url(&machine, "homesi/nap-and-dream.md").await;
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"url": url}))).into_response()
 }
 
 async fn portal_add(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {

@@ -33,20 +33,23 @@
 .update-mode-delta__comparison li + li { margin-block-start: var(--theme-spacing-xs); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
 .memory-layout { display: grid; gap: var(--theme-spacing-md); }
-.memory-max-section {
-  display: grid;
-  gap: var(--theme-spacing-xs);
-}
-.memory-max-section + .memory-max-section {
-  border-block-start: 1px solid var(--border);
-  padding-block-start: var(--theme-spacing-sm);
-}
 .memory-control-row, .memory-gpu-live, .memory-dream-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }
 .memory-control-row > button { margin-inline-start: auto; }
-.memory-max-section > p, .memory-control-row > p { margin: 0; }
-.memory-control-row:has(> [data-memory-nap-run][hidden]) { display: none; }
-.memory-dream-links a { color: inherit; font-weight: 600; text-decoration: underline; }
-.memory-dream-links a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.memory-control-row > p { margin: 0; }
+.memory-control-row[hidden] { display: none; }
+.memory-dream-links a, .memory-manual-link { color: inherit; font-weight: 600; text-decoration: underline; }
+.memory-dream-links a:focus-visible, .memory-manual-link:focus-visible {
+  outline: var(--theme-border-width) solid var(--accent);
+  outline-offset: var(--theme-spacing-xs);
+}
+.memory-manual-link:not([hidden]) { display: block; margin-block-start: var(--theme-spacing-md); font-size: var(--font-size-sm); }
+.memory-nap-filter, .memory-filter-actions { display: grid; min-inline-size: 0; gap: var(--theme-spacing-sm); }
+.memory-nap-filter { margin-block-start: var(--theme-spacing-md); }
+.memory-nap-filter > p, .memory-filter-actions > p { margin: 0; }
+.memory-filter-actions .ui-action-row { flex-wrap: wrap; }
+.memory-filter-keys { margin: 0; padding-inline-start: var(--theme-spacing-lg); }
+.memory-prompt-preview { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); font-size: var(--font-size-sm); }
+[data-memory-nap-filter-feedback]:empty { display: none; }
 .memory-copy { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .memory-gpu-live { font-size: var(--font-size-sm); }
 .memory-gpu-meter { flex: 1 1 8rem; max-inline-size: 16rem; }

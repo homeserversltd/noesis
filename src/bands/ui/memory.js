@@ -19,14 +19,29 @@
   const napSummary = panel.querySelector('[data-memory-nap-summary]');
   const memoryMaxOpen = panel.querySelector('[data-memory-max-open]');
   const memoryMaxDialog = panel.querySelector('#memory-max-dialog');
-  const dialogDriveStatus = memoryMaxDialog.querySelector('[data-memory-drive-status-dialog]');
+  const dialogDriveStatus = memoryMaxDialog.querySelector('#memory-max-drive-label');
   const driveNotice = memoryMaxDialog.querySelector('[data-memory-drive-notice]');
   const napSection = memoryMaxDialog.querySelector('[data-memory-nap]');
-  const napToggle = napSection.querySelector('[data-memory-nap-toggle]');
+  const napToggle = napSection.querySelector('input[name="memory-nap-toggle"]');
   const napStatus = napSection.querySelector('[data-memory-nap-status]');
-  const napRun = napSection.querySelector('[data-memory-nap-run]');
+  const napControls = napSection.querySelector('[data-memory-nap-controls]');
+  const napRun = napControls.querySelector('button');
   const napNote = napSection.querySelector('[data-memory-nap-note]');
   const napFeedback = napSection.querySelector('[data-memory-nap-feedback]');
+  const napOverview = memoryMaxDialog.querySelector('[data-memory-nap-view="overview"]');
+  const napGuide = napOverview.querySelector('[data-memory-nap-guide]');
+  const napFilterView = memoryMaxDialog.querySelector('[data-memory-nap-view="filter"]');
+  const napFilterOpen = napOverview.querySelector('[data-memory-nap-filter-open]');
+  const napFilterBack = napFilterView.querySelector('[data-memory-nap-filter-back]');
+  const napFilterInput = napFilterView.querySelector('[data-memory-nap-filter-input]');
+  const napFilterReset = napFilterView.querySelector('[data-memory-nap-filter-reset]');
+  const napFilterSave = napFilterView.querySelector('[data-memory-nap-filter-save]');
+  const napFilterDrive = napFilterView.querySelector('[data-memory-nap-filter-drive]');
+  const napFilterFeedback = napFilterView.querySelector('[data-memory-nap-filter-feedback]');
+  const napPromptPreview = napFilterView.querySelector('[data-memory-nap-prompt-preview]');
+  const napCopyPrompt = napFilterView.querySelector('[data-memory-nap-copy-prompt] button');
+  const napCopyJson = napFilterView.querySelector('[data-memory-nap-copy-json]');
+  const napFilterLoading = napFilterFeedback.textContent;
   const saveDialog = panel.querySelector('#memory-save-dialog');
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
@@ -61,16 +76,20 @@
   let hermesBrain = null, hermesReading = true;
   let previewRow = null, edition = null;
   let napRead = 0, napEnabled = false, napChanging = false;
+  let napOpening = 0, napFilterRead = 0;
+  let napFilterReady = false, napFilterDirty = false;
   const editionSelected = () => edition?.ok === true && edition.value.edition === 'memory';
   const editionOn = () => editionSelected() && edition.value.worker_drive_mounted !== false &&
     edition.value.reason !== 'drive_required' && (edition.value.state === 'on' ||
     (edition.value.state == null && edition.value.worker_drive_mounted === true));
   const showingNap = () => active() && editionOn();
+  const currentNapOpening = opening => opening === napOpening && active() && editionSelected() && memoryMaxDialog.open;
   const pointing = new Map();
   function close() {
     visit++;
     generation++; current = null; pendingRevision = null;
     hermesBrain = null; hermesReading = true;
+    resetNapOpening();
     renderEdition(null);
     pointing.clear();
     previewRow?.(); previewRow = null;
@@ -91,8 +110,9 @@
     const value = await response.json();
     return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
   }
-  // Nap status is a snapshot, not an action receipt with an `ok` field.
   const isNapStatus = value => value?.registration === null || typeof value?.registration?.enabled === 'boolean';
+  const isFilterObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const hasNapFilter = value => value?.filter === null || isFilterObject(value?.filter);
   function renderNap(value) {
     const registration = value?.registration;
     napToggle.checked = napEnabled = registration?.enabled === true;
@@ -112,13 +132,89 @@
     setText(napSummary, summary);
     setText(napStatus, status);
   }
-  async function refreshNap() {
-    if (!showingNap() || napChanging) return;
+  async function refreshNap(opening) {
+    if (!active() || !editionSelected() || napChanging || (opening !== undefined && !currentNapOpening(opening))) return;
     const turn = ++napRead;
+    // Only a GET started for this opening may seed the editor. Pane status reads
+    // have independent ordering and cannot replace either a baseline or a draft.
+    const filterRead = opening === undefined ? null : ++napFilterRead;
     const result = await read('nap').catch(() => null);
-    if (showingNap() && turn === napRead) {
-      renderNap(result?.ok ? result.value : null);
+    const value = result?.ok && isNapStatus(result.value) ? result.value : null;
+    if (showingNap() && turn === napRead) renderNap(value);
+    if (filterRead === null || filterRead !== napFilterRead || !currentNapOpening(opening) || napChanging) return;
+    if (!hasNapFilter(value) || value.converged === false) {
+      setText(napFilterFeedback, 'Could not load the saved filter rules. Reopen Memory Max to try again.');
+      return;
     }
+    if (!napFilterDirty) renderNapFilter(value.filter);
+    napFilterReady = true;
+    setText(napFilterFeedback, '');
+    syncActions();
+  }
+  const napPrompt = () => `Help me edit my Nap filter, a lightweight local cleanup pass for memories. Use the goal I give you about what to keep or drop; if I give no goal, preserve my current rules.
+
+Use only these four optional keys. This is an example of their JSON types:
+{
+  "keep_patterns": [],
+  "drop_sources": [],
+  "drop_patterns": [],
+  "max_batch": 256
+}
+
+"keep_patterns": array of non-empty strings. Protect memories containing this text from both drop rules.
+"drop_sources": array of non-empty strings. Mark memories from these sources or channels as noise unless protected.
+"drop_patterns": array of non-empty strings. Mark memories containing this text as noise unless protected.
+"max_batch": positive whole number. Limit the number of unchecked memories that one pass can review.
+Text patterns are case-insensitive literal substrings, not regular expressions. Omit rules I do not need.
+
+Return only one valid JSON object, without Markdown, comments, or any other keys, so I can paste it back into Nap.
+
+My current JSON:
+${napFilterInput.value}`;
+  function updateNapPrompt() { setText(napPromptPreview, napPrompt()); }
+  function renderNapFilter(filter) {
+    napFilterInput.defaultValue = napFilterInput.value = JSON.stringify(filter ?? {}, null, 2);
+    napFilterDirty = false;
+    window.CrownModalDismiss?.reset(memoryMaxDialog);
+    updateNapPrompt();
+  }
+  function showNapFilter(show, focus = false) {
+    napOverview.hidden = show;
+    napFilterView.hidden = !show;
+    if (focus) (show ? napFilterBack : napFilterOpen).focus();
+  }
+  function resetNapOpening() {
+    napOpening++;
+    napFilterReady = napFilterDirty = false;
+    napFilterInput.defaultValue = napFilterInput.value = '';
+    setText(napPromptPreview, '');
+    setText(napFilterFeedback, napFilterLoading);
+    setText(napFeedback, '');
+    napGuide.hidden = true;
+    napGuide.removeAttribute('href');
+    showNapFilter(false);
+    syncActions();
+  }
+  async function readNapGuide(opening) {
+    try {
+      const response = await fetch('/explain/nap-guide', {cache: 'no-store', redirect: 'error'});
+      if (!response.ok) return;
+      const {url} = await response.json();
+      if (!currentNapOpening(opening) || typeof url !== 'string' ||
+        !/^(?:\/(?![\/\\])|https?:\/\/)/i.test(url) || /[\s\\]/.test(url)) return;
+      napGuide.setAttribute('href', url);
+      napGuide.hidden = false;
+    } catch (_) { /* Leave the guide hidden if this box cannot place it. */ }
+  }
+  function bindNapCopy(button, text) {
+    button.addEventListener('click', async () => {
+      const opening = napOpening;
+      if (button.disabled || !currentNapOpening(opening)) return;
+      let feedback = 'Copied to clipboard.';
+      try { await navigator.clipboard.writeText(text()); }
+      catch (_) { feedback = 'Clipboard unavailable. Select and copy the text instead.'; }
+      if (currentNapOpening(opening)) setText(napFilterFeedback, feedback);
+    });
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
   function filledNonBrain() {
@@ -156,6 +252,11 @@
     const napDisabled = busy || !showingNap();
     napRun.disabled = napToggle.disabled = napDisabled;
     napToggle.closest('.ui-checkbox').classList.toggle('ui-checkbox--disabled', napDisabled);
+    napFilterDrive.hidden = !editionSelected() || editionOn();
+    const editorUnavailable = !napFilterReady || !currentNapOpening(napOpening);
+    napFilterInput.readOnly = napFilterReset.disabled = editorUnavailable || napChanging;
+    napCopyPrompt.disabled = napCopyJson.disabled = editorUnavailable;
+    napFilterSave.disabled = napDisabled || editorUnavailable;
     const clear = content.querySelector('[data-memory-clear-non-brain]');
     if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
   }
@@ -170,7 +271,7 @@
     driveNotice.hidden = !reason;
     setText(driveNotice, reason);
 
-    napStatus.hidden = napRun.hidden = !on;
+    napControls.hidden = !on;
     napNote.hidden = !builtIn || on;
     setText(napNote, 'Reconnect the second drive to use Nap.');
     if (!on) {
@@ -639,7 +740,7 @@
       if (response.ok && value?.ok !== false && value?.converged !== false && accepts(value)) return {value};
       const error = response.status === 401 || response.status === 403
         ? 'Admin Mode did not authorize this change.' : sentence(value, unavailable);
-      return {value, error};
+      return {value, error, status: response.status};
     } catch (_) { return {error: unavailable}; }
   }
   async function setHermesBrain() {
@@ -747,9 +848,52 @@
           : napEnabled ? 'Automatic cleanup is on.' : 'Automatic cleanup is paused.');
       }
     } finally {
-      napChanging = false;
-      setBusy(false);
-      if ((visit !== selected || turn !== napRead) && showingNap()) refreshNap();
+      finishNapChange(visit !== selected || turn !== napRead);
+    }
+  }
+  function finishNapChange(refreshStatus) {
+    napChanging = false;
+    setBusy(false);
+    if (currentNapOpening(napOpening) && !napFilterReady) refreshNap(napOpening);
+    else if (refreshStatus) refreshNap();
+  }
+  async function saveNapFilter() {
+    const opening = napOpening;
+    if (!currentNapOpening(opening) || napFilterView.hidden || napFilterSave.disabled) return;
+    let filter;
+    try { filter = JSON.parse(napFilterInput.value); }
+    catch (_) { setText(napFilterFeedback, 'This is not valid JSON. Fix the text and try again.'); return; }
+    if (!isFilterObject(filter)) {
+      setText(napFilterFeedback, 'Enter a JSON object, such as {} for no filter rules.');
+      return;
+    }
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    const turn = ++napRead;
+    napChanging = true;
+    setBusy(true);
+    setText(napFilterFeedback, 'Saving filter rules…');
+    try {
+      const unavailable = 'Could not confirm the filter was saved. Please try again.';
+      const {value, error, status} = await memoryAction('/memory/nap', 'PUT',
+        {filter: Object.keys(filter).length ? filter : null}, attendance, unavailable,
+        value => value?.ok === true && isNapStatus(value) && hasNapFilter(value));
+      if (!currentNapOpening(opening)) return;
+      if (!showingNap() || turn !== napRead) {
+        setText(napFilterFeedback, 'Could not confirm the save. Your draft has been kept.');
+        return;
+      }
+      if (error) {
+        setText(napFilterFeedback, status === 422
+          ? 'Use lists of non-empty strings for text and source rules, and a whole number above zero for max_batch.'
+          : error);
+      } else {
+        renderNap(value);
+        renderNapFilter(value.filter);
+        setText(napFilterFeedback, value.filter === null ? 'Filter cleared.' : 'Filter rules saved.');
+      }
+    } finally {
+      finishNapChange(!currentNapOpening(opening) || turn !== napRead);
     }
   }
   async function runNap() {
@@ -790,8 +934,11 @@
   });
   memoryMaxOpen.addEventListener('click', () => {
     if (!active() || !editionSelected() || memoryMaxDialog.open) return;
+    resetNapOpening();
     memoryMaxDialog.showModal();
-    refreshNap();
+    const opening = napOpening;
+    refreshNap(opening);
+    readNapGuide(opening);
   });
   for (const [dialog, opener] of [[assistantDialog, assistantOpen], [saveDialog], [memoryMaxDialog, memoryMaxOpen]]) {
     dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) dialog.close(); });
@@ -800,6 +947,26 @@
   hermesToggle.addEventListener('change', setHermesBrain);
   napToggle.addEventListener('change', setNapAutomatic);
   napRun.addEventListener('click', runNap);
+  memoryMaxDialog.addEventListener('close', () => { if (!memoryMaxDialog.open) resetNapOpening(); });
+  napFilterOpen.addEventListener('click', () => showNapFilter(true, true));
+  napFilterBack.addEventListener('click', () => showNapFilter(false, true));
+  napFilterInput.addEventListener('input', () => {
+    napFilterDirty = napFilterInput.value !== napFilterInput.defaultValue;
+    setText(napFilterFeedback, '');
+    updateNapPrompt();
+  });
+  napFilterReset.addEventListener('click', () => {
+    napFilterInput.value = '{}';
+    napFilterDirty = napFilterInput.value !== napFilterInput.defaultValue;
+    updateNapPrompt();
+    setText(napFilterFeedback, 'Select Save filter to clear the saved rules.');
+  });
+  napFilterSave.addEventListener('click', saveNapFilter);
+  bindNapCopy(napCopyPrompt, napPrompt);
+  bindNapCopy(napCopyJson, () => napFilterInput.value);
+  napToggle.setAttribute('aria-describedby', 'memory-nap-copy');
+  dialogDriveStatus.setAttribute('role', 'status');
+  syncActions();
   function openPane() {
     for (const line of [feedback, hermesFeedback, hermesDialogFeedback, napFeedback]) line.textContent = '';
     replaceRows('Loading…');

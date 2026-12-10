@@ -176,6 +176,6 @@
     ]
   },
   "manual": {
-    "pages": ["admin/portals.md", "homesi/matrix.md"]
+    "pages": ["admin/portals.md", "homesi/matrix.md", "homesi/nap-and-dream.md"]
   }
 }

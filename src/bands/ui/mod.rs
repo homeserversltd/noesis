@@ -2,8 +2,9 @@ mod assets;
 pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Size};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
+use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
@@ -772,6 +773,138 @@ fn hermes_matrix_dialog() -> Markup {
         .render()
 }
 
+fn memory_max_dialog() -> Dialog {
+    let seats = |name| vec![marker(name)];
+    let view_seats = |view: &str| vec![data("data-memory-nap-view", view.into())];
+    let button = |label: &str, tone| Button {
+        button_type: true, tone, disabled: true, size: Some(Size::Small), ..Button::new(label)
+    };
+    let nap_toggle = Checkbox {
+        label: "Automatic local cleanup (Nap)".into(), name: Some("memory-nap-toggle".into()),
+        disabled: true, ..Default::default()
+    };
+    let nap_run = button("Nap now", None);
+    // The kit renders DrillDownRows through DrillDown. Keep this row in the Nap card;
+    // its target is a sibling of the outer overview, not another nested view.
+    let filter_row = DrillDown {
+        rows_label: "Nap settings".into(),
+        rows: vec![DrillDownRow {
+            label: "Filter rules (JSON)".into(),
+            seats: DrillDownRowSeats { button: seats("data-memory-nap-filter-open"), ..Default::default() },
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let built_in = BubbleCard {
+        title: "Built in · Second drive: Checking…".into(),
+        title_id: Some("memory-max-drive-label".into()),
+        body: html! {
+            p { "Memory Max stores long-term memories on this box’s second drive. BRAIN picks out facts to save. EMBED helps find relevant memories when you need them." }
+            p data-memory-drive-notice role="status" hidden {}
+        },
+        ..Default::default()
+    };
+    let nap = BubbleCard {
+        title: "Nap · Free local cleanup".into(),
+        title_id: Some("memory-nap-label".into()),
+        badge: Some("Local".into()),
+        badge_tone: Some(Tone::Success),
+        seats: seats("data-memory-nap"),
+        body: html! {
+            p id="memory-nap-copy" { "Nap is a lightweight local filter and cleanup pass. It marks matching noise, duplicates, and outdated facts so they stop showing up in searches, without deleting them. You can run Nap alongside Dream." }
+            (nap_toggle)
+            div class="memory-control-row" data-memory-nap-controls hidden {
+                p data-memory-nap-status role="status" { "Checking Nap status…" }
+                (nap_run)
+            }
+            p data-memory-nap-note hidden { "Reconnect the second drive to use Nap." }
+            p data-memory-nap-feedback role="status" aria-live="polite" {}
+            (filter_row)
+        },
+        ..Default::default()
+    };
+    let dream = BubbleCard {
+        title: "Dream · Paid cloud service by Mem0".into(),
+        title_id: Some("memory-dream-label".into()),
+        badge: Some("Cloud".into()),
+        badge_tone: Some(Tone::Secondary),
+        body: html! {
+            p { "Mem0 builds and hosts Dream in its cloud. Supersede and Merge are on all Mem0 plans: they replace outdated facts and combine duplicates. Pro and higher plans also offer scheduled Synthesis, which finds broader patterns across memories." }
+            p { "Dream can work alongside Nap. If you pay for Dream, you can pause automatic Nap or keep its local filter small." }
+            div class="memory-dream-links" {
+                a href="https://docs.mem0.ai/platform/features/dream" target="_blank" rel="noopener noreferrer" { "Learn about Mem0 Dream ↗" }
+                a href="https://mem0.ai/pricing" target="_blank" rel="noopener noreferrer" { "Mem0 pricing ↗" }
+            }
+        },
+        ..Default::default()
+    };
+    let copy_prompt = button("Copy prompt for assistant", Some(ButtonTone::Secondary));
+    let preview = CollapsibleBubble {
+        title: "Preview assistant prompt".into(),
+        body: html! { pre class="memory-prompt-preview" data-memory-nap-prompt-preview {} },
+        ..Default::default()
+    };
+    let editor = EditableTextBox {
+        title: Some("Filter rules (JSON)".into()),
+        aria_label: Some("Filter rules (JSON)".into()),
+        rows: Some(10),
+        placeholder: Some("{\n  \"keep_patterns\": [],\n  \"drop_sources\": [],\n  \"drop_patterns\": [],\n  \"max_batch\": 256\n}".into()),
+        textarea_seats: seats("data-memory-nap-filter-input"),
+        copy_label: Some("Copy JSON".into()),
+        copy_seats: seats("data-memory-nap-copy-json"),
+        ..Default::default()
+    };
+    let filter_actions = ActionRow {
+        seats: ActionRowSeats {
+            back: seats("data-memory-nap-filter-reset"), confirm: seats("data-memory-nap-filter-save"),
+            ..Default::default()
+        },
+        ..ActionRow::new(
+            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Reset to empty") },
+            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Save filter") },
+        )
+    };
+    let filter = DrillDownView {
+        title: "Nap filter rules".into(),
+        title_id: Some("memory-nap-filter-title".into()),
+        seats: DrillDownViewSeats { section: view_seats("filter"), back: seats("data-memory-nap-filter-back") },
+        body: html! {
+            div class="memory-nap-filter" {
+                p { "These optional rules decide what Nap skips or marks as noise. Text patterns match part of a memory without regard to case." }
+                ul class="memory-filter-keys" {
+                    li { code { "keep_patterns" } ": protect matching text from the drop rules." }
+                    li { code { "drop_sources" } ": mark memories from the listed sources or channels as noise." }
+                    li { code { "drop_patterns" } ": mark memories with matching text as noise." }
+                    li { code { "max_batch" } ": limit how many unchecked memories one pass can review." }
+                }
+                p class="memory-copy" { "Copy the prompt into ChatGPT or your local assistant, tell it what to keep or drop, then paste its JSON below. Check the rules for private words before pasting into a cloud assistant." }
+                div data-memory-nap-copy-prompt { (copy_prompt) }
+                (preview)
+                (editor)
+                div class="memory-filter-actions" {
+                    (filter_actions)
+                    p class="memory-copy" data-memory-nap-filter-drive hidden { "Reconnect the second drive to save filter rules." }
+                    p data-memory-nap-filter-feedback role="status" aria-live="polite" { "Loading saved filter rules…" }
+                }
+            }
+        },
+        ..Default::default()
+    };
+    let drill_down = DrillDown {
+        overview: html! {
+            div class="ui-bubble-stack" { (built_in) (nap) (dream) }
+            a class="memory-manual-link" data-memory-nap-guide hidden { "Read the Nap & Dream guide" }
+        },
+        views: vec![filter],
+        seats: DrillDownSeats { overview: view_seats("overview"), ..Default::default() },
+        ..Default::default()
+    };
+    let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
+    let mut dialog = Dialog::new(id, "Memory Max", DialogSize::Medium, drill_down.render());
+    dialog.actions = Some(Button::dismiss("Close").render());
+    dialog
+}
+
 fn memory_panel(state: &Document) -> Markup {
     use xenia_kit::composite::{DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus, MarkTone, StatusMark};
 
@@ -827,42 +960,6 @@ fn memory_panel(state: &Document) -> Markup {
 
     let memory_max_open = button("Manage…", false,
         " data-memory-max-open aria-haspopup=\"dialog\" aria-controls=\"memory-max-dialog\"");
-    let mut nap_toggle = Checkbox { label: "Automatic local cleanup (Nap)".into(), disabled: true,
-        ..Default::default() }.render();
-    let input = nap_toggle.0.find("<input ").expect("kit checkbox input");
-    nap_toggle.0.insert_str(input + "<input".len(), " data-memory-nap-toggle aria-describedby=\"memory-nap-copy\"");
-    let nap_run = button("Nap now", true, " data-memory-nap-run hidden");
-    let memory_max_id = DialogId::new("memory-max-dialog").expect("literal dialog id");
-    let mut memory_max_dialog = Dialog::new(memory_max_id, "Memory Max", DialogSize::Small, html! {
-        div class="ux-stack" {
-            div class="memory-max-section" {
-                strong data-memory-drive-status-dialog role="status" { "Built in · Second drive: Checking…" }
-                p class="memory-copy" { "Memory Max uses this box's second drive to store long-term memories. On this box, BRAIN picks out facts to save and EMBED finds relevant memories when you need them." }
-                p data-memory-drive-notice role="status" hidden {}
-            }
-            section class="memory-max-section" data-memory-nap aria-labelledby="memory-nap-label" {
-                strong id="memory-nap-label" { "Nap · Free local cleanup" }
-                p class="memory-copy" id="memory-nap-copy" { "EMBED finds similar memories on this box, and BRAIN checks for duplicates or out-of-date facts. When supplied, JSON filter rules also flag noise by matching text or where it came from. Nap marks those memories as expired so normal searches skip them, without deleting them or changing their text." }
-                (nap_toggle)
-                div class="memory-control-row" {
-                    p data-memory-nap-status role="status" hidden { "Checking Nap status…" }
-                    (nap_run)
-                }
-                p class="memory-copy" data-memory-nap-note hidden { "Reconnect the second drive to use Nap." }
-                p data-memory-nap-feedback role="status" aria-live="polite" {}
-            }
-            section class="memory-max-section" aria-labelledby="memory-dream-label" {
-                strong id="memory-dream-label" { "Dream · Paid cloud service by Mem0" }
-                p class="memory-copy" { "Mem0 builds and hosts Dream in its cloud, not on this box. On every Mem0 plan, Supersede and Merge compare what memories mean: they mark old facts out of date when newer facts replace them and combine duplicates." }
-                p class="memory-copy" { "On Mem0 Pro and above, optional Synthesis runs on a schedule in the background and finds broader patterns in scattered facts. Local Memory Max and Nap stay the default." }
-                div class="memory-dream-links" {
-                    a href="https://docs.mem0.ai/platform/features/dream" target="_blank" rel="noopener noreferrer" { "Learn about Mem0 Dream ↗" }
-                    a href="https://mem0.ai/pricing" target="_blank" rel="noopener noreferrer" { "Mem0 pricing ↗" }
-                }
-            }
-        }
-    });
-    memory_max_dialog.actions = Some(Button::dismiss("Close").render());
 
     let seat = |name| vec![marker(name)];
     let sheet = DetailSheet {
@@ -1015,7 +1112,7 @@ fn memory_panel(state: &Document) -> Markup {
         }
         // Keep #memory-max-dialog outside the refreshable memory and gauge hosts.
         (assistant_dialog)
-        (memory_max_dialog)
+        (memory_max_dialog())
         (save_dialog)
     }
 }
@@ -1249,6 +1346,7 @@ const LIBRARY: &[&str] = &[
     "_secret-tile.css",
     "_badge.css",
     "_breadcrumbs.css",
+    "_bubble-card.css",
     "_button.css",
     "_calendar.css",
     "_card.css",
