@@ -6,7 +6,8 @@ pub const APP_JS: &str = concat!(
     include_str!("memory.js"), "\n",
     include_str!("wifi.js"), "\n",
     include_str!("pin.js"), "\n",
-    include_str!("admin-password.js"),
+    include_str!("admin-password.js"), "\n",
+    include_str!("power.js"),
 );
 
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {

@@ -6,9 +6,9 @@
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .noesis-system-controls[data-admin-only],
 .app[data-product="HomeSI"][data-admin-mode="true"] .noesis-git-identity-modal[data-admin-only],
 .app[data-product="HomeSI"][data-admin-mode="true"] .noesis-secrets-modal[data-admin-only] { display: flex; }
+.app[data-product="HomeSI"][data-admin-mode="true"] [data-admin-pane="controls"][data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-notification-hide][data-admin-only] { display: inline-flex; }
 .modal-body form label, [data-admin-form] .modal-body label { display: flex; flex-direction: column; gap: var(--theme-spacing-sm); margin-bottom: var(--theme-spacing-md); }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
@@ -88,7 +88,52 @@
 [data-memory-save-opener] { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
 [data-memory-save-opener]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }
-.noesis-system-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); margin-top: var(--theme-spacing-md); }
+.noesis-admin-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--theme-spacing-md);
+  align-items: start;
+}
+.noesis-admin-pane {
+  display: grid;
+  align-content: start;
+  gap: var(--theme-spacing-md);
+  min-width: 0;
+  padding: var(--theme-spacing-md);
+  border: 1px solid var(--border);
+  border-inline-start-width: .25rem;
+  border-radius: var(--border-radius);
+  background: var(--background);
+  overflow-wrap: anywhere;
+}
+[data-admin-pane="stats"] { border-inline-start-color: var(--accent); }
+[data-admin-pane="controls"] {
+  display: none;
+  border-inline-start-color: color-mix(in srgb, var(--accent) 50%, var(--success));
+}
+[data-admin-pane="stats"] .ui-stat-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-admin-pane="stats"] :is(.ui-stat-tile__label, .ui-stat-tile__value, .ui-stat-tile__reading, .ui-stat-tile__detail) {
+  white-space: normal;
+}
+.noesis-admin-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--theme-spacing-sm);
+  padding-block-end: var(--theme-spacing-sm);
+  border-block-end: 1px solid var(--border);
+}
+.noesis-admin-power-actions, .noesis-admin-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--theme-spacing-sm);
+}
+.noesis-pin-controls { margin-inline-start: auto; min-width: 0; text-align: end; }
+.noesis-admin-section { display: grid; gap: var(--theme-spacing-sm); }
+.noesis-admin-pills .ui-button { border-radius: 999px; }
+.noesis-admin-connections-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }
 .noesis-wifi-feedback:empty { display: none; }
@@ -270,7 +315,7 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   overflow-wrap: anywhere;
 }
 @media (max-width: 48rem) {
-  [data-backups-places], .memory-panes { grid-template-columns: minmax(0, 1fr); }
+  [data-backups-places], .memory-panes, .noesis-admin-panes { grid-template-columns: minmax(0, 1fr); }
   [data-backups-strip] { grid-template-columns: minmax(0, 1fr); }
   [data-backups-link] { display: flex; align-items: center; justify-content: center; }
   [data-backups-arrow] { inline-size: 1.5rem; transform: rotate(90deg); }

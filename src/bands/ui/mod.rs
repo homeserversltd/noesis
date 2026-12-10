@@ -387,6 +387,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 }
                 (admin_password_dialog())
                 (hermes_matrix_dialog())
+                (power_shutdown_dialog())
+                (power_reboot_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
@@ -597,30 +599,92 @@ fn admin_tabs(state: &Document) -> SubTabs {
     updates.count = Some("—".into());
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
         tab("system", "System", html! {
-            (system)
-            div class="noesis-system-controls" data-admin-only {
-                div class="noesis-restart-action" data-restart-open { (Button { button_type: true, ..Button::new("Restart") }) }
-                div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
-                div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, ..Button::new("Git Identity") }) }
-                div data-admin-password-open {
-                    (Button { crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
+            div class="noesis-admin-panes" {
+                section class="noesis-admin-pane" data-admin-pane="stats" aria-labelledby="admin-stats-title" {
+                    div class="noesis-place-label" { span id="admin-stats-title" { "System Stats" } }
+                    (system)
                 }
-                div data-admin-only data-hermes-matrix-open {
-                    (Button { crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
-                }
-                div class="noesis-wifi-controls" data-wifi-controls hidden {
-                    template data-wifi-row { (switch) }
-                    div class="noesis-wifi-rows" data-wifi-rows {}
-                    p class="noesis-wifi-feedback" data-wifi-feedback role="status" aria-live="polite" {}
-                }
-                div class="noesis-pin-controls" {
-                    (Switch { label: "Require PIN".into(), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
-                    p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
+                section class="noesis-admin-pane" data-admin-pane="controls" data-admin-only aria-label="System controls" {
+                    div class="noesis-admin-banner" {
+                        div class="noesis-admin-power-actions" {
+                            div data-power-shutdown-open {
+                                (Button { button_type: true, tone: Some(ButtonTone::Danger), crown_dialog_open: Some(power_shutdown_dialog_id()), ..Button::new("Shutdown") })
+                            }
+                            div data-power-reboot-open {
+                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(power_reboot_dialog_id()), ..Button::new("Reboot") })
+                            }
+                            div class="noesis-restart-action" data-restart-open {
+                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Services") })
+                            }
+                        }
+                        div class="noesis-pin-controls" {
+                            (Switch { label: "Require PIN".into(), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
+                            p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
+                        }
+                    }
+                    div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
+                        div class="noesis-place-label" { span id="admin-secrets-title" { "Secrets & Access" } }
+                        div class="noesis-admin-pills" {
+                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, ..Button::new("Secrets") }) }
+                            div data-admin-password-open {
+                                (Button { crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
+                            }
+                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, ..Button::new("Git Identity") }) }
+                        }
+                    }
+                    div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
+                        div class="noesis-place-label" { span id="admin-connections-title" { "Connections" } }
+                        div class="noesis-admin-connections-row" {
+                            div data-admin-only data-hermes-matrix-open {
+                                (Button { crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
+                            }
+                            div class="noesis-wifi-controls" data-wifi-controls hidden {
+                                template data-wifi-row { (switch) }
+                                div class="noesis-wifi-rows" data-wifi-rows {}
+                                p class="noesis-wifi-feedback" data-wifi-feedback role="status" aria-live="polite" {}
+                            }
+                        }
+                    }
                 }
             }
         }), updates,
     ], ..Default::default() }
 }
+
+fn power_shutdown_dialog_id() -> DialogId {
+    DialogId::new("noesis-power-shutdown-dialog").expect("static dialog id")
+}
+
+fn power_shutdown_dialog() -> Markup {
+    let mut actions = ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
+        Button { button_type: true, tone: Some(ButtonTone::Danger), ..Button::new("Shut Down") },
+    );
+    actions.seats.confirm.push(marker("data-power-shutdown-confirm"));
+    Dialog::new(power_shutdown_dialog_id(), "Shut down this box?", DialogSize::Small, html! {
+        (Paragraph { text: "This box and its services will be unavailable until you turn it back on.".into() })
+        p data-power-shutdown-feedback role="status" aria-live="polite" {}
+    }).with_seats(DialogSeats { close: vec![marker("data-modal-close")], ..Default::default() })
+        .with_action_row(actions).render()
+}
+
+fn power_reboot_dialog_id() -> DialogId {
+    DialogId::new("noesis-power-reboot-dialog").expect("static dialog id")
+}
+
+fn power_reboot_dialog() -> Markup {
+    let mut actions = ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
+        Button { button_type: true, ..Button::new("Reboot") },
+    );
+    actions.seats.confirm.push(marker("data-power-reboot-confirm"));
+    Dialog::new(power_reboot_dialog_id(), "Reboot this box?", DialogSize::Small, html! {
+        (Paragraph { text: "This box and its services will be temporarily unavailable while it restarts.".into() })
+        p data-power-reboot-feedback role="status" aria-live="polite" {}
+    }).with_seats(DialogSeats { close: vec![marker("data-modal-close")], ..Default::default() })
+        .with_action_row(actions).render()
+}
+
 fn admin_password_dialog_id() -> DialogId {
     DialogId::new("noesis-admin-password").expect("static dialog id")
 }

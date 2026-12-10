@@ -45,6 +45,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/admin/entry", get(admin_entry))
         .route("/restart", get(restartable))
         .route("/restart/{name}", post(restart_listed))
+        .route("/power/reboot", post(power_reboot))
+        .route("/power/shutdown", post(power_shutdown))
         .route("/portals", post(portal_add))
         .route("/explain/portal-kind", get(portal_kind_explain))
         .route("/explain/hermes-matrix", get(hermes_matrix_explain))
@@ -168,13 +170,14 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
-    // Refuse an unmarked restart before even reading the vault gate upstream.
-    if route == Some("/restart/{name}") && request.method() == Method::POST && !mutation_allowed(request.headers()) {
-        return restart_receipt(StatusCode::FORBIDDEN, Some("noesis-same-origin-action-required"));
+    let power_route = matches!(route, Some("/power/reboot" | "/power/shutdown"));
+    // Refuse an unmarked restart or power action before reading the vault gate upstream.
+    if (power_route || route == Some("/restart/{name}")) && request.method() == Method::POST && !mutation_allowed(request.headers()) {
+        return action_receipt(StatusCode::FORBIDDEN, Some("noesis-same-origin-action-required"));
     }
     let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
-        Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
+        Ok(true) if restart_route || power_route => action_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
         Ok(true) if route == Some("/hermes-matrix") => hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
         Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules" | "/update/ledger")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
@@ -303,7 +306,7 @@ async fn health() -> Json<serde_json::Value> {
         "source_sha":option_env!("NOESIS_BUILD_SHA")}))
 }
 
-fn restart_result(reply: Result<caduceus::Reply, String>) -> Result<Value, (StatusCode, String)> {
+fn action_result(reply: Result<caduceus::Reply, String>, invalid: &str) -> Result<Value, (StatusCode, String)> {
     let reply = reply.map_err(|signal| (StatusCode::SERVICE_UNAVAILABLE, signal))?;
     let refusal_status = if reply.status.is_client_error() || reply.status.is_server_error() {
         reply.status
@@ -312,12 +315,12 @@ fn restart_result(reply: Result<caduceus::Reply, String>) -> Result<Value, (Stat
     };
     let value = reply.json().map_err(|signal| (refusal_status, signal))?;
     if value.get("ok").and_then(Value::as_bool) != Some(true) {
-        return Err((refusal_status, caduceus::signal(&value, "caduceus-restart-reply-invalid")));
+        return Err((refusal_status, caduceus::signal(&value, invalid)));
     }
     Ok(value)
 }
 
-fn restart_receipt(status: StatusCode, signal: Option<&str>) -> Response {
+fn action_receipt(status: StatusCode, signal: Option<&str>) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
         "ok": signal.is_none(), "firstMissingSignal": signal,
     }))).into_response()
@@ -325,13 +328,13 @@ fn restart_receipt(status: StatusCode, signal: Option<&str>) -> Response {
 
 async fn restartable(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     let reply = machine.client.request(Method::GET, caduceus::RESTARTABLE, None, &headers).await;
-    match restart_result(reply) {
+    match action_result(reply, "caduceus-restart-reply-invalid") {
         Ok(mut value) if value["restartable"].is_array() => (
             [(header::CACHE_CONTROL, "no-store")],
             Json(json!({"ok": true, "restartable": value["restartable"].take()})),
         ).into_response(),
-        Ok(_) => restart_receipt(StatusCode::BAD_GATEWAY, Some("caduceus-restartable-reply-invalid")),
-        Err((status, signal)) => restart_receipt(status, Some(&signal)),
+        Ok(_) => action_receipt(StatusCode::BAD_GATEWAY, Some("caduceus-restartable-reply-invalid")),
+        Err((status, signal)) => action_receipt(status, Some(&signal)),
     }
 }
 
@@ -340,13 +343,37 @@ async fn restart_listed(State(machine): State<Arc<Machine>>, Path(name): Path<St
     // The name travels as JSON to the fixed door, never as a unit or command.
     let payload = json!({"name": name}).to_string().into_bytes();
     let reply = machine.client.request(Method::POST, caduceus::RESTART_ONE_LISTED, Some(payload), &headers).await;
-    let (status, signal) = match restart_result(reply) {
+    let (status, signal) = match action_result(reply, "caduceus-restart-reply-invalid") {
         Ok(_) => (StatusCode::OK, None),
         Err((status, signal)) => (status, Some(signal)),
     };
     eprintln!("noesis who=owner verb=POST target=appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name outcome={} duration_ms={}",
         status.as_u16(), started.elapsed().as_millis());
-    restart_receipt(status, signal.as_deref())
+    action_receipt(status, signal.as_deref())
+}
+
+async fn power_reboot(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    host_power(&machine, caduceus::POWER_REBOOT, &headers).await
+}
+
+async fn power_shutdown(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    host_power(&machine, caduceus::POWER_POWEROFF, &headers).await
+}
+
+async fn host_power(machine: &Machine, path: &'static str, headers: &HeaderMap) -> Response {
+    if !mutation_allowed(headers) {
+        return action_receipt(StatusCode::FORBIDDEN, Some("noesis-same-origin-action-required"));
+    }
+    let started = std::time::Instant::now();
+    // Caduceus owns attendance and the deed. Noesis supplies only the fixed JSON ask.
+    let reply = machine.client.request(Method::POST, path, Some(b"{}".to_vec()), headers).await;
+    let (status, signal) = match action_result(reply, "caduceus-power-reply-invalid") {
+        Ok(_) => (StatusCode::OK, None),
+        Err((status, signal)) => (status, Some(signal)),
+    };
+    eprintln!("noesis who=owner verb=POST target={} outcome={} http_status={} duration_ms={}",
+        path, if signal.is_none() { "accepted" } else { "refused" }, status.as_u16(), started.elapsed().as_millis());
+    action_receipt(status, signal.as_deref())
 }
 
 async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
