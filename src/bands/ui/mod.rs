@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, Input, Size, Tone};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
@@ -152,7 +152,13 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
                         (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
-                        button type="button" class="secondary" data-backups-refresh { "Refresh" }
+                        (Button {
+                            button_type: true,
+                            tone: Some(ButtonTone::Secondary),
+                            size: Some(Size::Small),
+                            seats: vec![marker("data-backups-refresh")],
+                            ..Button::new("Refresh")
+                        })
                         div data-backups-strip {
                             div data-backups-node="box" {
                                 span data-node-caption { "This box" }
@@ -1139,7 +1145,7 @@ fn update_status_card() -> Markup {
         disabled: true, seats: vec![marker("data-update-safe-mode")], ..Default::default()
     };
     html! { section class="ui-pane-frame" data-pane-tone="accent" data-update-status-card aria-label="Update status" {
-        (Card { body_wrapper: true, body: CardBody::Markup(html! {
+        div class="ui-pane-frame__body" {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
             p { small data-update-last { "Last update time unavailable" } }
             (UpdateOutcomeStrip {
@@ -1170,7 +1176,7 @@ fn update_status_card() -> Markup {
             p data-update-safe-mode-unavailable { "Safe mode status unavailable" }
             div data-update-safe-mode-row hidden { (safe_mode) }
             p data-update-status-feedback role="status" aria-live="polite" {}
-        }), ..Default::default() })
+        }
         (xenia_kit::ScheduleModal::new(schedule_id))
     } }
 }

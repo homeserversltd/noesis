@@ -276,7 +276,8 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   padding: var(--theme-spacing-md);
   padding-inline-start: calc(var(--theme-spacing-md) + 1.5em);
   border: var(--theme-border-width) dashed var(--border);
-  border-radius: var(--border-radius);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-soft) 55%, transparent);
 }
 [data-backups-guide] > li + li { margin-block-start: var(--theme-spacing-sm); }
 [data-backups-guide] > li::marker { color: var(--text-muted); font-weight: 600; }
@@ -284,7 +285,7 @@ dialog[data-backups-pin] .ui-input { background-color: var(--hiddenTabBackground
   display: inline-block;
   margin-inline-start: var(--theme-spacing-xs);
   padding: .1em .45em;
-  border-radius: var(--border-radius);
+  border-radius: 999px;
   background: var(--surface-soft);
   color: var(--status-up);
   font-size: var(--font-size-sm);
