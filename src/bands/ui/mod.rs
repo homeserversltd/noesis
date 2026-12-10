@@ -366,6 +366,9 @@ fn backups_choice_dialog() -> Markup {
     let mut dialog = Dialog::new(DialogId::new("backups-choice").expect("static dialog id"),
         "Choose a USB drive", DialogSize::Medium, html! {
             p { "Choose the USB drive to use for your backup." }
+            template data-backups-choice-button {
+                (Button { button_type: true, ..Button::new("") })
+            }
             div class="ux-stack" data-backups-choices {}
         }).with_seats(modal_seats("data-backups-choice"));
     dialog.actions = Some(Button { seats: vec![marker("data-backups-cancel")], ..Button::dismiss("Cancel") }.render());
@@ -1138,36 +1141,34 @@ fn memory_panel(state: &Document) -> Markup {
     };
     let hermes_brain = Switch { label: "Use local model from BRAIN slot".into(), disabled: true,
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
-    let mut hermes_restart = Checkbox { label: "Restart assistant after switching".into(), checked: true, disabled: true,
-        ..Default::default() }.render();
-    // The pinned kit's standalone controls have no delegated data seats.
-    let input = hermes_restart.0.find("<input ").expect("kit checkbox input");
-    hermes_restart.0.insert_str(input + "<input".len(), " data-memory-hermes-restart aria-describedby=\"memory-assistant-restart-note\"");
-    let button = |label: &str, disabled, attrs: &str| {
-        let mut markup = Button { button_type: true, disabled, size: Some(Size::Small),
-            ..Button::new(label) }.render();
-        let end = markup.0.find('>').expect("kit button start tag");
-        markup.0.insert_str(end, attrs);
-        markup
+    let hermes_restart = Checkbox { label: "Restart assistant after switching".into(), checked: true, disabled: true,
+        seats: vec![marker("data-memory-hermes-restart")], ..Default::default() };
+    let clear_non_brain = Button {
+        button_type: true, disabled: true, size: Some(Size::Small),
+        seats: vec![marker("data-memory-clear-non-brain")], ..Button::new("Clear non-brain slots")
     };
-    let clear_non_brain = button("Clear non-brain slots", true, " data-memory-clear-non-brain");
-    let assistant_open = button("Change model…", false,
-        " data-memory-assistant-open aria-haspopup=\"dialog\" aria-controls=\"memory-assistant-dialog\"");
     let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
+    let assistant_open = Button {
+        size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
+        seats: vec![marker("data-memory-assistant-open")], ..Button::new("Change model…")
+    };
     let mut assistant_dialog = Dialog::new(assistant_id, "Assistant model", DialogSize::Small, html! {
         div class="ux-stack" {
             p { "Choose whether your assistant uses your cloud provider or the local model loaded in your BRAIN slot. Switching is always manual — it never falls back automatically." }
             (hermes_brain)
             (hermes_restart)
-            p id="memory-assistant-restart-note" { "Applies the model change right away to active chats." }
+            p { "Applies the model change right away to active chats." }
             p data-memory-hermes-dialog-status role="status" { "Checking which model your assistant uses…" }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
         }
     });
     assistant_dialog.actions = Some(Button::dismiss("Close").render());
 
-    let memory_max_open = button("Manage…", false,
-        " data-memory-max-open aria-haspopup=\"dialog\" aria-controls=\"memory-max-dialog\"");
+    let max_dialog = memory_max_dialog();
+    let memory_max_open = Button {
+        size: Some(Size::Small), crown_dialog_open: Some(max_dialog.id.clone()),
+        seats: vec![marker("data-memory-max-open")], ..Button::new("Manage…")
+    };
 
     let seat = |name| vec![marker(name)];
     let sheet = DetailSheet {
@@ -1320,7 +1321,7 @@ fn memory_panel(state: &Document) -> Markup {
         }
         // Keep #memory-max-dialog outside the refreshable memory and gauge hosts.
         (assistant_dialog)
-        (memory_max_dialog())
+        (max_dialog)
         (save_dialog)
     }
 }
@@ -1333,14 +1334,10 @@ fn update_status_card() -> Markup {
         disabled: true, seats: vec![marker("data-update-timer")], ..Default::default()
     };
     let schedule_id = DialogId::new("update-schedule-modal").expect("static dialog id");
-    let mut schedule_button = html! {
-        (Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new("Change schedule") })
+    let schedule_button = Button {
+        tone: Some(ButtonTone::Secondary), schedule_modal_open: Some(schedule_id.clone()),
+        seats: vec![marker("data-update-schedule-button")], ..Button::new("Change schedule")
     };
-    let end = schedule_button.0.find('>').expect("schedule button opening tag");
-    schedule_button.0.insert_str(end, &format!(
-        " data-schedule-modal-open=\"{0}\" aria-haspopup=\"dialog\" aria-controls=\"{0}\" data-update-schedule-button",
-        schedule_id.as_str(),
-    ));
     let safe_mode = Switch {
         label: "Safe mode".into(),
         description: Some("Hold core appliance updates to the signed Fire Seal with automatic rollback.".into()),
@@ -1364,8 +1361,8 @@ fn update_status_card() -> Markup {
             div class="update-actions" {
                 span data-update-now { (now) }
                 span data-update-check { (secondary("Check for updates")) }
-                span data-update-modules-open { (secondary("Modules")) }
-                span data-update-history-open { (secondary("History")) }
+                span data-update-modules-open data-admin-only { (secondary("Modules")) }
+                span data-update-history-open data-admin-only { (secondary("History")) }
             }
             p data-update-timer-unavailable { "Automatic updates status unavailable" }
             div data-update-timer-row hidden { (timer) }
@@ -1395,14 +1392,14 @@ fn update_modals() -> Markup {
         mode: UpdateSafeMode::Unknown,
         summary: "Safe mode status unavailable.".into(),
         breaker_seats: vec![marker("data-update-modules-safe-breaker")],
-        info_seats: vec![marker("data-update-mode-delta-open")],
+        info_seats: vec![marker("data-update-mode-delta-open"), marker("data-admin-only")],
         seats: vec![marker("data-update-modules-breaker-frame")],
         ..Default::default()
     };
     let dialog = |id, title, size, hook, body| {
         let mut modal = Dialog::new(DialogId::new(id).expect("static dialog id"), title, size, body)
             .with_seats(DialogSeats {
-                dialog: vec![marker(hook), marker("data-admin-only")],
+                dialog: vec![marker(hook)],
                 close: vec![marker("data-modal-close")],
                 ..Default::default()
             });

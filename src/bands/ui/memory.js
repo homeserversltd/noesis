@@ -8,7 +8,7 @@
   const assistantDialog = panel.querySelector('#memory-assistant-dialog');
   const hermesToggle = assistantDialog.querySelector('[data-memory-hermes-local-brain]');
   const hermesStatus = panel.querySelector('[data-memory-hermes-status]');
-  const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart]');
+  const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart] input[type="checkbox"]');
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');

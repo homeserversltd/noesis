@@ -8,6 +8,7 @@
   const feedback = pane.querySelector('[data-backups-feedback]');
   const choice = document.querySelector('[data-backups-choice]');
   const choices = choice.querySelector('[data-backups-choices]');
+  const choiceButtonTemplate = choice.querySelector('template[data-backups-choice-button]');
   const pinDialog = document.querySelector('[data-backups-pin]');
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
@@ -241,9 +242,10 @@
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
           if (typeof item.device !== 'string') return;
-          const button = add(choices, 'button', `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`);
-          button.classList.add('ui-button');
-          button.type = 'button'; button.addEventListener('click', () => { selectedDevice = item.device; choice.close(); pairYes(false); });
+          const button = choiceButtonTemplate.content.firstElementChild.cloneNode(true);
+          button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
+          button.addEventListener('click', () => { selectedDevice = item.device; choice.close(); pairYes(false); });
+          choices.appendChild(button);
         });
         choice.showModal();
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
