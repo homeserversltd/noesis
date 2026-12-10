@@ -1164,8 +1164,8 @@
   document.addEventListener('pointerup', event => {
     const press = backdropPress; backdropPress = null;
     if (press && event.isPrimary && event.button === 0 && event.pointerId === press.pointerId &&
-        onBackdrop(press.overlay, event) && topOverlay() === press.overlay && !press.overlay.hasAttribute('data-modal-sticky')) {
-      press.overlay.querySelector('[data-modal-close]')?.click();
+        onBackdrop(press.overlay, event) && topOverlay() === press.overlay && !window.CrownModalDismiss?.hasTypedText(press.overlay)) {
+      press.overlay.querySelector('[data-modal-dismiss], [data-modal-close]')?.click();
     }
   });
   document.addEventListener('pointercancel', () => { backdropPress = null; });

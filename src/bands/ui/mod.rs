@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Size};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Form, Input, Size};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
@@ -87,6 +87,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/choice.js" defer {}
             script src="/static/crown/folder-picker.js" defer {}
             script src="/static/crown/schedule-modal.js" defer {}
+            script src="/static/crown/modal-dismiss.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
@@ -768,7 +769,6 @@ fn hermes_matrix_dialog() -> Markup {
         ..Form::default()
     };
     Dialog::new(hermes_matrix_dialog_id(), "Matrix Connection", DialogSize::Medium, form.render())
-        .with_seats(DialogSeats { dialog: vec![marker("data-modal-sticky")], ..DialogSeats::default() })
         .render()
 }
 
