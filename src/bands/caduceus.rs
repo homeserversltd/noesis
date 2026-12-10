@@ -75,6 +75,8 @@ pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wif
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
 pub const GIT_IDENTITY_READ: &str = "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner";
 pub const GIT_IDENTITY_SET: &str = "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner";
+pub const HERMES_MATRIX_READ: &str = "/api/v1/hermes/matrix/read-hermes-matrix-connection";
+pub const HERMES_MATRIX_CONNECT: &str = "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver";
 pub const HERMES_LOCAL_BRAIN_READ: &str = "/api/v1/hermes/model/read-hermes-local-brain";
 pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-brain";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
@@ -240,6 +242,10 @@ impl Client {
         if path == ADMIN_PASSWORD { request = request.timeout(Duration::from_secs(310)); }
         // The staff's optional gateway restart can take up to 15 seconds.
         if path == HERMES_LOCAL_BRAIN_SET { request = request.timeout(Duration::from_secs(20)); }
+        // The read can probe the Matrix runtime; connect can also verify the token,
+        // install the runtime (up to 180 seconds), and restart the gateway.
+        if path == HERMES_MATRIX_READ { request = request.timeout(Duration::from_secs(15)); }
+        if path == HERMES_MATRIX_CONNECT { request = request.timeout(Duration::from_secs(240)); }
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

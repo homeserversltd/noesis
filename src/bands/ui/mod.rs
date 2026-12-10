@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSize, Form, Size};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Button, ButtonTone, Card, CardBody, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Form, Input, Size};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
@@ -77,6 +77,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
+            script src="/static/hermes-matrix.js" defer {}
             script src="/static/backups.js" defer {}
         }
         body {
@@ -372,6 +373,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                 }
                 (admin_password_dialog())
+                (hermes_matrix_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
                 div class="portal-modal-overlay" data-add-portal-modal hidden {
                     section class="portal-modal-content add-portal-modal" role="dialog" aria-modal="true" aria-labelledby="add-portal-title" {
@@ -590,6 +592,9 @@ fn admin_tabs(state: &Document) -> SubTabs {
                 div data-admin-password-open {
                     (Button { crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                 }
+                div data-admin-only data-hermes-matrix-open {
+                    (Button { crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
+                }
                 div class="noesis-wifi-controls" data-wifi-controls hidden {
                     template data-wifi-row { (switch) }
                     div class="noesis-wifi-rows" data-wifi-rows {}
@@ -631,7 +636,60 @@ fn admin_password_dialog() -> Markup {
     actions.seats.confirm.push(marker("data-admin-password-update"));
     let dialog = Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium,
         html! { (warning) (rows) }).with_action_row(actions);
-    Form { method_post: true, hx: Default::default(), body: dialog.render(), seats: vec![] }.render()
+    Form { method_post: true, body: dialog.render(), ..Form::default() }.render()
+}
+
+fn hermes_matrix_dialog_id() -> DialogId {
+    DialogId::new("noesis-hermes-matrix-dialog").expect("static dialog id")
+}
+
+fn hermes_matrix_dialog() -> Markup {
+    let mut actions = ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true, ..Button::new("Connect") });
+    actions.seats.confirm.push(marker("data-hermes-matrix-save"));
+    let form = Form {
+        method_post: true,
+        action: Some("/hermes-matrix".into()),
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-hermes-matrix-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
+                (Input {
+                    label: Some("Homeserver".into()),
+                    name: Some("homeserver".into()),
+                    kind: Some("url".into()),
+                    placeholder: Some("https://matrix.home.arpa".into()),
+                    required: true,
+                    ..Input::default()
+                })
+                (Input {
+                    label: Some("Access token (optional)".into()),
+                    name: Some("access_token".into()),
+                    kind: Some("password".into()),
+                    autocomplete: Some("new-password".into()),
+                    placeholder: Some("Leave blank to reuse Keyman vault token".into()),
+                    ..Input::default()
+                })
+                (Input {
+                    label: Some("Allowed users".into()),
+                    name: Some("allowed_users".into()),
+                    placeholder: Some("@owner:home.arpa".into()),
+                    ..Input::default()
+                })
+                (Checkbox {
+                    label: "Allow all household Matrix users".into(),
+                    name: Some("allow_all_users".into()),
+                    ..Checkbox::default()
+                })
+                p data-hermes-matrix-feedback role="status" aria-live="polite" {}
+            }
+            (actions)
+        },
+        ..Form::default()
+    };
+    Dialog::new(hermes_matrix_dialog_id(), "Matrix Connection", DialogSize::Medium, form.render())
+        .with_seats(DialogSeats { dialog: vec![marker("data-modal-sticky")], ..DialogSeats::default() })
+        .render()
 }
 
 fn memory_panel(state: &Document) -> Markup {

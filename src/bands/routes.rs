@@ -86,6 +86,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
+        .route("/hermes-matrix", get(hermes_matrix_read).post(hermes_matrix_connect))
         .route("/admin-password", post(admin_password_write))
         .route("/pin/required", post(pin_required_write))
         .route("/api/v1/attendance/open", post(attendance_open))
@@ -116,6 +117,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/static/git-identity.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/git-identity.js"))
+        }))
+        .route("/static/hermes-matrix.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/hermes-matrix.js"))
         }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
@@ -159,7 +163,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         return next.run(request).await;
     }
     // These handlers validate locally before any vault stage check.
-    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password") {
+    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/hermes-matrix") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
@@ -170,6 +174,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     let restart_route = matches!(route, Some("/restart" | "/restart/{name}"));
     match stage(&machine).await {
         Ok(true) if restart_route => restart_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
+        Ok(true) if route == Some("/hermes-matrix") => hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
         Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules" | "/update/ledger")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
@@ -754,6 +759,41 @@ fn git_identity_reply(result: Result<caduceus::Reply, String>) -> Response {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"git-identity-unavailable"}))).into_response(),
     }
+}
+
+async fn hermes_matrix_read(State(machine): State<Arc<Machine>>) -> Response {
+    hermes_matrix_reply(machine.client.post_read_reply(caduceus::HERMES_MATRIX_READ, None).await)
+}
+
+async fn hermes_matrix_connect(
+    State(machine): State<Arc<Machine>>,
+    headers: HeaderMap,
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> Response {
+    if !mutation_allowed(&headers) {
+        return hermes_matrix_refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return hermes_matrix_refusal(rejection.status(), "hermes-matrix-request-invalid"),
+    };
+    if matches!(stage(&machine).await, Ok(true)) {
+        return hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault");
+    }
+    let secret = caduceus::Secret(body.to_vec());
+    drop(body);
+    hermes_matrix_reply(machine.client.post_secret(caduceus::HERMES_MATRIX_CONNECT, secret, &headers).await)
+}
+
+fn hermes_matrix_reply(result: Result<caduceus::Reply, String>) -> Response {
+    match result {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => hermes_matrix_refusal(StatusCode::SERVICE_UNAVAILABLE, "hermes-matrix-unavailable"),
+    }
+}
+
+fn hermes_matrix_refusal(status: StatusCode, signal: &str) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], refusal(status, signal)).into_response()
 }
 
 #[derive(serde::Deserialize)]
