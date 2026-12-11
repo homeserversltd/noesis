@@ -618,7 +618,7 @@ fn add_portal_dialog() -> Markup {
                         ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true, ..ChoiceOption::default() },
                         ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false, ..ChoiceOption::default() },
                         ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false, ..ChoiceOption::default() },
-                    ], seats: vec![] })
+                    ], seats: vec![], ..Default::default() })
                 }
                 (CollapsibleBubble { title: "More options".into(), line: "Programs and port".into(), open: false, seats: vec![marker("data-portal-more"), marker("data-portal-service-fields")], body: html! {
                     div {
