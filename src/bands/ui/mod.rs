@@ -630,7 +630,7 @@ fn add_portal_dialog() -> Markup {
                         (Input { id: Some("portal-port".into()), name: Some("port".into()), kind: Some("number".into()),
                             min: Some("1".into()), max: Some("65535".into()), placeholder: Some("8096".into()), ..Input::default() })
                     }
-                } })
+                }, ..Default::default() })
                 p class="error-text" data-portal-add-error role="alert" hidden {}
             }
             (ActionRow::new(Button::dismiss("Cancel"), Button::new("Add Portal")))
