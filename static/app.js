@@ -442,7 +442,7 @@
     }
     return { status };
   }
-  const CORE_SYZYGY_MODULES = new Set(['harmonia', 'caduceus', 'sbin', 'documentation', 'sudoers', 'keyman', 'coronatio', 'noesis', 'sway']);
+  const CORE_SYZYGY_MODULES = new Set(['harmonia', 'caduceus', 'sbin', 'documentation', 'keyman', 'coronatio', 'noesis', 'rebis']);
   const modulesCore = breakerFrame.querySelector('.ui-update-modules__grid');
   const modulesOtherSection = modulesModal.querySelector('.ui-update-modules__other');
   const modulesOther = modulesOtherSection.querySelector('.ui-update-modules__grid');
