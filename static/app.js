@@ -454,13 +454,7 @@
   const historyModal = document.querySelector('[data-update-history-modal]');
   const historyBody = historyModal.querySelector('[data-update-history-body]');
   const historyButton = updateCard.querySelector('[data-update-history-open] button');
-  const historyTabs = [...historyModal.querySelectorAll('[data-update-history-view] button')];
-  const [activeHistoryTabClass, inactiveHistoryTabClass] = historyTabs.map(button => button.className);
-  const ledgerControls = historyModal.querySelector('[data-update-ledger-controls]');
-  const ledgerFilter = ledgerControls.querySelector('[data-update-ledger-module]');
-  const ledgerPrev = ledgerControls.querySelector('[data-update-ledger-prev] button');
-  const ledgerNext = ledgerControls.querySelector('[data-update-ledger-next] button');
-  const ledgerPage = ledgerControls.querySelector('[data-update-ledger-page]');
+  const historyFilter = historyModal.querySelector('[data-update-history-module]');
   const updateModalTriggers = new Map();
   let modulesTurn = 0, modulesLoading = false, moduleSaving = false, historyView = null;
   const updateModalActive = modal => modal.open && updatesActive();
@@ -479,8 +473,8 @@
     } else if (modal === historyModal) {
       historyView = null;
       historyBody.replaceChildren();
-      ledgerFilter.length = 1;
-      ledgerPage.textContent = '';
+      historyFilter.length = 1;
+      historyFilter.disabled = true;
     }
     if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
     if (restoreFocus && !inactivityHeadless && updatesActive()) {
@@ -612,13 +606,14 @@
   });
   const historyViewActive = view => historyView === view && updateModalActive(historyModal);
   const cloneHistoryTemplate = seat => historyModal.querySelector(`template[${seat}]`).content.firstElementChild.cloneNode(true);
-  async function renderRecentRuns(view, selectedRun) {
-    const current = () => historyViewActive(view);
-    const history = await readUpdateHistory(current).catch(() => null);
-    if (!current()) return;
-    if (!updateHistoryReady(history)) { historyBody.textContent = 'Update history unavailable.'; return; }
-    const runs = recentUpdateRuns(history);
-    if (!runs.length) { historyBody.textContent = 'No update runs recorded.'; return; }
+  function renderHistoryRuns(view) {
+    if (!historyViewActive(view) || !view.runs) return;
+    const module = historyFilter.value;
+    const runs = view.runs.filter(run => !module || run.updated.includes(module) || run.failures.some(failure => failure.module === module));
+    if (!runs.length) {
+      historyBody.textContent = module ? 'No update runs for this module.' : 'No update runs recorded.';
+      return;
+    }
     const list = cloneHistoryTemplate('data-update-run-list');
     let target = null;
     for (const run of runs) {
@@ -626,7 +621,7 @@
       const row = cloneHistoryTemplate('data-update-run-item');
       row.dataset.tone = tone;
       const badges = row.querySelector('[data-update-run-badges]');
-      if (run.run_id === selectedRun) {
+      if (run.run_id === view.selectedRun) {
         target = row;
         row.tabIndex = -1;
         row.setAttribute('aria-current', 'true');
@@ -634,7 +629,9 @@
       badges.prepend(cloneHistoryTemplate(`data-update-history-outcome="${tone}"`));
       row.querySelector('[data-update-run-time]').textContent = updateLocalTime(run.time);
       const duration = run.duration_ms == null ? '—' : `${run.duration_ms} ms`;
-      row.querySelector('[data-update-run-meta]').textContent = `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${text(run.updated_count)}`;
+      const changed = run.updated.length ? run.updated.join(', ') : 'None listed';
+      const more = run.updated_more > 0 ? ` (+${run.updated_more} more)` : '';
+      row.querySelector('[data-update-run-meta]').textContent = `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${changed}${more} · Changed count: ${text(run.updated_count)}`;
       const failures = row.querySelector('[data-update-run-failures]');
       if (!run.failures.length) failures.remove();
       for (const failure of run.failures) {
@@ -650,92 +647,49 @@
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'nearest' });
   }
-  async function loadUpdateLedger(view, page) {
-    const turn = ++view.turn;
-    const module = ledgerFilter.value;
-    ledgerPrev.disabled = ledgerNext.disabled = true;
-    ledgerPage.textContent = '';
-    historyBody.textContent = 'Loading receipt ledger…';
-    const receipt = await postUpdateJSON('/update/ledger', { page, per_page: 10, ...(module ? { module } : {}) });
-    if (!historyViewActive(view) || view.turn !== turn) return;
-    if (!updateReplyOK(receipt) || !Array.isArray(receipt.entries) || !Number.isSafeInteger(receipt.page) || receipt.page < 1 ||
-        !Number.isSafeInteger(receipt.totalPages) || receipt.totalPages < 0 || !Number.isSafeInteger(receipt.totalEntries) || receipt.totalEntries < 0 ||
-        !receipt.entries.every(row => typeof row?.entry?.module_id === 'string' && typeof row.entry.ok === 'boolean')) {
-      historyBody.textContent = 'Receipt ledger unavailable.';
-      return;
+  function populateHistoryFilter(view) {
+    if (!historyViewActive(view)) return;
+    const ids = new Set(view.modules ?? []);
+    for (const run of view.runs ?? []) {
+      run.updated.forEach(id => ids.add(id));
+      run.failures.forEach(failure => { if (failure.module) ids.add(failure.module); });
     }
-    view.page = receipt.page;
-    ledgerPage.textContent = `Page ${view.page} of ${Math.max(1, receipt.totalPages)} (${receipt.totalEntries} entries)`;
-    ledgerPrev.disabled = view.page <= 1;
-    ledgerNext.disabled = view.page >= receipt.totalPages;
-    if (!receipt.entries.length) { historyBody.textContent = 'No receipt entries.'; return; }
-    const list = cloneHistoryTemplate('data-update-receipt-list');
-    for (const { entry } of receipt.entries) {
-      const tone = entry.ok ? 'ok' : 'failed';
-      const time = updateLocalTime(updateRunTime(entry.recorded_at));
-      const row = cloneHistoryTemplate('data-update-receipt-item');
-      row.dataset.tone = tone;
-      row.querySelector('[data-update-receipt-title]').textContent = entry.module_id;
-      row.querySelector('[data-update-receipt-time]').textContent = time;
-      row.querySelector('[data-update-receipt-badges]').prepend(cloneHistoryTemplate(`data-update-history-outcome="${tone}"`));
-      const changed = entry.changed === true ? 'Changed' : entry.changed === false ? 'Unchanged' : '—';
-      row.querySelector('[data-update-receipt-change]').textContent = changed;
-      const lines = [];
-      if (entry.first_missing_signal && entry.first_missing_signal !== 'none') lines.push(`Signal: ${entry.first_missing_signal}`);
-      if (entry.error) lines.push(`Error: ${entry.error}`);
-      if (entry.step) lines.push(`Step: ${entry.step}`);
-      const detail = row.querySelector('[data-update-receipt-detail]');
-      detail.replaceWith(...lines.map(line => {
-        const copy = detail.cloneNode(false);
-        copy.textContent = line;
-        return copy;
-      }));
-      if (entry.ok) row.querySelector('[data-update-receipt-actions]').remove();
-      else {
-        const title = `${time} · ${entry.module_id} · Failed`;
-        const details = [`Changed: ${entry.changed === true ? 'Yes' : entry.changed === false ? 'No' : '—'}`, ...lines];
-        bindUpdateCopy(row.querySelector('[data-update-copy]'), [title, ...details].join('\n'));
-      }
-      list.append(row);
-    }
-    historyBody.replaceChildren(list);
+    const selected = historyFilter.value;
+    historyFilter.length = 1;
+    for (const id of [...ids].sort()) historyFilter.append(new Option(id, id));
+    historyFilter.value = selected;
+    historyFilter.disabled = ids.size === 0;
   }
-  function showHistoryView(kind, runId = null) {
-    if (!updateModalActive(historyModal)) return;
-    const view = historyView = { kind, turn: 0, page: 1 };
-    for (const button of historyTabs) {
-      const active = button.parentElement.dataset.updateHistoryView === kind;
-      button.setAttribute('aria-pressed', String(active));
-      button.className = active ? activeHistoryTabClass : inactiveHistoryTabClass;
-    }
-    ledgerControls.hidden = kind !== 'ledger';
-    if (kind === 'runs') {
-      historyBody.textContent = 'Loading update history…';
-      renderRecentRuns(view, runId);
-    } else {
-      ledgerFilter.length = 1;
-      ledgerFilter.value = '';
-      ledgerFilter.disabled = true;
-      readUpdateModules().then(modules => {
-        if (!historyViewActive(view) || !modules?.length) return;
-        for (const { id } of modules) ledgerFilter.append(new Option(id, id));
-        ledgerFilter.disabled = false;
-      });
-      loadUpdateLedger(view, 1);
-    }
+  async function loadHistory(view) {
+    const current = () => historyViewActive(view);
+    readUpdateModules().then(modules => {
+      if (!current()) return;
+      view.modules = (modules ?? []).map(row => row.id);
+      populateHistoryFilter(view);
+    });
+    const history = await readUpdateHistory(current).catch(() => null);
+    if (!current()) return;
+    if (!updateHistoryReady(history)) { historyBody.textContent = 'Update history unavailable.'; return; }
+    view.runs = history.runs.map(run => ({
+      ...run,
+      updated: Array.isArray(run.updated) ? run.updated.filter(id => typeof id === 'string' && id) : [],
+      updated_more: Number.isSafeInteger(run.updated_more) && run.updated_more > 0 ? run.updated_more : 0,
+      time: updateRunTime(run.finished_at),
+    })).sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity));
+    populateHistoryFilter(view);
+    renderHistoryRuns(view);
   }
-  function openUpdateHistory(trigger, runId) {
-    if (openUpdateModal(historyModal, trigger)) showHistoryView('runs', runId);
+  function openUpdateHistory(trigger, runId = null) {
+    if (!openUpdateModal(historyModal, trigger)) return;
+    const view = historyView = { selectedRun: runId, runs: null };
+    historyFilter.length = 1;
+    historyFilter.value = '';
+    historyFilter.disabled = true;
+    historyBody.textContent = 'Loading update history…';
+    loadHistory(view);
   }
   historyButton.addEventListener('click', () => openUpdateHistory(historyButton));
-  historyTabs.forEach(button => button.addEventListener('click', () => showHistoryView(button.parentElement.dataset.updateHistoryView)));
-  function pageUpdateLedger(change) {
-    const view = historyView;
-    if (view?.kind === 'ledger' && historyViewActive(view)) loadUpdateLedger(view, change ? view.page + change : 1);
-  }
-  ledgerFilter.addEventListener('change', () => pageUpdateLedger(0));
-  ledgerPrev.addEventListener('click', () => pageUpdateLedger(-1));
-  ledgerNext.addEventListener('click', () => pageUpdateLedger(1));
+  historyFilter.addEventListener('change', () => { if (historyView) renderHistoryRuns(historyView); });
   const updateSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const watchCurrent = watch => updateWatch === watch && admin() && watch.attempt === adminAttempt;
   function watchMessage(watch, message, clock = false) {

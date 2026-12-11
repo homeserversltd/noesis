@@ -1371,27 +1371,15 @@ fn update_modals() -> Markup {
             }
         }
     });
-    let button = |label, tone, disabled| Button { button_type: true, tone: Some(tone), disabled, ..Button::new(label) };
     let filter = Select {
         label: "Filter by module".into(),
         choices: vec![SelectOption { label: "All modules".into(), ..Default::default() }],
         disabled: true,
-        seats: vec![marker("data-update-ledger-module")],
+        seats: vec![marker("data-update-history-module")],
         ..Default::default()
     };
     let history = dialog("update-history", "Update history", DialogSize::Large, "data-update-history-modal", html! {
-        div class="modal-toolbar" role="group" aria-label="Update history view" {
-            span data-update-history-view="runs" { (button("Recent runs", ButtonTone::Primary, false)) }
-            span data-update-history-view="ledger" { (button("Receipt ledger", ButtonTone::Secondary, false)) }
-        }
-        div data-update-ledger-controls hidden {
-            (filter)
-            div class="modal-pager" {
-                span data-update-ledger-prev { (button("Previous", ButtonTone::Secondary, true)) }
-                span data-update-ledger-page role="status" {}
-                span data-update-ledger-next { (button("Next", ButtonTone::Secondary, true)) }
-            }
-        }
+        (filter)
         div data-update-history-body {}
         (update_history_templates())
     });
@@ -1399,7 +1387,7 @@ fn update_modals() -> Markup {
 }
 
 fn update_history_templates() -> Markup {
-    use xenia_kit::composite::{UpdateHistoryFailure, UpdateHistoryList, UpdateReceiptItem, UpdateReceiptItemSeats, UpdateRunItem, UpdateRunItemSeats};
+    use xenia_kit::composite::{UpdateHistoryFailure, UpdateHistoryList, UpdateRunItem, UpdateRunItemSeats};
 
     let run = UpdateRunItem {
         omit_status_pill: true,
@@ -1418,20 +1406,6 @@ fn update_history_templates() -> Markup {
         copy_seats: vec![marker("data-update-copy")],
         ..Default::default()
     };
-    let receipt = UpdateReceiptItem {
-        omit_status_pill: true,
-        seats: UpdateReceiptItemSeats {
-            title: vec![marker("data-update-receipt-title")],
-            time: vec![marker("data-update-receipt-time")],
-            badges: vec![marker("data-update-receipt-badges")],
-            change: vec![marker("data-update-receipt-change")],
-            detail: vec![marker("data-update-receipt-detail")],
-            actions: vec![marker("data-update-receipt-actions")],
-            copy: vec![marker("data-update-copy")],
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     html! {
         @for tone in [UpdateOutcomeTone::Ok, UpdateOutcomeTone::Failed, UpdateOutcomeTone::Unknown] {
             template data-update-history-outcome=(tone.as_str()) {
@@ -1439,10 +1413,8 @@ fn update_history_templates() -> Markup {
             }
         }
         template data-update-run-list { (UpdateHistoryList { ordered: true, ..Default::default() }) }
-        template data-update-receipt-list { (UpdateHistoryList::default()) }
         template data-update-run-item { (run) }
         template data-update-failure-item { (failure) }
-        template data-update-receipt-item { (receipt) }
     }
 }
 fn marker(name: &str) -> DataSeat { DataSeat::new(name, None).expect("static data seat") }

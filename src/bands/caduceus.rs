@@ -48,7 +48,6 @@ pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-
 pub const UPDATE_CHECK: &str = "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check";
 pub const UPDATE_MODULES: &str = "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata";
 pub const UPDATE_MODULE_SET: &str = "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id";
-pub const UPDATE_LEDGER: &str = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-harmonia-receipt-ledger-by-its-page-per-page-and-module";
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
 pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";

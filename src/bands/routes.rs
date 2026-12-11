@@ -64,7 +64,6 @@ pub fn router(machine: Arc<Machine>) -> Router {
             update_read(&machine, caduceus::UPDATE_MODULES).await
         }))
         .route("/update/modules/{id}", post(update_module_set))
-        .route("/update/ledger", post(update_ledger))
         .route("/update/headline", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_HEADLINE).await
         }))
@@ -181,7 +180,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     match stage(&machine).await {
         Ok(true) if restart_route || power_route => action_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
         Ok(true) if route == Some("/hermes-matrix") => hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
-        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules" | "/update/ledger")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
+        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
     }
@@ -556,20 +555,6 @@ async fn update_read(machine: &Machine, path: &str) -> Response {
     }
     let body = (path == caduceus::UPDATE_MODULES).then(|| json!({}));
     update_reply(machine.client.post_read_reply(path, body).await)
-}
-async fn update_ledger(State(machine): State<Arc<Machine>>, body: Bytes) -> Response {
-    let invalid = || ([(header::CACHE_CONTROL, "no-store")],
-        refusal(StatusCode::BAD_REQUEST, "update-ledger-invalid")).into_response();
-    let payload = if body.is_empty() { serde_json::Map::new() }
-        else if let Ok(payload) = serde_json::from_slice::<serde_json::Map<String, Value>>(&body) { payload }
-        else { return invalid(); };
-    if !payload.iter().all(|(key, value)| match key.as_str() {
-        "page" => value.as_u64().is_some_and(|page| page >= 1),
-        "per_page" => value.as_u64().is_some_and(|size| (1..=25).contains(&size)),
-        "module" => value.is_string(),
-        _ => false,
-    }) { return invalid(); }
-    update_reply(machine.client.post_read_reply(caduceus::UPDATE_LEDGER, Some(Value::Object(payload))).await)
 }
 async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
