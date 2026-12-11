@@ -99,7 +99,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/thyrsus/forge-token", post(forge_token))
         .route("/woodpecker/agent-token", post(woodpecker_agent_token))
         .route("/secret/{name}", post(builtin_secret))
-        .route("/secrets/builtin-tiles", get(builtin_secret_tiles))
+        .route("/secrets/body", get(your_keys_body))
         .route("/keyman/secret", post(named_secret))
         .route("/keyman/secret/delete", post(delete_named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
@@ -1039,12 +1039,12 @@ fn secret_refusal(status: StatusCode, signal: &str) -> Response {
     secret_response(status, false, signal, false, false)
 }
 
-async fn builtin_secret_tiles(State(machine): State<Arc<Machine>>) -> Response {
+async fn your_keys_body(State(machine): State<Arc<Machine>>) -> Response {
+    if machine.refresh_secrets().await.is_err() {
+        return (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], "Keys are unavailable.").into_response();
+    }
     let document = machine.snapshot();
-    ([(header::CACHE_CONTROL, "no-store")], Json(json!({
-        "version": document.secrets.builtin_version,
-        "html": ui::builtin_secret_tiles(&document).into_string(),
-    }))).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], ui::render_your_keys_body(&document)).into_response()
 }
 
 async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap, body: Bytes) -> Response {

@@ -3,7 +3,7 @@ pub(crate) use assets::APP_JS;
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
-use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingForm, SettingRow, SettingRowSeats, SettingRows, SettingState, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
+use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
@@ -35,9 +35,8 @@ pub fn hermes_matrix_dot(url: Option<Option<&str>>) -> Dot {
     }
 }
 
-use crate::living::BuiltinSecret;
 use maud::PreEscaped;
-use xenia_kit::composite::{SecretTile, SecretTileField, SecretTileFieldKind, SecretTileSeats, SecretTiles};
+use xenia_kit::keys_modal::{YourKeysBody, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, KeyDeleteAction};
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
@@ -263,7 +262,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 (crate::notifications::modal(&state.notifications))
                 (indicator_dialog())
                 (restart_dialog())
-                (secrets_dialog(state))
+                (secrets_dialog())
                 (git_identity_dialog())
                 (admin_password_dialog())
                 (hermes_matrix_dialog())
@@ -560,12 +559,14 @@ fn restart_dialog() -> Markup {
     dialog.render()
 }
 
-fn secrets_dialog(state: &Document) -> Markup {
+fn secrets_dialog() -> Markup {
+    let mut seats = modal_seats("data-secret-modal-backdrop");
+    seats.dialog.push(marker("data-keys-modal"));
     let mut dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
-        "Secrets", DialogSize::Large, html! {
-            p { "Use your saved keys in local scripts with " code { "cli.py keyman secret get <name> --raw" } "." }
-            (secret_tiles(state))
-        }).with_seats(modal_seats("data-secret-modal-backdrop"));
+        "Your Keys", DialogSize::Large, html! {
+            p data-secrets-feedback role="status" aria-live="polite" {}
+            div id="secrets-modal-slot" data-secrets-slot {}
+        }).with_seats(seats);
     dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
     dialog.render()
 }
@@ -664,121 +665,56 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
     tile
 }
 
-fn secret_seats() -> SecretTileSeats {
-    SecretTileSeats { word: vec![marker("data-secret-word")], feedback: vec![marker("data-secret-feedback")], ..Default::default() }
-}
-
-fn compact_secret_tile(mut tile: SecretTile, can_delete: bool) -> Markup {
-    tile.form.seats.push(marker("data-secret-collapsible"));
-    let disabled = tile.action.disabled;
-    let actions = html! {
-        div class="ui-secret-tile__actions" {
-            button type="button" class="ui-button" data-secret-edit disabled[disabled] { (&tile.action.text) }
-            button type="submit" class="ui-button" data-secret-submit disabled[disabled] { "Save" }
-            button type="button" class="ui-button" data-secret-cancel disabled[disabled] { "Cancel" }
-            @if can_delete {
-                button type="button" class="ui-button ui-button--danger" data-secret-delete disabled[disabled] { "Delete" }
-            }
-        }
+pub fn render_your_keys_body(state: &Document) -> Markup {
+    let secret_kind = |minlength, maxlength| KeyFormKind::SecretValue {
+        value_name: "value".into(), value_label: "New Key Value".into(),
+        verify_label: "Verify New Key Value".into(), minlength, maxlength,
     };
-    // The pinned kit always emits one button and has no actions slot.
-    let button = tile.action.render().into_string();
-    let mut markup = tile.render().into_string();
-    let start = markup.find(&button).expect("SecretTile submit action");
-    markup.replace_range(start..start + button.len(), &actions.into_string());
-    if disabled {
-        // Keep the kit-rendered inputs disabled even before JavaScript runs.
-        markup = markup.replace("<input ", "<input disabled ");
-    }
-    PreEscaped(markup)
-}
-
-fn builtin_tile(entry: &BuiltinSecret, state: &Document) -> SecretTile {
-    let name = entry.display.name.as_deref().unwrap_or("");
-    let door = entry.declared_door();
-    let field = door.and_then(|door| entry.write_field(door));
-    let disabled = name.is_empty() || field.is_none();
-    let mut form_seats = vec![data("data-secret-form", "builtin".into()), data("data-secret-name", name.into())];
-    let mut seats = secret_seats();
-    let mut posture = SettingState::Unset;
-    let status = if disabled {
-        form_seats.push(marker("data-secret-disabled"));
-        Some(if door.is_none() { "This box has no door for it" } else { "This secret can’t be set on this box." }.into())
-    } else {
-        let reading = match entry.posture.as_deref() {
-            Some("forge") => Some(("forge.summary", "forge.token_present", "forge.reachable", &state.forge.summary,
-                state.forge.token_present, state.forge.reachable)),
-            Some("woodpecker") => Some(("woodpecker.summary", "woodpecker.token_present", "woodpecker.unit_active", &state.woodpecker.summary,
-                state.woodpecker.token_present, state.woodpecker.unit_active)),
-            _ => None,
+    let mut entries = Vec::new();
+    for (index, entry) in state.secrets.builtin.iter().enumerate() {
+        let Some(name) = entry.display.name.as_deref() else { continue };
+        let (present, summary) = match entry.posture.as_deref() {
+            Some("forge") => (state.forge.token_present, Some(&state.forge.summary)),
+            Some("woodpecker") => (state.woodpecker.token_present, Some(&state.woodpecker.summary)),
+            _ => (None, None),
         };
-        reading.map(|(summary, present, ready, status, token_present, connected)| {
-            seats.status.push(data("data-bind", summary.into()));
-            form_seats.push(data("data-bind-attr", format!("data-secret-present:{present},data-secret-ready:{ready}")));
-            if let Some(present) = token_present { form_seats.push(data("data-secret-present", present.to_string())); }
-            if let Some(ready) = connected { form_seats.push(data("data-secret-ready", ready.to_string())); }
-            if token_present == Some(true) && connected == Some(true) { posture = SettingState::Ok; }
-            status.clone()
-        })
-    };
-    SecretTile {
-        label: entry.display.label.clone().or_else(|| entry.display.name.clone()).unwrap_or_else(|| "Secret".into()),
-        about: entry.display.about.clone(), status, state: posture,
-        word: Some(if matches!(posture, SettingState::Ok) { "OK" } else { "Not set" }.into()),
-        fields: vec![SecretTileField { field: SettingField {
-            name: entry.field.as_deref().unwrap_or("value").into(), minlength: entry.min, maxlength: entry.max,
-            new_password: entry.new_password.unwrap_or(false),
-        }, ..Default::default() }],
-        action: Button { disabled, ..Button::new("Set") },
-        form: SettingForm { action: format!("/secret/{name}"), seats: form_seats }, seats,
+        let about = entry.display.about.clone().or_else(|| summary.filter(|text| !text.is_empty()).cloned());
+        entries.push(KeyEntry {
+            id: format!("builtin-{index}"), label: entry.display.label.clone().unwrap_or_else(|| name.into()),
+            about, state: if present == Some(true) { KeyEntryState::Set } else { KeyEntryState::Unset },
+            status_label: None, prompt: None,
+            form_kind: secret_kind(entry.min.map(usize::from), entry.max.map(usize::from)),
+            form: KeyFormTarget { action: Some(format!("/secret/{name}")), submit_label: "Save".into(),
+                seats: vec![data("data-keys-kind", "builtin".into()), data("data-keys-name", name.into())], ..Default::default() },
+            delete: None, tile_seats: vec![],
+        });
     }
-}
-
-fn secret_field(name: &str, label: &str, kind: SecretTileFieldKind) -> SecretTileField {
-    SecretTileField {
-        field: SettingField { name: name.into(), ..Default::default() },
-        label: Some(label.into()), kind, ..Default::default()
+    for (index, entry) in state.secrets.named.iter().enumerate() {
+        let Some(name) = entry.name.as_deref() else { continue };
+        entries.push(KeyEntry {
+            id: format!("named-{index}"), label: entry.label.clone().unwrap_or_else(|| name.into()),
+            about: entry.about.clone(), state: KeyEntryState::Set, status_label: None, prompt: None,
+            form_kind: secret_kind(None, None),
+            form: KeyFormTarget { action: Some("/keyman/secret".into()), submit_label: "Save".into(),
+                hidden_fields: vec![("name".into(), name.into()), ("about".into(), entry.about.clone().unwrap_or_default())],
+                seats: vec![data("data-keys-kind", "named".into())], ..Default::default() },
+            delete: Some(KeyDeleteAction { label: "Delete".into(), confirm: Some(format!("Delete the key {name}?")),
+                action: Some("/keyman/secret/delete".into()), hidden_fields: vec![("name".into(), name.into())],
+                seats: vec![data("data-keys-delete-name", name.into())], ..Default::default() }),
+            tile_seats: vec![],
+        });
     }
-}
-
-pub fn builtin_secret_tiles(state: &Document) -> Markup {
-    html! {
-        @for entry in &state.secrets.builtin { (compact_secret_tile(builtin_tile(entry, state), false)) }
-    }
-}
-
-fn secret_tiles(state: &Document) -> Markup {
-    let value_field = || secret_field("value", "Value", SecretTileFieldKind::Password);
-    let named = SecretTile {
-        about: Some(String::new()), word: Some("Saved".into()), fields: vec![value_field()],
-        action: Button::new("Replace"), seats: secret_seats(),
-        form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "named".into()),
-            data("data-bind-attr", "data-secret-name:name,data-secret-label:label,data-secret-about:about".into())] },
-        ..Default::default()
+    let add = KeyEntry {
+        id: "add".into(), label: "Add a key".into(), about: Some("Store a personal key for your scripts".into()),
+        state: KeyEntryState::Unset, status_label: None,
+        prompt: Some("Add a new key to your vault. If the name already exists, this replaces it.".into()),
+        form_kind: KeyFormKind::AddKey { name_field: "name".into(), about_field: "about".into(), value_field: "value".into(), name_pattern: None },
+        form: KeyFormTarget { action: Some("/keyman/secret".into()), submit_label: "Add Key".into(),
+            seats: vec![data("data-keys-kind", "add".into())], ..Default::default() },
+        delete: None, tile_seats: vec![],
     };
-    let any = SecretTile {
-        label: "Any named key".into(), about: Some("Save a value under a name. Using the same owner name replaces it.".into()),
-        fields: vec![secret_field("name", "Name", SecretTileFieldKind::Text),
-            secret_field("about", "What it’s for (optional)", SecretTileFieldKind::Text), value_field()],
-        action: Button::new("Add"), seats: secret_seats(),
-        form: SettingForm { action: "/keyman/secret".into(), seats: vec![data("data-secret-form", "any".into())] },
-        ..Default::default()
-    };
-    let tail = html! {
-        div data-secret-builtins data-secret-version=[state.secrets.builtin_version.as_deref()]
-            data-bind-attr="data-secret-version:secrets.builtin_version" { (builtin_secret_tiles(state)) }
-        div data-secret-named data-bind-each="secrets.named" data-bind-key="name" { template { (compact_secret_tile(named, true)) } }
-        (compact_secret_tile(any, false))
-    };
-    let mut grid = SecretTiles { label: "Secrets".into(), tiles: Vec::new() }.render().into_string();
-    // The pinned kit has no tail slot. Insert the projection and final tile
-    // at its closing boundary, without building any kit markup here.
-    let end = grid.strip_suffix("</div>").expect("SecretTiles grid root").len();
-    grid.insert_str(end, &tail.into_string());
-    html! {
-        p role="status" data-bind-show="secrets.reading" hidden[!state.secrets.reading] { "Reading this box's secrets…" }
-        (PreEscaped(grid))
-    }
+    YourKeysBody { blurb: "These are your appliance and personal vault keys. Values are never shown back to you.".into(),
+        cli_hint: Some("cli.py keyman secret get <name> --raw".into()), entries, add_entry: Some(add), ..Default::default() }.render()
 }
 
 fn admin_tabs(state: &Document) -> SubTabs {
@@ -838,7 +774,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
                     div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-secrets-title" { "Secrets & Access" } }
                         div class="noesis-admin-pills" {
-                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Secrets") }) }
+                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Your Keys") }) }
                             div data-admin-password-open {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                             }
@@ -1583,7 +1519,7 @@ const LIBRARY: &[&str] = &[
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css",
     "_update-history.css", "_update-modules.css", "_block-gauge.css", "_scale-strip.css",
     "_notification-tile.css",
-    "_secret-tile.css",
+    "_keys-modal.css",
     "_badge.css",
     "_breadcrumbs.css",
     "_bubble-card.css",
