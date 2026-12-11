@@ -166,6 +166,7 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 }
 [data-backups-node] > [data-node-first] { font-weight: 600; }
 [data-backups-node] > [data-node-second], [data-backups-link] { color: var(--text-secondary); font-size: var(--font-size-sm); }
+[data-backups-node] > [data-node-second] { overflow-wrap: anywhere; }
 [data-backups-node] > :empty { display: none; }
 [data-backups-link] { display: grid; align-content: center; gap: var(--theme-spacing-xs); text-align: center; }
 [data-backups-arrow] { position: relative; display: block; block-size: .65rem; color: var(--accent); }

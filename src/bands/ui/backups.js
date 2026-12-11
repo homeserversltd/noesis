@@ -18,6 +18,7 @@
   const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
   const boxNode = pane.querySelector('[data-backups-node="box"]');
   const boxName = boxNode.querySelector('[data-node-first]'), boxFolders = boxNode.querySelector('[data-node-second]');
+  const homeserverDest = pane.querySelector('[data-backups-node="homeserver"] [data-node-second]');
   const driveNode = pane.querySelector('[data-backups-node="drive"]');
   const drivePresence = driveNode.querySelector('[data-node-second]');
   const driveState = pane.querySelector('[data-backups-drive-state]'), driveMark = pane.querySelector('[data-backups-drive-mark]');
@@ -206,6 +207,7 @@
     driveTurn++; asksTurn++;
     cardRead = false; drivePresent = null; seenCount = askCount = 0;
     boxName.textContent = boxFolders.textContent = drivePresence.textContent = '';
+    homeserverDest.textContent = '';
     delete driveNode.dataset.nodeState;
     drive.replaceChildren();
     drawMark(driveState);
@@ -328,6 +330,10 @@
     ]);
     const relativePath = value => typeof value === 'string' && value.length > 0 && !value.startsWith('/');
     const fullPath = value => typeof value === 'string' && value.startsWith('/');
+    function projectDestination(result) {
+      const dest = result.value?.destination;
+      homeserverDest.textContent = result.ok && fullPath(dest) ? dest : '';
+    }
     let saved = null, draft = null, copyRecord = null;
     let linked;
     let selectionTurn = 0, recordTurn = 0, viewTurn = 0, linkTurn = 0, showing = false;
@@ -395,6 +401,7 @@
       try {
         const result = await post(selectionPath, {action: 'get'});
         if (!inView() || selectionTurn !== turn) return;
+        projectDestination(result);
         // Older folders replies omit linked. An outstanding read is not newer
         // than a link success or a copy that discovers an unlinked box.
         if (linkTurn === linkRead && result.ok && typeof result.value?.linked === 'boolean') {
@@ -402,7 +409,10 @@
         }
         projectSaved(selected(result), result.forbidden ? renew : readFailed, 'refusal');
       } catch (_) {
-        if (inView() && selectionTurn === turn) line(selection, readFailed, 'refusal');
+        if (inView() && selectionTurn === turn) {
+          homeserverDest.textContent = '';
+          line(selection, readFailed, 'refusal');
+        }
       }
     }
 
@@ -599,6 +609,7 @@
       try {
         const result = await post(selectionPath, {action: 'set', folders: [...editing.folders.keys()]});
         if (draft !== editing || !inView()) return;
+        projectDestination(result);
         const folders = selected(result);
         if (folders !== null) {
           selectionTurn++;
@@ -612,6 +623,7 @@
         }
       } catch (_) {
         if (draft === editing && inView()) {
+          homeserverDest.textContent = '';
           selectionTurn++;
           projectSaved(null, saveFailed, 'refusal'); line(saveFeedback, saveFailed, 'refusal');
         }
@@ -707,6 +719,7 @@
       }
     });
     function leave() {
+      homeserverDest.textContent = '';
       if (!showing) return;
       showing = false;
       linked = undefined;
