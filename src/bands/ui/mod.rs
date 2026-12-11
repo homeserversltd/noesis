@@ -1320,6 +1320,7 @@ fn update_modals() -> Markup {
     use xenia_kit::ux::{DialogSeats, Select, SelectOption};
 
     let bubble = UpdateModuleBubble {
+        repo: Some(String::new()),
         summary: Some(String::new()),
         input_seats: vec![marker("data-update-module-enabled")],
         ..Default::default()

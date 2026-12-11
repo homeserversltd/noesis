@@ -442,7 +442,6 @@
     }
     return { status };
   }
-  const CORE_SYZYGY_MODULES = new Set(['harmonia', 'caduceus', 'sbin', 'documentation', 'keyman', 'coronatio', 'noesis', 'rebis']);
   const modulesCore = breakerFrame.querySelector('.ui-update-modules__grid');
   const modulesOtherSection = modulesModal.querySelector('.ui-update-modules__other');
   const modulesOther = modulesOtherSection.querySelector('.ui-update-modules__grid');
@@ -556,13 +555,15 @@
     const core = [], other = [];
     const template = modulesModal.querySelector('template[data-update-module-row]');
     for (const module of modules ?? []) {
-      const isCore = CORE_SYZYGY_MODULES.has(module.id) || Boolean(safeModules?.includes(module.id));
+      const isCore = typeof module.in_syzygy === 'boolean' ? module.in_syzygy : Boolean(safeModules?.includes(module.id));
       const safeLocked = safeOn && isCore && module.enabled === true;
       const row = template.content.firstElementChild.cloneNode(true);
       const fallback = () => module.id.replace(/-/g, ' ').replace(/\b[a-z]/g, letter => letter.toUpperCase());
       const title = (typeof module.title === 'string' && module.title.trim()) || fallback();
       row.querySelector('.ui-update-module-bubble__title').textContent = title;
       row.setAttribute('aria-label', title);
+      const repo = row.querySelector('.ui-update-module-bubble__repo');
+      if (repo) repo.textContent = (typeof module.repo === 'string' && module.repo.trim()) || module.id;
       const summary = row.querySelector('.ui-update-module-bubble__summary');
       summary.textContent = typeof module.summary === 'string' ? module.summary.trim() : '';
       summary.hidden = !summary.textContent;
