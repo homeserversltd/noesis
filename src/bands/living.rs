@@ -67,6 +67,33 @@ pub struct Indicator {
     pub icon_path: String, pub is_power: bool, pub reading: String,
 }
 #[derive(Clone, Serialize, PartialEq)]
+pub struct InternetObservation {
+    pub status: String,
+    pub signal: Option<String>,
+}
+impl InternetObservation {
+    fn from_sample(sample: &Value) -> Result<Self, String> {
+        let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
+        Ok(Self {
+            status: internet.get("status").and_then(Value::as_str).unwrap_or("Unavailable").into(),
+            signal: internet.get("firstMissingSignal").and_then(Value::as_str)
+                .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned),
+        })
+    }
+    fn indicator(&self) -> Indicator {
+        let (class, word) = match self.status.as_str() {
+            "Running" | "running" | "up" | "connected" | "online" => ("ok ", "connected"),
+            "partial" | "needs-login" => ("warn ", "partial"),
+            "Stopped" | "stopped" | "down" | "disconnected" | "offline" => ("error ", "disconnected"),
+            _ => ("", "no reading"),
+        };
+        Indicator { id: "internet".into(), class_name: format!("indicator {class}internet-indicator"),
+            label: format!("Internet: {word}"),
+            icon_path: "M7 2h2v5h2V2h2v5h2V2h2v7a5 5 0 0 1-4 4.9V17h3v2h-3v3h-2v-3H8v-2h3v-3.1A5 5 0 0 1 7 9V2z".into(),
+            is_power: false, reading: String::new() }
+    }
+}
+#[derive(Clone, Serialize, PartialEq)]
 pub struct Alive {
     pub value: Option<u64>,
     pub observed_at: Option<String>,
@@ -249,6 +276,7 @@ pub struct Document {
     pub alive: Alive,
     pub portals: Section<Portal>,
     pub indicators: Vec<Indicator>,
+    pub internet: Option<InternetObservation>,
     pub system: System,
     pub memory: Memory,
     pub forge: Forge,
@@ -260,6 +288,7 @@ impl Document {
     fn opening() -> Self {
         Self {
             indicators: Vec::new(),
+            internet: None,
             system: System::unavailable(),
             memory: Memory::default(),
             forge: Forge::unavailable(),
@@ -283,6 +312,7 @@ pub struct Machine {
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
     secrets_read: Mutex<()>,
+    internet_read: Mutex<()>,
     poll: Duration,
 }
 impl Machine {
@@ -291,13 +321,34 @@ impl Machine {
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
-            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), poll })
+            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), internet_read: Mutex::new(()), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_woodpecker(&self) { self.woodpecker_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub async fn refresh_internet(&self) -> Result<InternetObservation, String> {
+        // Serialize demand reads so an older reply cannot replace a later one.
+        let _read = self.internet_read.lock().await;
+        let sample = self.client.post_read(caduceus::STATS, Some(serde_json::json!({"refresh_internet": true}))).await?;
+        let observation = InternetObservation::from_sample(&sample)?;
+        self.current.send_if_modified(|current| {
+            let indicator = observation.indicator();
+            if current.internet.as_ref() == Some(&observation)
+                && current.indicators.iter().any(|row| row == &indicator) { return false; }
+            let document = Arc::make_mut(current);
+            document.internet = Some(observation.clone());
+            if let Some(row) = document.indicators.iter_mut().find(|row| row.id == "internet") {
+                *row = indicator;
+            } else {
+                let index = usize::from(document.indicators.first().is_some_and(|row| row.id == "tailscale"));
+                document.indicators.insert(index, indicator);
+            }
+            true
+        });
+        Ok(observation)
+    }
     pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
         self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
     }
@@ -348,6 +399,14 @@ impl Machine {
         self.current.send_if_modified(|current| {
             // The periodic observation may have started before a register read.
             document.secrets = current.secrets.clone();
+            // A periodic read may have started before a demand observation.
+            // Never let its cached internet block replace the newer truth.
+            if let Some(internet) = &current.internet {
+                document.internet = Some(internet.clone());
+                document.indicators.retain(|row| row.id != "internet");
+                let index = usize::from(document.indicators.first().is_some_and(|row| row.id == "tailscale"));
+                document.indicators.insert(index, internet.indicator());
+            }
             if **current == document { return false; }
             *current = Arc::new(document);
             true

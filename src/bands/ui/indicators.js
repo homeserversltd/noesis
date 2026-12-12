@@ -278,7 +278,7 @@
     const requestGeneration = generation;
     const requestWriteVersion = powerWriteVersion;
     try {
-      const response = await fetch('/indicator-panels', { cache: 'no-store' });
+      const response = await fetch(selected === 'internet' ? '/indicator-panels?kind=internet' : '/indicator-panels', { cache: 'no-store' });
       if (!response.ok) throw new Error('unavailable');
       const data = await response.json();
       // A pre-write Power read must not overwrite a confirmed factor.
@@ -312,6 +312,12 @@
   });
   document.addEventListener('click', event => {
     if (event.target.closest('[data-speed-test]')) { runSpeedTest(); return; }
+    const internetRefresh = event.target.closest('[data-internet-refresh]');
+    if (internetRefresh && selected === 'internet' && !busy) {
+      internetRefresh.disabled = true;
+      refresh().finally(() => { internetRefresh.disabled = false; });
+      return;
+    }
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
     selected = chip.dataset.indicator; opener = chip; generation++;
@@ -320,8 +326,13 @@
     if (!modal.open) modal.showModal();
     refresh();
   });
-  document.addEventListener('noesis:projected', () => { if (selected) refresh(); });
+  document.addEventListener('noesis:projected', () => {
+    if (selected === 'internet') {
+      const status = content.querySelector('[data-indicator-status]');
+      if (status) for (const name of ['connected', 'disconnected', 'partial']) status.classList.toggle(name, status.textContent === name);
+    } else if (selected) refresh();
+  });
   document.addEventListener('noesis:admin-exit', () => { if (selected === 'power-meter') close(); });
-  document.addEventListener('visibilitychange', () => { if (selected && !document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => { if (selected && selected !== 'internet' && !document.hidden) refresh(); });
   window.addEventListener('pagehide', close);
 })();

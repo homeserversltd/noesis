@@ -1,7 +1,7 @@
 use crate::{caduceus, living::Machine, ui};
 use axum::{
     body::Bytes,
-    extract::{DefaultBodyLimit, MatchedPath, Path, State, Request},
+    extract::{DefaultBodyLimit, MatchedPath, Path, Query, State, Request},
     http::{header, HeaderMap, Method, StatusCode},
     response::{sse::Event, IntoResponse, Response, Sse},
     routing::{get, post, put}, middleware::{self, Next}, Json, Router,
@@ -236,6 +236,7 @@ async fn index(State(machine): State<Arc<Machine>>) -> Response {
     machine.refresh_forge();
     machine.refresh_notifications();
     machine.refresh_woodpecker();
+    let _ = machine.refresh_internet().await;
     let _ = machine.refresh_secrets().await;
     page(ui::document(&machine.snapshot(), gate_unavailable), StatusCode::OK)
 }
@@ -394,7 +395,13 @@ async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> 
     (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
-async fn indicator_panels(State(machine): State<Arc<Machine>>) -> Response {
+async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Query<BTreeMap<String, String>>) -> Response {
+    if query.get("kind").is_some_and(|kind| kind == "internet") {
+        return match machine.refresh_internet().await {
+            Ok(internet) => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(json!({"internet": internet}))).into_response(),
+            Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Unavailable. Please try again."}))).into_response(),
+        };
+    }
     let result = async {
         let sample = machine.client.post_read(caduceus::STATS, None).await?;
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;

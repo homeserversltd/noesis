@@ -508,8 +508,10 @@ fn indicator_dialog() -> Markup {
             template data-indicator-template="internet" {
                 div class="internet-status-modal" data-indicator-body="internet" {
                     div class="status-section" {
-                        p class="status-text" data-indicator-status {}
-                        p data-internet-signal data-admin-only hidden {}
+                        p class="status-text" data-indicator-status data-bind="internet.status" {}
+                        p data-internet-signal data-admin-only data-bind="internet.signal" data-bind-show="internet.signal" hidden {}
+                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
+                            seats: vec![marker("data-internet-refresh")], ..Button::new("Refresh") })
                     }
                     div class="speed-test-section" data-admin-only {
                         (Button { button_type: true, seats: vec![marker("data-speed-test")],
