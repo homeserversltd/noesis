@@ -113,8 +113,8 @@
       default: return fallback;
     }
   }
-  async function read(kind) {
-    const response = await fetch(`/memory/${kind}`, { cache: 'no-store' });
+  async function read(kind, headers = {}) {
+    const response = await fetch(`/memory/${kind}`, { cache: 'no-store', headers });
     const value = await response.json();
     return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
   }
@@ -154,7 +154,7 @@
     if (!active() || kanbanChanging || kanbanDirty) return;
     const turn = ++kanbanTurn;
     kanbanReading = true; syncKanban();
-    const result = await read('hermes-kanban-manager').catch(() => null);
+    const result = await read('hermes-kanban-manager', window.noesisAttendanceHeaders?.() || {}).catch(() => null);
     if (!active() || turn !== kanbanTurn || kanbanChanging) return;
     kanbanReading = false;
     if (!result?.ok || !renderKanban(kanbanReceipt(result.value))) {

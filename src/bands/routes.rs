@@ -657,8 +657,8 @@ fn memory_reply(result: Result<caduceus::Reply, String>) -> Response {
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"memory-unavailable"}))).into_response(),
     }
 }
-async fn memory_hermes_kanban_manager_read(State(machine): State<Arc<Machine>>) -> Response {
-    memory_reply(machine.client.post_read_reply(caduceus::HERMES_KANBAN_MANAGER, Some(json!({}))).await)
+async fn memory_hermes_kanban_manager_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    memory_proxy(&machine, Method::POST, caduceus::HERMES_KANBAN_MANAGER, Some(json!({}).to_string().into_bytes()), &headers).await
 }
 async fn memory_hermes_kanban_manager_set(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) {
