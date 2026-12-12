@@ -80,6 +80,7 @@ pub const HERMES_MATRIX_READ: &str = "/api/v1/hermes/matrix/read-hermes-matrix-c
 pub const HERMES_MATRIX_CONNECT: &str = "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver";
 pub const HERMES_LOCAL_BRAIN_READ: &str = "/api/v1/hermes/model/read-hermes-local-brain";
 pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-brain";
+pub const HERMES_KANBAN_MANAGER: &str = "/api/v1/hermes/kanban/manager";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
@@ -243,6 +244,8 @@ impl Client {
         if path == ADMIN_PASSWORD { request = request.timeout(Duration::from_secs(310)); }
         // The staff's optional gateway restart can take up to 15 seconds.
         if path == HERMES_LOCAL_BRAIN_SET { request = request.timeout(Duration::from_secs(20)); }
+        // The manager chord may use its full 120-second deadline.
+        if path == HERMES_KANBAN_MANAGER { request = request.timeout(Duration::from_secs(125)); }
         // The read can probe the Matrix runtime; connect can also verify the token,
         // install the runtime (up to 180 seconds), and restart the gateway.
         if path == HERMES_MATRIX_READ { request = request.timeout(Duration::from_secs(15)); }

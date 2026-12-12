@@ -4,7 +4,7 @@ use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
-use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats};
+use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
@@ -1215,6 +1215,25 @@ fn memory_panel(state: &Document) -> Markup {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
         div class="memory-layout" {
+            (PaneFrame {
+                tone: PaneTone::Info,
+                title: Some("Task board automation".into()),
+                seats: vec![marker("data-memory-kanban"), data("data-memory-pane", "kanban".into())],
+                body: html! {
+                    p data-memory-kanban-status role="status" aria-live="polite" { "Checking…" }
+                    (Choice {
+                        name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
+                        options: vec![
+                            ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
+                            ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
+                            ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
+                        ], ..Default::default()
+                    })
+                    (Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true,
+                        seats: vec![marker("data-memory-kanban-save")], ..Button::new("Save") })
+                    p data-memory-kanban-feedback role="status" aria-live="polite" {}
+                }, ..Default::default()
+            })
             div class="memory-panes" {
                 section class="ui-pane-frame" data-pane-tone="accent" data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
                     div class="memory-pane__head ui-pane-frame__head" {

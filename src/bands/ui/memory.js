@@ -12,6 +12,11 @@
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
+  const kanban = panel.querySelector('[data-memory-kanban]');
+  const kanbanStatus = kanban.querySelector('[data-memory-kanban-status]');
+  const kanbanFeedback = kanban.querySelector('[data-memory-kanban-feedback]');
+  const kanbanSave = kanban.querySelector('[data-memory-kanban-save]');
+  const kanbanChoices = [...kanban.querySelectorAll('input[name="kanban-manager"]')];
   const revision = panel.querySelector('[data-memory-revision]');
   const memoryMaxPane = panel.querySelector('[data-memory-longterm]');
   const editionState = panel.querySelector('[data-memory-longterm-state]');
@@ -74,6 +79,7 @@
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
   let visit = 0;
   let hermesBrain = null, hermesReading = true;
+  let kanbanPosition = null, kanbanReading = true, kanbanChanging = false, kanbanDirty = false, kanbanTurn = 0;
   let previewRow = null, edition = null;
   let napRead = 0, napEnabled = false, napChanging = false;
   let napOpening = 0, napFilterRead = 0;
@@ -89,6 +95,8 @@
     visit++;
     generation++; current = null; pendingRevision = null;
     hermesBrain = null; hermesReading = true;
+    kanbanTurn++; kanbanPosition = null; kanbanReading = true; kanbanDirty = false;
+    kanbanChoices.forEach(choice => { choice.checked = false; });
     resetNapOpening();
     renderEdition(null);
     pointing.clear();
@@ -109,6 +117,53 @@
     const response = await fetch(`/memory/${kind}`, { cache: 'no-store' });
     const value = await response.json();
     return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
+  }
+  function kanbanReceipt(value) {
+    const rows = [...(Array.isArray(value?.finally) ? value.finally : []),
+      ...(Array.isArray(value?.stages) ? value.stages : [])];
+    const stage = id => rows.find(row => row?.stage_id === id)?.receipt;
+    const sources = [stage('after'), value, stage('before')].filter(row => row && typeof row === 'object');
+    const field = key => sources.map(row => row[key] ?? row.values?.[key] ?? row.observed?.[key] ?? row.readback?.[key])
+      .find(item => item !== undefined && item !== null);
+    return {position: field('position'), dispatch_in_gateway: field('dispatch_in_gateway'), routine_enabled: field('routine_enabled')};
+  }
+  function kanbanSignal(value) {
+    const rows = [...(Array.isArray(value?.finally) ? value.finally : []), ...(Array.isArray(value?.stages) ? value.stages : [])];
+    return [value, ...rows.map(row => row?.receipt)].map(row => row?.firstMissingSignal || row?.signal)
+      .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim())?.slice(0, 160);
+  }
+  function renderKanban(state) {
+    const names = {ours: 'HomeSI Orchestrator', theirs: 'Hermes Built-in', none: 'Off'};
+    if (!['ours', 'theirs', 'none', 'mixed'].includes(state.position)) return false;
+    kanbanPosition = state.position;
+    kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });
+    kanbanDirty = false;
+    const details = [];
+    if (typeof state.dispatch_in_gateway === 'boolean') details.push(`Hermes dispatcher ${state.dispatch_in_gateway ? 'on' : 'off'}`);
+    if (typeof state.routine_enabled === 'boolean') details.push(`HomeSI automation ${state.routine_enabled ? 'on' : 'off'}`);
+    setText(kanbanStatus, state.position === 'mixed' ? 'Mixed — choose a mode and Save to reconcile.'
+      : `Current: ${names[state.position]}${details.length ? ` · ${details.join(' · ')}` : ''}`);
+    return true;
+  }
+  function syncKanban() {
+    const choice = kanbanChoices.find(item => item.checked);
+    kanbanChoices.forEach(item => { item.disabled = !active() || kanbanReading || kanbanChanging; });
+    kanbanSave.disabled = !active() || kanbanReading || kanbanChanging || !choice || !kanbanPosition || choice.value === kanbanPosition;
+  }
+  async function refreshKanban() {
+    if (!active() || kanbanChanging || kanbanDirty) return;
+    const turn = ++kanbanTurn;
+    kanbanReading = true; syncKanban();
+    const result = await read('hermes-kanban-manager').catch(() => null);
+    if (!active() || turn !== kanbanTurn || kanbanChanging) return;
+    kanbanReading = false;
+    if (!result?.ok || !renderKanban(kanbanReceipt(result.value))) {
+      kanbanPosition = null;
+      kanbanChoices.forEach(choice => { choice.checked = false; });
+      const signal = kanbanSignal(result?.value);
+      setText(kanbanStatus, signal ? `Task board status unavailable: ${signal}` : 'Task board status is unavailable. Please try again.');
+    }
+    syncKanban();
   }
   const isNapStatus = value => value?.registration === null || typeof value?.registration?.enabled === 'boolean';
   const isFilterObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -705,6 +760,7 @@ ${napFilterInput.value}`;
       hermesReading = false;
       syncActions();
     });
+    refreshKanban();
     // The edition and Nap reads do not wait on a graphics-card or shelf read.
     const memory = read('memory').catch(() => ({ok: false})).then(result => {
       if (!active() || turn !== generation) return;
@@ -743,6 +799,32 @@ ${napFilterInput.value}`;
         ? 'Admin Mode did not authorize this change.' : sentence(value, unavailable);
       return {value, error, status: response.status};
     } catch (_) { return {error: unavailable}; }
+  }
+  async function saveKanban() {
+    const choice = kanbanChoices.find(item => item.checked);
+    if (kanbanSave.disabled || !choice) return;
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    const selected = visit, position = choice.value;
+    kanbanChanging = true; ++kanbanTurn; syncKanban();
+    setText(kanbanFeedback, 'Saving task board automation…');
+    try {
+      const {value, error} = await memoryAction('/memory/hermes-kanban-manager', 'POST', {position}, attendance,
+        'Could not confirm the task board change.', value => value?.ok === true && ['ours', 'theirs', 'none', 'mixed'].includes(kanbanReceipt(value).position));
+      if (!active() || selected !== visit) return;
+      if (error) {
+        const signal = kanbanSignal(value);
+        setText(kanbanFeedback, signal ? `${error} (${signal})` : error);
+      } else {
+        const state = kanbanReceipt(value);
+        renderKanban(state);
+        setText(kanbanFeedback, state.position === position ? 'Task board automation saved.'
+          : 'The reported mode differs from your selection. Please check the status.');
+      }
+    } finally {
+      kanbanChanging = false; syncKanban();
+      if (active() && selected !== visit) refreshKanban();
+    }
   }
   async function setHermesBrain() {
     const requested = hermesToggle.checked;
@@ -946,6 +1028,11 @@ ${napFilterInput.value}`;
     if (opener) dialog.addEventListener('close', () => { if (active() && !dialog.open && !opener.closest('[hidden]')) opener.focus(); });
   }
   hermesToggle.addEventListener('change', setHermesBrain);
+  kanban.addEventListener('change', event => {
+    if (!kanbanChoices.includes(event.target)) return;
+    kanbanDirty = event.target.value !== kanbanPosition; setText(kanbanFeedback, ''); syncKanban();
+  });
+  kanbanSave.addEventListener('click', saveKanban);
   napToggle.addEventListener('change', setNapAutomatic);
   napRun.addEventListener('click', runNap);
   memoryMaxDialog.addEventListener('close', () => { if (!memoryMaxDialog.open) resetNapOpening(); });

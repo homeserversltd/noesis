@@ -97,6 +97,7 @@
       "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver",
       "/api/v1/hermes/model/read-hermes-local-brain",
       "/api/v1/hermes/model/set-hermes-local-brain",
+      "/api/v1/hermes/kanban/manager",
       "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
       "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",
       "/api/v1/appliance/harmonia-pending-interactables/set-one-harmonia-interactable-silenced-on-by-its-id",

@@ -83,6 +83,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         // Literal paths take precedence over /memory/{kind}.
         .route("/memory/hermes-local-brain", get(memory_hermes_local_brain_read).post(memory_hermes_local_brain_set))
+        .route("/memory/hermes-kanban-manager", get(memory_hermes_kanban_manager_read).post(memory_hermes_kanban_manager_set))
         .route("/memory/nap", post(memory_nap).get(|State(machine): State<Arc<Machine>>| async move {
             memory_read(&machine, "nap").await
         }).put(memory_nap_toggle))
@@ -180,7 +181,7 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     match stage(&machine).await {
         Ok(true) if restart_route || power_route => action_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
         Ok(true) if route == Some("/hermes-matrix") => hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
-        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/update/modules")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
+        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/memory/hermes-kanban-manager" | "/update/modules")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
         Ok(false) | Err(_) => next.run(request).await,
     }
@@ -655,6 +656,21 @@ fn memory_reply(result: Result<caduceus::Reply, String>) -> Response {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"memory-unavailable"}))).into_response(),
     }
+}
+async fn memory_hermes_kanban_manager_read(State(machine): State<Arc<Machine>>) -> Response {
+    memory_reply(machine.client.post_read_reply(caduceus::HERMES_KANBAN_MANAGER, Some(json!({}))).await)
+}
+async fn memory_hermes_kanban_manager_set(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return ([(header::CACHE_CONTROL, "no-store")], refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required")).into_response();
+    }
+    let position = serde_json::from_slice::<Value>(&body).ok()
+        .and_then(|value| value.get("position").and_then(Value::as_str).map(str::to_owned));
+    let Some(position) = position.filter(|value| matches!(value.as_str(), "ours" | "theirs" | "none")) else {
+        return ([(header::CACHE_CONTROL, "no-store")], refusal(StatusCode::BAD_REQUEST, "hermes-kanban-position-invalid")).into_response();
+    };
+    let body = json!({"position":position}).to_string().into_bytes();
+    memory_proxy(&machine, Method::POST, caduceus::HERMES_KANBAN_MANAGER, Some(body), &headers).await
 }
 async fn memory_hermes_local_brain_read(State(machine): State<Arc<Machine>>) -> Response {
     memory_reply(machine.client.post_read_reply(caduceus::HERMES_LOCAL_BRAIN_READ, None).await)
