@@ -6,6 +6,7 @@ use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkb
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
+use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, StepStrip, StepStripSeats, StepItem, StepState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::present::Paragraph;
@@ -216,6 +217,20 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 }
                                 div data-backups-drive-state hidden {}
                                 template data-backups-drive-mark { (StatusMark::new(MarkTone::Idle, "None yet")) }
+                                template data-backups-drive-chiplet {
+                                    (DriveChiplet {
+                                        title: "Backup drive".into(), clickable: true,
+                                        status: Some(StatusMark::new(MarkTone::Idle, "Checking…")),
+                                        seats: DriveChipletSeats {
+                                            root: vec![marker("data-drive-chiplet")],
+                                            title: vec![marker("data-drive-title")],
+                                            subtitle: vec![marker("data-drive-subtitle")],
+                                            status: vec![marker("data-drive-status")],
+                                            meta: vec![marker("data-drive-meta")],
+                                            ..Default::default()
+                                        }, ..DriveChiplet::default()
+                                    })
+                                }
                                 template data-backups-unlock-button {
                                     (Button { button_type: true, seats: vec![marker("data-admin-only")], ..Button::new("Unlock backup drive") })
                                 }
@@ -249,6 +264,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     (backups_choice_dialog())
                     (backups_pin_dialog())
                     (backups_unlock_dialog())
+                    (backups_drive_dialog())
                     section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
                         (HeadlessDisconnect {
                             logo: Some(PreEscaped(xenia_kit::style::NOESIS_FAVICON_SVG.into())),
@@ -288,6 +304,48 @@ fn modal_seats(host: &str) -> DialogSeats {
         close: vec![marker("data-noesis-dialog-close")],
         ..Default::default()
     }
+}
+
+fn backups_drive_dialog() -> Markup {
+    let steps = StepStrip {
+        items: [("plugged", 1, "Plugged"), ("unlocked", 2, "Unlocked"),
+            ("asked", 3, "Asked"), ("active", 4, "Active")]
+            .into_iter().map(|(id, number, label)| StepItem {
+                id, number, label: label.into(), state: StepState::Pending,
+            }).collect(),
+        seats: StepStripSeats { root: Some("data-drive-steps") },
+    };
+    let form = Form {
+        method_post: true, autocomplete: Some("off".into()),
+        seats: vec![marker("data-drive-passphrase-form")],
+        body: html! {
+            (Input { label: Some("Backup drive password".into()), name: Some("passphrase".into()),
+                kind: Some("password".into()), autocomplete: Some("off".into()), required: true,
+                ..Input::default() })
+            (Button::new("Unlock"))
+        }, ..Default::default()
+    };
+    Dialog::new(DialogId::new("backups-drive").expect("static dialog id"),
+        "Backup drive", DialogSize::Medium, html! {
+            (steps)
+            p data-drive-modal-status role="status" aria-live="polite" {}
+            ul {
+                li { "Backup label: " span data-drive-check="partlabel" { "Unknown" } }
+                li { "LUKS2: " span data-drive-check="luks2" { "Unknown" } }
+                li { "Unlocked: " span data-drive-check="unlocked" { "Unknown" } }
+                li { "XFS: " span data-drive-check="xfs" { "Unknown" } }
+                li { "Mounted read-write: " span data-drive-check="mountedRw" { "Unknown" } }
+            }
+            div data-drive-passphrase hidden { (form) }
+            div data-drive-modal-actions {
+                (Button { button_type: true, seats: vec![marker("data-drive-unlock")], ..Button::new("Unlock drive") })
+                (Button { button_type: true, seats: vec![marker("data-drive-pair")], ..Button::new("Yes, Join Pool") })
+                (Button { button_type: true, seats: vec![marker("data-drive-eject")], ..Button::new("Eject safely") })
+            }
+        }).with_seats(modal_seats("data-backups-drive-modal"))
+        .with_action_row(ActionRow::new(Button::dismiss("Close"),
+            Button { button_type: true, seats: vec![marker("data-drive-check-now")], ..Button::new("Check now") }))
+        .render()
 }
 
 fn box_sync_dialog() -> Markup {
@@ -1538,6 +1596,7 @@ fn notifications_indicator(state: &crate::notifications::Notifications) -> Marku
 }
 
 const LIBRARY: &[&str] = &[
+    "_step-strip.css", "_drive-chiplet.css",
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css",
     "_update-history.css", "_update-modules.css", "_block-gauge.css", "_scale-strip.css",
     "_notification-tile.css",

@@ -18,6 +18,16 @@
   const unlockForm = unlockDialog.querySelector('[data-backups-unlock-form]');
   const unlockInput = unlockForm.querySelector('input[name="passphrase"]');
   const unlockFeedback = unlockForm.querySelector('[data-backups-unlock-feedback]');
+  const driveModal = document.querySelector('[data-backups-drive-modal]');
+  const chipletTemplate = pane.querySelector('template[data-backups-drive-chiplet]');
+  const modalStatus = driveModal.querySelector('[data-drive-modal-status]');
+  const passphraseBox = driveModal.querySelector('[data-drive-passphrase]');
+  const passphraseForm = driveModal.querySelector('[data-drive-passphrase-form]');
+  const passphraseInput = passphraseForm.querySelector('input[name="passphrase"]');
+  const unlockAction = driveModal.querySelector('[data-drive-unlock]');
+  const ejectAction = driveModal.querySelector('[data-drive-eject]');
+  const pairAction = driveModal.querySelector('[data-drive-pair]');
+  let liveCard = null, liveVerify = null, liveAsks = null, selectedDrive = null, pollTimer = null, pollBusy = false;
   let unlockDevice = null;
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
@@ -73,9 +83,10 @@
     slot.hidden = false;
   }
   function drawDriveNode() {
-    drivePresence.textContent = drivePresent === true ? 'in this box' : (drivePresent === false ? 'no drive yet' : '');
+    const locked = liveCard?.candidates?.some(item => item.hasRoleLabel === true);
+    drivePresence.textContent = drivePresent === true ? 'in this box' : locked ? 'Locked' : (drivePresent === false ? 'no drive yet' : '');
     if (drivePresent === null) delete driveNode.dataset.nodeState;
-    else driveNode.dataset.nodeState = drivePresent ? 'present' : 'absent';
+    else driveNode.dataset.nodeState = drivePresent || locked ? 'present' : 'absent';
   }
   function drawStep(step, word) {
     step.querySelector('[data-guide-mark]').textContent = word;
@@ -116,40 +127,72 @@
     drivePresent = typeof card?.present === 'boolean' ? card.present : null;
     boxName.textContent = typeof card?.box?.hostname === 'string' ? card.box.hostname : '';
     drawDriveNode();
-    drive.replaceChildren();
-    seen.replaceChildren();
-    seenCount = 0;
+    drive.replaceChildren(); seen.replaceChildren(); seenCount = 0;
     if (!cardRead) {
       line(drive, 'The backup drive is unavailable. Try again.', 'refusal');
       drawMark(driveState);
-    } else if (drivePresent === true) {
-      const transport = typeof card.transport === 'string' ? card.transport.toUpperCase() : '';
-      add(drive, 'p', [card.model || 'USB drive', sizeText(card.sizeBytes), transport].filter(Boolean).join(' · '));
-      drawDriveSpace(card);
-      drawDriveCopy(card.lastCopy);
-      const [tone, word] = card.health === 'passed' ? ['good', 'Healthy']
-        : card.health === 'failed' ? ['stopped', 'Failing'] : ['idle', 'Unknown'];
-      drawMark(driveState, driveMark, tone, word);
     } else {
-      drawMark(driveState, driveMark, 'idle', 'None yet');
-      for (const item of Array.isArray(card.candidates) ? card.candidates : []) {
-        const label = [item.model || 'USB drive', sizeText(item.sizeBytes)].filter(Boolean).join(' · ');
-        const entry = add(seen, 'li', `${label} · `);
-        line(add(entry, 'span', ''), item.hasRoleLabel === true ? 'Existing backup drive.'
-          : item.blank === true ? 'Blank, ready to format.' : 'Has files, so it will be erased when paired.');
-        if (drivePresent === false && item.hasRoleLabel === true && typeof item.device === 'string' && item.device) {
-          const button = unlockButtonTemplate.content.firstElementChild.cloneNode(true);
-          button.addEventListener('click', () => {
-            if (!viewActive() || busy) return;
-            clearDialogs(); unlockDevice = item.device; feedback.textContent = '';
-            void unlockDrive(JSON.stringify({device: unlockDevice}), false);
-          });
-          entry.appendChild(button);
+      const candidates = Array.isArray(card.candidates) ? card.candidates : [];
+      const items = drivePresent === true ? [card] : candidates;
+      seenCount = candidates.length;
+      const ask = Array.isArray(liveAsks) && liveAsks.length > 0;
+      for (const item of items) {
+        const locked = drivePresent !== true && item.hasRoleLabel === true;
+        const healthy = drivePresent === true && liveVerify?.legit === true;
+        const word = busy && locked && selectedDrive?.device === item.device ? 'Unlocking…'
+          : locked ? 'Locked' : drivePresent !== true ? (item.blank === true ? 'Blank' : 'Has files')
+          : !liveVerify ? 'Checking…' : healthy ? (card.lastCopy != null ? (card.health === 'passed' ? 'Active / Healthy' : card.health === 'failed' ? 'Active / Failing' : 'Active / Health unknown')
+            : ask ? 'Asking to pair' : liveAsks === null ? 'Checking…' : 'Ready for HomeServer') : 'Not verified';
+        const chip = chipletTemplate.content.firstElementChild.cloneNode(true);
+        chip.querySelector('[data-drive-title]').textContent = item.model || 'USB drive';
+        chip.querySelector('[data-drive-subtitle]').textContent = [sizeText(item.sizeBytes), item.transport?.toUpperCase()].filter(Boolean).join(' · ');
+        drawMark(chip.querySelector('[data-drive-status]'), driveMark, healthy ? 'good' : 'idle', word);
+        if (card.lastCopy != null && drivePresent === true) {
+          try { chip.querySelector('[data-drive-meta]').textContent = `Last copy: ${recordTime(card.lastCopy, ['ok', 'failed', 'refused'])}`; } catch (_) {}
         }
-        seenCount++;
+        chip.querySelector('button').addEventListener('click', () => {
+          if (!viewActive() || busy) return;
+          selectedDrive = item; unlockDevice = item.device || liveVerify?.device || null;
+          modalStatus.textContent = ''; passphraseBox.hidden = true; passphraseInput.value = '';
+          driveModal.showModal(); drawModal(); startDrivePoll();
+        });
+        drive.appendChild(chip);
       }
+      if (!items.length) line(drive, 'No USB drive detected.', 'empty');
+      drawMark(driveState, driveMark, 'idle', items.length ? '' : 'None yet');
     }
-    drawGuide();
+    drawGuide(); drawModal();
+  }
+  function drawModal() {
+    if (!driveModal.open) return;
+    const known = liveCard !== null && liveVerify !== null;
+    const ask = liveAsks === null ? null : liveAsks.length > 0;
+    const plugged = known ? (liveCard.present === true || !!liveVerify.device || (liveCard.candidates || []).length > 0) : null;
+    const sameDrive = !selectedDrive?.device || selectedDrive.device === liveVerify?.device;
+    const unlocked = liveVerify === null ? null : sameDrive && liveVerify.legit === true;
+    const asked = liveCard?.lastCopy != null ? true : ask;
+    const ready = known ? sameDrive && liveCard.present === true && liveVerify.legit === true : null;
+    for (const [id, value] of Object.entries({plugged, unlocked, asked, active: ready})) {
+      driveModal.querySelector(`[data-step-id="${id}"]`).dataset.stepState = value === true ? 'done' : 'pending';
+    }
+    for (const key of ['partlabel', 'luks2', 'unlocked', 'xfs', 'mountedRw']) {
+      const value = liveVerify?.checks?.[key];
+      driveModal.querySelector(`[data-drive-check="${key}"]`).textContent = value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
+    }
+    unlockAction.hidden = !selectedDrive?.hasRoleLabel || ready === true;
+    unlockAction.disabled = busy || !known;
+    unlockAction.textContent = liveVerify?.checks?.unlocked === false ? 'Re-attach' : 'Unlock drive';
+    ejectAction.hidden = ready !== true; ejectAction.disabled = busy;
+    pairAction.hidden = ask !== true; pairAction.disabled = busy;
+  }
+  function startDrivePoll() {
+    clearInterval(pollTimer);
+    const poll = async () => {
+      if (pollBusy || busy || !driveModal.open) return;
+      pollBusy = true;
+      try { await Promise.all([refreshDrive(), refreshAsks()]); } finally { pollBusy = false; }
+    };
+    void poll(); pollTimer = setInterval(poll, 2500);
   }
   function headers() {
     const attendance = window.noesisAttendanceHeaders();
@@ -180,13 +223,21 @@
     asks.replaceChildren();
     askCount = 0;
     if (state === null) {
+      liveAsks = null;
       line(add(asks, 'p', ''), 'Requests are unavailable. Try again.', 'refusal');
       drawGuide();
+      if (liveCard) displayDrive(liveCard);
       return;
     }
     const notifications = state.notifications;
+    if (!notifications || notifications.pair_observed !== true || !Array.isArray(notifications.rows) || !Array.isArray(notifications.hidden_rows)) {
+      liveAsks = null;
+      line(add(asks, 'p', ''), 'Requests are unavailable. Try again.', 'refusal');
+      drawGuide(); if (liveCard) displayDrive(liveCard); return;
+    }
     const rows = [...(notifications?.rows || []), ...(notifications?.hidden_rows || [])];
-    rows.filter(row => row.act_verb === 'pair-yes' && row.has_act === true).forEach(({id, title, body}) => {
+    liveAsks = rows.filter(row => row.act_verb === 'pair-yes' && row.has_act === true);
+    liveAsks.forEach(({id, title, body}) => {
       const item = document.createElement('div');
       const heading = add(item, 'p', title || '');
       if (!title) line(heading, 'Your HomeServer asks to use a backup drive on this box.');
@@ -197,6 +248,7 @@
       askCount++;
     });
     drawGuide();
+    if (liveCard) displayDrive(liveCard);
   }
   async function read(path) {
     try {
@@ -207,13 +259,20 @@
   async function refreshAsks() {
     if (!viewActive()) return;
     const turn = ++asksTurn, pairing = generation;
-    const state = await read('/state');
+    const state = await read('/state?backups=1');
     if (viewActive() && turn === asksTurn && pairing === generation) displayAsks(state);
   }
   async function refreshDrive() {
     const turn = ++driveTurn, pairing = generation;
-    const card = await read('/api/backups/drive-card');
-    if (viewActive() && turn === driveTurn && pairing === generation) displayDrive(card?.ok === true ? card : null);
+    const [card, verify] = await Promise.all([read('/api/backups/drive-card'), read('/api/backups/drive-verify')]);
+    const result = {card: card?.ok === true ? card : null, verify: verify?.ok === true ? verify : null};
+    if (viewActive() && turn === driveTurn && pairing === generation) {
+      liveCard = result.card; liveVerify = result.verify;
+      const candidate = result.card?.candidates?.find(item => item.device === (unlockDevice || result.verify?.device));
+      if (candidate && selectedDrive) selectedDrive = candidate;
+      displayDrive(liveCard);
+    }
+    return result;
   }
   async function refresh() {
     if (!viewActive()) return;
@@ -225,6 +284,9 @@
   function leaveDrive() {
     driveTurn++; asksTurn++;
     cardRead = false; drivePresent = null; seenCount = askCount = 0;
+    liveCard = liveVerify = liveAsks = selectedDrive = null;
+    if (driveModal.open) driveModal.close();
+    clearInterval(pollTimer); pollTimer = null; passphraseInput.value = '';
     boxName.textContent = boxFolders.textContent = drivePresence.textContent = '';
     homeserverDest.textContent = '';
     delete driveNode.dataset.nodeState;
@@ -253,33 +315,51 @@
   async function unlockDrive(body, withPassphrase) {
     const h = headers();
     if (!unlockDevice || !viewActive() || busy || !h) {
-      feedback.textContent = 'Enter Admin Mode and try again.'; return;
+      modalStatus.textContent = 'Enter Admin Mode and try again.'; return;
     }
-    const turn = generation;
-    busy = true;
+    const turn = generation, device = unlockDevice;
+    busy = true; if (liveCard) displayDrive(liveCard);
+    let receipt = null, succeeded = false;
     try {
       const response = await fetch('/backups/drive/unlock', {method: 'POST', cache: 'no-store', headers: h, body});
-      const receipt = await response.json();
-      if (turn !== generation || !viewActive() || (withPassphrase && !unlockDialog.open)) return;
-      if (response.ok && receipt.ok === true && receipt.converged !== false) {
-        clearDialogs(); feedback.textContent = 'Backup drive unlocked and ready.'; await refresh();
-      } else if (!withPassphrase && receipt.firstMissingSignal === 'backup-drive-passphrase-required') {
-        unlockInput.value = ''; unlockFeedback.textContent = ''; unlockDialog.showModal(); unlockInput.focus();
+      receipt = await response.json();
+      succeeded = response.ok && receipt.ok === true && receipt.converged !== false;
+    } catch (_) { /* read the real state before reporting */ }
+    const observed = await refreshDrive();
+    if (turn === generation && viewActive() && driveModal.open) {
+      const stands = observed.card?.present === true && observed.verify?.legit === true &&
+        observed.verify.device === device;
+      if (stands) { passphraseBox.hidden = true; modalStatus.textContent = 'Backup drive ready.'; }
+      else if (!withPassphrase && receipt?.firstMissingSignal === 'backup-drive-passphrase-required') {
+        passphraseBox.hidden = false; passphraseInput.value = ''; passphraseInput.focus();
+        modalStatus.textContent = 'Enter the backup drive password.';
       } else {
-        const message = messages[receipt.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
-        (withPassphrase ? unlockFeedback : feedback).textContent = message;
-        if (withPassphrase) unlockInput.focus();
+        modalStatus.textContent = succeeded || !observed.card || !observed.verify
+          ? 'The drive state could not be confirmed. Check again.'
+          : messages[receipt?.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
       }
-    } catch (_) {
-      if (turn === generation && viewActive() && (!withPassphrase || unlockDialog.open)) {
-        (withPassphrase ? unlockFeedback : feedback).textContent = 'The backup drive could not be reached. Try again.';
-      }
-    } finally {
-      busy = false;
-      // Closing a dialog cannot cancel an unlock already accepted by Caduceus.
-      // Re-read the drive if its result was discarded after the view changed.
-      if ((turn !== generation || (withPassphrase && !unlockDialog.open)) && viewActive()) void refreshDrive();
     }
+    busy = false; if (liveCard) displayDrive(liveCard);
+  }
+  async function ejectDrive() {
+    const h = headers();
+    if (!h || !viewActive() || busy) return;
+    const turn = generation;
+    busy = true; drawModal(); modalStatus.textContent = 'Ejecting…';
+    let succeeded = false;
+    try {
+      const response = await fetch('/backups/drive/eject', {method: 'POST', cache: 'no-store', headers: h, body: '{}'});
+      const receipt = await response.json();
+      succeeded = response.ok && receipt.ok === true && receipt.converged !== false;
+    } catch (_) { /* read the real state before reporting */ }
+    const observed = await refreshDrive();
+    if (turn === generation && viewActive() && driveModal.open) {
+      const stands = observed.card?.present === false && observed.verify?.checks?.unlocked === false &&
+        observed.verify?.checks?.mountedRw === false;
+      modalStatus.textContent = stands ? 'Drive safely ejected.' : succeeded || !observed.card || !observed.verify
+        ? 'The drive state could not be confirmed. Check again.' : 'The drive could not be ejected. Try again.';
+    }
+    busy = false; if (liveCard) displayDrive(liveCard);
   }
   unlockForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -289,9 +369,13 @@
     unlockFeedback.textContent = '';
     void unlockDrive(body, true);
   });
+  function pairFeedback(text) {
+    feedback.textContent = text;
+    if (driveModal.open) modalStatus.textContent = text;
+  }
   async function pairYes(flash) {
     const h = headers();
-    if (!activeId || !viewActive() || busy || !h) { feedback.textContent = 'Enter Admin Mode and try again.'; return; }
+    if (!activeId || !viewActive() || busy || !h) { pairFeedback('Enter Admin Mode and try again.'); return; }
     const turn = generation, id = activeId;
     const body = {}; if (selectedDevice) body.device = selectedDevice; if (flash) body.flash = true;
     busy = true;
@@ -301,7 +385,7 @@
       if (turn !== generation || !viewActive()) return;
       const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
       if (response.ok && receipt.ok === true && receipt.converged !== false) {
-        clearDialogs(); feedback.textContent = 'Your backup drive is paired.'; await refresh();
+        clearDialogs(); pairFeedback('Your backup drive is paired.'); await refresh();
       } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt.candidates) && receipt.candidates.length) {
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
@@ -314,8 +398,16 @@
         choice.showModal();
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
         pinInput.value = ''; pinFeedback.textContent = ''; pinDialog.showModal(); pinInput.focus();
-      } else feedback.textContent = messages[signal] || 'Pairing did not go through. Try again.';
-    } catch (_) { if (turn === generation && viewActive()) feedback.textContent = 'Pairing could not be reached. Try again.'; }
+      } else {
+        const observed = await refreshDrive();
+        if (turn === generation && viewActive()) pairFeedback(observed.card?.lastCopy != null && observed.verify?.legit === true
+          ? 'This drive has a copy record; pairing could not be confirmed.' : 'Pairing could not be confirmed. Check again.');
+      }
+    } catch (_) {
+      const observed = await refreshDrive();
+      if (turn === generation && viewActive()) pairFeedback(observed.card?.lastCopy != null && observed.verify?.legit === true
+        ? 'This drive has a copy record; pairing could not be confirmed.' : 'Pairing could not be confirmed. Check again.');
+    }
     finally { busy = false; }
   }
   pinForm.addEventListener('submit', async event => {
@@ -438,7 +530,8 @@
     function drawState() {
       if (!inView()) { drawMark(state); return; }
       if (linked === false) { drawMark(state, mark, 'stopped', 'Not linked to HomeServer'); return; }
-      if (!copying && linked === true) { drawMark(state, mark, 'good', 'Ready'); return; }
+
+      if (!copying && saved !== null && !saved.size) { drawMark(state, mark, 'idle', 'Not copied'); return; }
       if (!copying && (saved === null || copyRecord === null)) { drawMark(state); return; }
       const [tone, word] = copying ? ['moving', 'Copying']
         : !saved.size ? ['idle', 'Not copied']
@@ -800,6 +893,34 @@
       : Number.isInteger(count) && count > 1 ? `${count} folders` : '';
   });
   document.addEventListener('noesis:projected', refreshAsks);
+  unlockAction.addEventListener('click', () => {
+    if (!driveModal.open || !unlockDevice || busy) return;
+    modalStatus.textContent = 'Unlocking…';
+    void unlockDrive(JSON.stringify({device: unlockDevice}), false);
+  });
+  passphraseForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const secret = passphraseInput.value; passphraseInput.value = '';
+    if (!driveModal.open || !unlockDevice || busy || !secret) return;
+    modalStatus.textContent = 'Unlocking…';
+    void unlockDrive(JSON.stringify({device: unlockDevice, passphrase: secret}), true);
+  });
+  ejectAction.addEventListener('click', () => { if (driveModal.open) void ejectDrive(); });
+  pairAction.addEventListener('click', () => {
+    if (!driveModal.open || !liveAsks?.length || busy) return;
+    activeId = liveAsks[0].id; selectedDevice = selectedDrive?.device || null;
+    void pairYes(false);
+  });
+  driveModal.querySelector('[data-drive-check-now]').addEventListener('click', () => { void refreshDrive(); void refreshAsks(); });
+  driveModal.addEventListener('close', () => {
+    if (driveModal.open) return;
+    clearInterval(pollTimer); pollTimer = null; passphraseInput.value = ''; passphraseBox.hidden = true;
+    generation++;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && driveModal.open) { void refreshDrive(); void refreshAsks(); }
+  });
+  wireDismiss(driveModal, () => closeDialog(driveModal));
   wireDismiss(pinDialog, clearDialogs);
   wireDismiss(choice, clearDialogs);
   wireDismiss(unlockDialog, clearDialogs);

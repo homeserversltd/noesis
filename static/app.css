@@ -254,6 +254,8 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 .noesis-backup-facts p { margin-block-start: var(--theme-spacing-sm); }
 [data-backups-drive] { display: grid; gap: var(--theme-spacing-md); overflow-wrap: anywhere; }
 [data-backups-drive] > p, [data-backups-feedback] { margin: 0; }
+[data-drive-modal-actions] { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); }
+[data-backups-drive-modal] [hidden] { display: none !important; }
 [data-backups-drive]:empty, [data-backups-feedback]:empty { position: absolute; }
 [data-backups-asks]:empty, [data-guide-seen]:empty, [data-guide-mark]:empty { display: none; }
 [data-backups-guide] {

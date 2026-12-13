@@ -18,7 +18,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
             ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, "no-cache")], xenia_kit::style::NOESIS_FAVICON_ICO)
         }))
         .route("/api/backups/drive-card", get(backup_drive_card))
+        .route("/api/backups/drive-verify", get(backup_drive_verify))
         .route("/backups/drive/unlock", post(backup_drive_unlock))
+        .route("/backups/drive/eject", post(backup_drive_eject))
         .route("/api/backups/local-folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BACKUP_LOCAL_FOLDERS, &headers, body).await
         }))
@@ -29,7 +31,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
             backup_post(&machine, caduceus::BOX_SYNC_PUSH, &headers, body).await
         }))
         .route("/api/backups/box-sync/link", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
-            backup_post(&machine, "/api/v1/storage/backup/box-sync/link", &headers, body).await
+            backup_post(&machine, caduceus::BACKUP_BOX_SYNC_LINK, &headers, body).await
         }))
         .route("/api/backups/box-sync/last-copy", get(backup_last_copy))
         .route("/static/backups.js", get(|| async {
@@ -468,8 +470,30 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Que
     }
 }
 
-async fn state(State(machine): State<Arc<Machine>>) -> Response {
-    ([(header::CACHE_CONTROL, "no-store")], Json(machine.snapshot().as_ref().clone())).into_response()
+async fn state(State(machine): State<Arc<Machine>>, uri: axum::http::Uri) -> Response {
+    if uri.query() == Some("backups=1") { machine.refresh_notifications(); }
+    let snapshot = machine.snapshot();
+    let mut value = serde_json::to_value(snapshot.as_ref()).expect("serializable state");
+    if uri.query() == Some("backups=1") {
+        // The notification projection intentionally falls back to an empty bell on
+        // read failure. Do not turn that fallback into evidence of no pair ask.
+        let observed = tokio::time::timeout(Duration::from_secs(1),
+            machine.client.post_read(caduceus::NOTIFICATIONS, Some(json!({})))).await;
+        let reliable = observed.ok().and_then(Result::ok).is_some_and(|raw| {
+            if !caduceus::reply_schema_matches(&raw, caduceus::NOTIFICATIONS, caduceus::NOTIFICATIONS_SCHEMA) { return false; }
+            let Some(rows) = raw.get("notifications").and_then(Value::as_array) else { return false; };
+            let mut raw_ids = Vec::new();
+            for row in rows.iter().filter(|r| r.pointer("/act/verb").and_then(Value::as_str) == Some("pair-yes")) {
+                let Some(id) = row.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) else { return false; };
+                raw_ids.push(id.to_owned());
+            }
+            let mut projected_ids: Vec<String> = snapshot.notifications.rows.iter().chain(&snapshot.notifications.hidden_rows)
+                .filter(|row| row.act_verb == "pair-yes" && row.has_act).map(|row| row.id.clone()).collect();
+            raw_ids.sort(); projected_ids.sort(); raw_ids == projected_ids
+        });
+        value["notifications"]["pair_observed"] = json!(reliable);
+    }
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 async fn events(State(machine): State<Arc<Machine>>) -> Response {
     let Some(viewer) = machine.viewer() else {
@@ -635,6 +659,39 @@ async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await
 }
+async fn backup_drive_verify(State(machine): State<Arc<Machine>>) -> Response {
+    backup_get(&machine, caduceus::BACKUP_DRIVE_VERIFY, "backup-drive-unavailable").await
+}
+async fn backup_drive_eject(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    let respond = |status, ok, signal| (status, [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"ok":ok, "firstMissingSignal":signal}))).into_response();
+    if !mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+        return respond(StatusCode::FORBIDDEN, false, "noesis-admin-attendance-required");
+    }
+    let Ok(reply) = machine.client.request(Method::POST, caduceus::BACKUP_DRIVE_EJECT, Some(body.to_vec()), &headers).await else {
+        return respond(StatusCode::SERVICE_UNAVAILABLE, false, "backup-drive-eject-unavailable");
+    };
+    let Ok(receipt) = serde_json::from_slice::<Value>(&reply.bytes) else {
+        return respond(StatusCode::BAD_GATEWAY, false, "backup-drive-eject-unavailable");
+    };
+    let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
+        && receipt.get("converged").and_then(Value::as_bool) != Some(false);
+    let signal = match receipt.get("firstMissingSignal").and_then(Value::as_str) {
+        Some("none") if ok => "none",
+        Some("backup-drive-absent") => "backup-drive-absent",
+        Some("backup-drive-eject-busy") => "backup-drive-eject-busy",
+        Some("backup-drive-mount-busy") => "backup-drive-mount-busy",
+        Some("backup-drive-mapper-busy") => "backup-drive-mapper-busy",
+        Some("backup-drive-eject-failed") => "backup-drive-eject-failed",
+        Some("backup-drive-eject-unavailable") => "backup-drive-eject-unavailable",
+        Some("backup-drive-request-invalid") => "backup-drive-request-invalid",
+        Some("caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
+        Some("caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+        _ if ok => "none",
+        _ => "backup-drive-eject-unavailable",
+    };
+    respond(reply.status, ok, signal)
+}
 async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     let respond = |status, ok, signal| (status, [(header::CACHE_CONTROL, "no-store")],
         Json(json!({"ok":ok, "firstMissingSignal":signal}))).into_response();
@@ -643,7 +700,7 @@ async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, headers: Heade
     }
     let payload = caduceus::Secret(body.to_vec());
     drop(body);
-    let Ok(reply) = machine.client.post_secret("/api/v1/storage/backup/drive/unlock", payload, &headers).await else {
+    let Ok(reply) = machine.client.post_secret(caduceus::BACKUP_DRIVE_UNLOCK, payload, &headers).await else {
         return respond(StatusCode::SERVICE_UNAVAILABLE, false, "backup-drive-unavailable");
     };
     #[derive(serde::Deserialize)]

@@ -31,6 +31,10 @@ pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger
 pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
 pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first";
+pub const BACKUP_DRIVE_UNLOCK: &str = "/api/v1/storage/backup/drive/unlock";
+pub const BACKUP_DRIVE_EJECT: &str = "/api/v1/storage/backup/drive/eject";
+pub const BACKUP_DRIVE_VERIFY: &str = "/api/v1/storage/backup/drive/verify-legitimacy";
+pub const BACKUP_BOX_SYNC_LINK: &str = "/api/v1/storage/backup/box-sync/link";
 pub const BACKUP_LOCAL_FOLDERS: &str = "/api/v1/storage/backup/local-folders/list";
 pub const BOX_SYNC_FOLDERS: &str = "/api/v1/storage/backup/box-sync/folders";
 pub const BOX_SYNC_PUSH: &str = "/api/v1/storage/backup/box-sync/push";
@@ -238,6 +242,8 @@ impl Client {
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
+        if path == BACKUP_DRIVE_UNLOCK || path == BACKUP_DRIVE_EJECT { request = request.timeout(Duration::from_secs(60)); }
+        if path == BACKUP_DRIVE_VERIFY || path == BACKUP_BOX_SYNC_LINK { request = request.timeout(Duration::from_secs(30)); }
         // Leave room for the delete door's declared 60-second deadline.
         if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }
         // Leave room for the admin password door's declared 300-second deadline.
