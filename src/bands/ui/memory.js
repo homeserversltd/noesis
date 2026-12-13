@@ -827,7 +827,7 @@ ${napFilterInput.value}`;
       }
     } finally {
       kanbanChanging = false; syncKanban();
-      if (active() && selected !== visit) refreshKanban();
+      if (active()) refreshKanban();
     }
   }
   async function setHermesBrain() {
