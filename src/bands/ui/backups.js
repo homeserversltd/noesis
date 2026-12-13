@@ -13,6 +13,12 @@
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
   const pinFeedback = pinForm.querySelector('[data-backups-pin-feedback]');
+  const unlockButtonTemplate = pane.querySelector('template[data-backups-unlock-button]');
+  const unlockDialog = document.querySelector('[data-backups-unlock-dialog]');
+  const unlockForm = unlockDialog.querySelector('[data-backups-unlock-form]');
+  const unlockInput = unlockForm.querySelector('input[name="passphrase"]');
+  const unlockFeedback = unlockForm.querySelector('[data-backups-unlock-feedback]');
+  let unlockDevice = null;
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
   const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
@@ -129,7 +135,17 @@
       for (const item of Array.isArray(card.candidates) ? card.candidates : []) {
         const label = [item.model || 'USB drive', sizeText(item.sizeBytes)].filter(Boolean).join(' · ');
         const entry = add(seen, 'li', `${label} · `);
-        line(add(entry, 'span', ''), item.blank === true ? 'Blank, ready to format.' : 'Has files, so it will be erased when paired.');
+        line(add(entry, 'span', ''), item.hasRoleLabel === true ? 'Existing backup drive.'
+          : item.blank === true ? 'Blank, ready to format.' : 'Has files, so it will be erased when paired.');
+        if (drivePresent === false && item.hasRoleLabel === true && typeof item.device === 'string' && item.device) {
+          const button = unlockButtonTemplate.content.firstElementChild.cloneNode(true);
+          button.addEventListener('click', () => {
+            if (!viewActive() || busy) return;
+            clearDialogs(); unlockDevice = item.device; feedback.textContent = '';
+            void unlockDrive(JSON.stringify({device: unlockDevice}), false);
+          });
+          entry.appendChild(button);
+        }
         seenCount++;
       }
     }
@@ -153,9 +169,12 @@
     generation++;
     pinInput.value = '';
     pinFeedback.textContent = '';
+    unlockInput.value = '';
+    unlockFeedback.textContent = '';
+    closeDialog(unlockDialog);
     closeDialog(pinDialog);
     closeDialog(choice);
-    activeId = null; selectedDevice = null;
+    activeId = null; selectedDevice = null; unlockDevice = null;
   }
   function displayAsks(state) {
     asks.replaceChildren();
@@ -217,6 +236,10 @@
     feedback.textContent = '';
   }
   const messages = {
+    'backup-drive-passphrase-wrong': 'That password did not unlock this drive.',
+    'backup-drive-absent': 'The backup drive is no longer available. Refresh and try again.',
+    'backup-drive-choice-required': 'Choose a backup drive and try again.',
+    'noesis-admin-attendance-required': 'Exit Admin Mode and enter it again, then try again.',
     'backup-pair-drive-absent': 'Plug a USB drive into this box, then try again.',
     'backup-pair-ask-not-standing': 'Your HomeServer is no longer asking this box.',
     'backup-pair-already-accepted': 'This box is already paired with your HomeServer.',
@@ -227,6 +250,45 @@
     'caduceus-administrative-pin-required': 'Exit Admin Mode and enter it again, then try again.',
     'caduceus-administrative-pin-invalid': 'Exit Admin Mode and enter it again, then try again.',
   };
+  async function unlockDrive(body, withPassphrase) {
+    const h = headers();
+    if (!unlockDevice || !viewActive() || busy || !h) {
+      feedback.textContent = 'Enter Admin Mode and try again.'; return;
+    }
+    const turn = generation;
+    busy = true;
+    try {
+      const response = await fetch('/backups/drive/unlock', {method: 'POST', cache: 'no-store', headers: h, body});
+      const receipt = await response.json();
+      if (turn !== generation || !viewActive() || (withPassphrase && !unlockDialog.open)) return;
+      if (response.ok && receipt.ok === true && receipt.converged !== false) {
+        clearDialogs(); feedback.textContent = 'Backup drive unlocked and ready.'; await refresh();
+      } else if (!withPassphrase && receipt.firstMissingSignal === 'backup-drive-passphrase-required') {
+        unlockInput.value = ''; unlockFeedback.textContent = ''; unlockDialog.showModal(); unlockInput.focus();
+      } else {
+        const message = messages[receipt.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
+        (withPassphrase ? unlockFeedback : feedback).textContent = message;
+        if (withPassphrase) unlockInput.focus();
+      }
+    } catch (_) {
+      if (turn === generation && viewActive() && (!withPassphrase || unlockDialog.open)) {
+        (withPassphrase ? unlockFeedback : feedback).textContent = 'The backup drive could not be reached. Try again.';
+      }
+    } finally {
+      busy = false;
+      // Closing a dialog cannot cancel an unlock already accepted by Caduceus.
+      // Re-read the drive if its result was discarded after the view changed.
+      if ((turn !== generation || (withPassphrase && !unlockDialog.open)) && viewActive()) void refreshDrive();
+    }
+  }
+  unlockForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!unlockDialog.open || !viewActive() || !unlockDevice || busy || !headers()) { unlockInput.value = ''; return; }
+    const body = JSON.stringify({device: unlockDevice, passphrase: unlockInput.value});
+    unlockInput.value = '';
+    unlockFeedback.textContent = '';
+    void unlockDrive(body, true);
+  });
   async function pairYes(flash) {
     const h = headers();
     if (!activeId || !viewActive() || busy || !h) { feedback.textContent = 'Enter Admin Mode and try again.'; return; }
@@ -740,6 +802,10 @@
   document.addEventListener('noesis:projected', refreshAsks);
   wireDismiss(pinDialog, clearDialogs);
   wireDismiss(choice, clearDialogs);
+  wireDismiss(unlockDialog, clearDialogs);
+  unlockDialog.addEventListener('close', () => {
+    if (!unlockDialog.open) { unlockInput.value = ''; unlockFeedback.textContent = ''; }
+  });
   pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
   document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });
   new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); leaveDrive(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});

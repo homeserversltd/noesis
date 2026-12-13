@@ -216,6 +216,9 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 }
                                 div data-backups-drive-state hidden {}
                                 template data-backups-drive-mark { (StatusMark::new(MarkTone::Idle, "None yet")) }
+                                template data-backups-unlock-button {
+                                    (Button { button_type: true, seats: vec![marker("data-admin-only")], ..Button::new("Unlock backup drive") })
+                                }
                                 div data-backups-drive role="status" { "Loading…" }
                                 ol data-backups-guide hidden {
                                     li { "Plug a USB drive into this box." span data-guide-mark {} ul data-guide-seen {} }
@@ -245,6 +248,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     (box_sync_link_dialog())
                     (backups_choice_dialog())
                     (backups_pin_dialog())
+                    (backups_unlock_dialog())
                     section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
                         (HeadlessDisconnect {
                             logo: Some(PreEscaped(xenia_kit::style::NOESIS_FAVICON_SVG.into())),
@@ -395,6 +399,28 @@ fn backups_pin_dialog() -> Markup {
     Dialog::new(DialogId::new("backups-pin").expect("static dialog id"),
         "Confirm drive format", DialogSize::Small, form.render())
         .with_seats(modal_seats("data-backups-pin")).render()
+}
+
+fn backups_unlock_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        autocomplete: Some("off".into()),
+        seats: vec![marker("data-backups-unlock-form")],
+        body: html! {
+            div data-dialog-form-fields {
+                p id="backups-unlock-intro" { "Enter the password for this backup drive. It will be saved in this device's vault so it unlocks automatically on boot." }
+                (Input { label: Some("Backup drive password".into()), name: Some("passphrase".into()), kind: Some("password".into()),
+                    autocomplete: Some("off".into()), required: true, autofocus: true,
+                    aria_describedby: Some("backups-unlock-intro".into()), ..Input::default() })
+                p data-backups-unlock-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow::new(Button::dismiss("Cancel"), Button::new("Unlock")))
+        },
+        ..Default::default()
+    };
+    Dialog::new(DialogId::new("backups-unlock").expect("static dialog id"),
+        "Unlock backup drive", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-backups-unlock-dialog")).render()
 }
 
 fn confirm_dialog() -> Markup {

@@ -18,6 +18,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
             ([(header::CONTENT_TYPE, "image/x-icon"), (header::CACHE_CONTROL, "no-cache")], xenia_kit::style::NOESIS_FAVICON_ICO)
         }))
         .route("/api/backups/drive-card", get(backup_drive_card))
+        .route("/backups/drive/unlock", post(backup_drive_unlock))
         .route("/api/backups/local-folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BACKUP_LOCAL_FOLDERS, &headers, body).await
         }))
@@ -633,6 +634,42 @@ async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap
 }
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await
+}
+async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    let respond = |status, ok, signal| (status, [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"ok":ok, "firstMissingSignal":signal}))).into_response();
+    if !mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+        return respond(StatusCode::FORBIDDEN, false, "noesis-admin-attendance-required");
+    }
+    let payload = caduceus::Secret(body.to_vec());
+    drop(body);
+    let Ok(reply) = machine.client.post_secret("/api/v1/storage/backup/drive/unlock", payload, &headers).await else {
+        return respond(StatusCode::SERVICE_UNAVAILABLE, false, "backup-drive-unavailable");
+    };
+    #[derive(serde::Deserialize)]
+    struct Receipt {
+        ok: bool,
+        converged: Option<bool>,
+        #[serde(rename = "firstMissingSignal")]
+        signal: Option<caduceus::Secret>,
+    }
+    // Never reflect untrusted upstream bytes: even a refusal could echo a secret.
+    let bytes = caduceus::Secret(reply.bytes);
+    let Ok(receipt) = serde_json::from_slice::<Receipt>(bytes.as_ref()) else {
+        return respond(StatusCode::BAD_GATEWAY, false, "backup-drive-reply-invalid");
+    };
+    let ok = reply.status.is_success() && receipt.ok && receipt.converged != Some(false);
+    let signal = match receipt.signal.as_ref().map(caduceus::Secret::as_ref) {
+        Some(b"backup-drive-passphrase-required") => "backup-drive-passphrase-required",
+        Some(b"backup-drive-passphrase-wrong") => "backup-drive-passphrase-wrong",
+        Some(b"backup-drive-absent") => "backup-drive-absent",
+        Some(b"backup-drive-choice-required") => "backup-drive-choice-required",
+        Some(b"caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
+        Some(b"caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+        _ if ok => "none",
+        _ => "backup-drive-unlock-refused",
+    };
+    respond(reply.status, ok, signal)
 }
 async fn backup_last_copy(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, caduceus::BOX_SYNC_LAST_COPY, "backup-last-copy-unavailable").await
