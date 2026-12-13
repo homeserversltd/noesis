@@ -1243,25 +1243,6 @@ fn memory_panel(state: &Document) -> Markup {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
         div class="memory-layout" {
-            (PaneFrame {
-                tone: PaneTone::Info,
-                title: Some("Task board automation".into()),
-                seats: vec![marker("data-memory-kanban"), data("data-memory-pane", "kanban".into())],
-                body: html! {
-                    p data-memory-kanban-status role="status" aria-live="polite" { "Checking…" }
-                    (Choice {
-                        name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
-                        options: vec![
-                            ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
-                            ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
-                            ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
-                        ], ..Default::default()
-                    })
-                    (Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true,
-                        seats: vec![marker("data-memory-kanban-save")], ..Button::new("Save") })
-                    p data-memory-kanban-feedback role="status" aria-live="polite" {}
-                }, ..Default::default()
-            })
             div class="memory-panes" {
                 section class="ui-pane-frame" data-pane-tone="accent" data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
                     div class="memory-pane__head ui-pane-frame__head" {
@@ -1291,15 +1272,36 @@ fn memory_panel(state: &Document) -> Markup {
                 div data-memory-content { "Loading…" }
                 p data-memory-feedback role="status" aria-live="polite" {}
             }
-            section class="ui-pane-frame" data-pane-tone="accent" data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
-                div class="memory-pane__head ui-pane-frame__head" {
-                    span id="memory-longterm-label" { "Memory Max" }
-                    span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
-                    (memory_max_open)
+            div class="memory-panes" {
+                section class="ui-pane-frame" data-pane-tone="accent" data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
+                    div class="memory-pane__head ui-pane-frame__head" {
+                        span id="memory-longterm-label" { "Memory Max" }
+                        span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
+                        (memory_max_open)
+                    }
+                    p class="memory-copy" data-memory-drive-status role="status" { "Second drive: Checking…" }
+                    p class="memory-copy" { "Long-term memory stored on this box's second drive, using your BRAIN and EMBED slots." }
+                    p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
                 }
-                p class="memory-copy" data-memory-drive-status role="status" { "Second drive: Checking…" }
-                p class="memory-copy" { "Long-term memory stored on this box's second drive, using your BRAIN and EMBED slots." }
-                p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
+                (PaneFrame {
+                    tone: PaneTone::Info,
+                    title: Some("Task board automation".into()),
+                    seats: vec![marker("data-memory-kanban"), data("data-memory-pane", "kanban".into())],
+                    body: html! {
+                        p data-memory-kanban-status role="status" aria-live="polite" { "Checking…" }
+                        (Choice {
+                            name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
+                            options: vec![
+                                ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
+                                ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
+                                ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
+                            ], ..Default::default()
+                        })
+                        (Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true,
+                            seats: vec![marker("data-memory-kanban-save")], ..Button::new("Save") })
+                        p data-memory-kanban-feedback role="status" aria-live="polite" {}
+                    }, ..Default::default()
+                })
             }
         }
         // Keep #memory-max-dialog outside the refreshable memory and gauge hosts.

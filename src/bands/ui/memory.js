@@ -79,7 +79,7 @@
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
   let visit = 0;
   let hermesBrain = null, hermesReading = true;
-  let kanbanPosition = null, kanbanReading = true, kanbanChanging = false, kanbanDirty = false, kanbanTurn = 0;
+  let kanbanPosition = null, kanbanReading = true, kanbanInFlight = false, kanbanChanging = false, kanbanDirty = false, kanbanTurn = 0;
   let previewRow = null, edition = null;
   let napRead = 0, napEnabled = false, napChanging = false;
   let napOpening = 0, napFilterRead = 0;
@@ -95,8 +95,11 @@
     visit++;
     generation++; current = null; pendingRevision = null;
     hermesBrain = null; hermesReading = true;
-    kanbanTurn++; kanbanPosition = null; kanbanReading = true; kanbanDirty = false;
+    kanbanTurn++; kanbanPosition = null; kanbanReading = true; kanbanInFlight = false; kanbanDirty = false;
     kanbanChoices.forEach(choice => { choice.checked = false; });
+    kanbanStatus.textContent = 'Checking…';
+    kanbanFeedback.textContent = '';
+    syncKanban();
     resetNapOpening();
     renderEdition(null);
     pointing.clear();
@@ -151,11 +154,13 @@
     kanbanSave.disabled = !active() || kanbanReading || kanbanChanging || !choice || !kanbanPosition || choice.value === kanbanPosition;
   }
   async function refreshKanban() {
-    if (!active() || kanbanChanging || kanbanDirty) return;
+    if (!active() || kanbanInFlight || kanbanChanging || kanbanDirty) return;
     const turn = ++kanbanTurn;
-    kanbanReading = true; syncKanban();
+    kanbanReading = true; kanbanInFlight = true; syncKanban();
     const result = await read('hermes-kanban-manager', window.noesisAttendanceHeaders?.() || {}).catch(() => null);
-    if (!active() || turn !== kanbanTurn || kanbanChanging) return;
+    if (turn !== kanbanTurn) return;
+    kanbanInFlight = false;
+    if (!active() || kanbanChanging) return;
     kanbanReading = false;
     if (!result?.ok || !renderKanban(kanbanReceipt(result.value))) {
       kanbanPosition = null;
@@ -760,7 +765,6 @@ ${napFilterInput.value}`;
       hermesReading = false;
       syncActions();
     });
-    refreshKanban();
     // The edition and Nap reads do not wait on a graphics-card or shelf read.
     const memory = read('memory').catch(() => ({ok: false})).then(result => {
       if (!active() || turn !== generation) return;
@@ -1058,6 +1062,7 @@ ${napFilterInput.value}`;
   function openPane() {
     for (const line of [feedback, hermesFeedback, hermesDialogFeedback, napFeedback]) line.textContent = '';
     replaceRows('Loading…');
+    refreshKanban();
     refresh();
   }
   document.addEventListener('noesis:pane', event => {
