@@ -800,7 +800,7 @@ pub fn render_your_keys_body(state: &Document) -> Markup {
         delete: None, tile_seats: vec![],
     };
     YourKeysBody { blurb: "These are your appliance and personal vault keys. Values are never shown back to you.".into(),
-        cli_hint: Some("cli.py keyman secret get <name> --raw".into()), entries, add_entry: Some(add), ..Default::default() }.render()
+        entries, add_entry: Some(add), ..Default::default() }.render()
 }
 
 fn admin_tabs(state: &Document) -> SubTabs {
