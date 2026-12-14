@@ -148,6 +148,10 @@ pub struct System {
     pub temperature: Option<String>,
     pub uptime: Option<String>,
     pub gpu: Option<Meter>,
+    pub gpu_vram: Option<Meter>,
+    pub gpu_temperature: Option<String>,
+    pub gpu_power: Option<String>,
+    pub gpu_fan: Option<String>,
 }
 fn bytes_label(bytes: u64) -> String {
     let mut value = bytes as f64;
@@ -165,7 +169,7 @@ fn sized_meter(used: Option<u64>, total: Option<u64>, percent: Option<f64>) -> M
 }
 impl System {
     fn unavailable() -> Self {
-        Self { available: false, cpu: Meter::unavailable(), ram: Meter::unavailable(), disk: Meter::unavailable(), temperature: None, uptime: None, gpu: None }
+        Self { available: false, cpu: Meter::unavailable(), ram: Meter::unavailable(), disk: Meter::unavailable(), temperature: None, uptime: None, gpu: None, gpu_vram: None, gpu_temperature: None, gpu_power: None, gpu_fan: None }
     }
     fn from_sample(value: &Value) -> Self {
         let memory = &value["memory"];
@@ -175,11 +179,19 @@ impl System {
             let s = s.trunc() as u64;
             format!("{}d {}h {}m", s / 86400, s % 86400 / 3600, s % 3600 / 60)
         });
-        let gpu = value.get("gpu").filter(|v| !v.is_null()).map(|g| Meter::percent(g["utilizationPercent"].as_f64(), g["temperatureCelsius"].as_f64().map(|v| format!("{v:.1} °C"))));
+        let gpu_sample = value.get("gpu").filter(|v| !v.is_null());
+        let gpu_temperature = gpu_sample.and_then(|g| g["temperatureCelsius"].as_f64()).filter(|v| v.is_finite()).map(|v| format!("{v:.1} °C"));
+        let gpu_power = gpu_sample.and_then(|g| g["powerWatts"].as_f64()).filter(|v| v.is_finite() && *v >= 0.0).map(|v| format!("{v:.1} W"));
+        let gpu_fan = gpu_sample.and_then(|g| g["fanPercent"].as_f64()).filter(|v| v.is_finite() && *v >= 0.0).map(|v| format!("Fan {v:.0}%"));
+        let gpu_vram = gpu_sample.and_then(|g| g["memoryUsedBytes"].as_u64().zip(g["memoryTotalBytes"].as_u64()))
+            .filter(|(_, total)| *total > 0).map(|(used, total)| sized_meter(Some(used), Some(total), None));
+        let details = [gpu_temperature.clone(), gpu_vram.as_ref().and_then(|v| v.details.clone()), gpu_power.clone()]
+            .into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        let gpu = gpu_sample.map(|g| Meter::percent(g["utilizationPercent"].as_f64(), (!details.is_empty()).then_some(details)));
         Self { available: true, cpu: Meter::percent(value["cpu"]["usagePercent"].as_f64(), None),
             ram: sized_meter(memory["usedBytes"].as_u64(), memory["MemTotal"].as_u64(), None),
             disk: sized_meter(disk.and_then(|d| d["usedBytes"].as_u64()), disk.and_then(|d| d["totalBytes"].as_u64()), disk_percent),
-            temperature: value["temperature"]["celsius"].as_f64().map(|v| format!("{v:.1} °C")), uptime, gpu }
+            temperature: value["temperature"]["celsius"].as_f64().map(|v| format!("{v:.1} °C")), uptime, gpu, gpu_vram, gpu_temperature, gpu_power, gpu_fan }
     }
 }
 // Project only names and display text. Door and field metadata stay in Rust;

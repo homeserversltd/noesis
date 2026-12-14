@@ -116,8 +116,8 @@
       default: return fallback;
     }
   }
-  async function read(kind, headers = {}) {
-    const response = await fetch(`/memory/${kind}`, { cache: 'no-store', headers });
+  async function read(kind, headers = {}, signal) {
+    const response = await fetch(`/memory/${kind}`, { cache: 'no-store', headers, signal });
     const value = await response.json();
     return { ok: response.ok && value !== null && typeof value === 'object' && value.ok !== false, value };
   }
@@ -772,19 +772,19 @@ ${napFilterInput.value}`;
       return refreshNap();
     });
     try {
-      const [card, library, config] = await Promise.all(['card', 'library', 'config'].map(read));
+      const [card, library, config] = await Promise.all(['card', 'library', 'config'].map(kind =>
+        read(kind, {}, AbortSignal.timeout(5000)).catch(() => ({ok: false, value: null}))));
       if (!active() || turn !== generation) return;
-      current = {card, library, config}; draw(current);
-      syncActions();
-      drawnRevision = readingRevision;
-    } catch (_) {
-      if (active() && turn === generation) {
+      if (!card.ok && !library.ok && !config.ok) {
         current = null;
         replaceRows('The graphics card and model shelf are unavailable. Please try again.');
         syncActions();
+        return;
       }
-    }
-    finally {
+      current = {card, library, config}; draw(current);
+      syncActions();
+      drawnRevision = readingRevision;
+    } finally {
       await Promise.all([hermes, memory]);
       if (turn === generation) pendingRevision = null;
     }

@@ -50,6 +50,7 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 [data-memory-nap-filter-feedback]:empty { display: none; }
 .memory-copy { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .memory-gpu-live { font-size: var(--font-size-sm); }
+[data-memory-gpu-live][hidden], [data-memory-vram-live][hidden] { display: none; }
 .memory-gpu-meter { flex: 1 1 8rem; max-inline-size: 16rem; }
 .memory-gpu-live span:empty, [data-memory-gauge-host]:empty { display: none; }
 .memory-gauge-frame [data-memory-preview] { display: block; min-block-size: 1lh; }

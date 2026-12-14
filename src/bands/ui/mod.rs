@@ -1268,6 +1268,7 @@ fn memory_panel(state: &Document) -> Markup {
     });
 
     let gpu = state.system.gpu.as_ref();
+    let gpu_vram = state.system.gpu_vram.as_ref();
     html! {
         input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
         template data-memory-empty { (empty_gpu) }
@@ -1321,7 +1322,17 @@ fn memory_panel(state: &Document) -> Markup {
                             hidden[gpu.and_then(|g| g.width).is_none()]
                             data-bind-attr="value:system.gpu.width" value=[gpu.and_then(|g| g.width)] {}
                         span data-bind="system.gpu.label" { (gpu.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
-                        span data-bind="system.gpu.details" { (gpu.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
+                        span data-bind="system.gpu_temperature" { (state.system.gpu_temperature.as_deref().unwrap_or_default()) }
+                        span data-bind="system.gpu_power" { (state.system.gpu_power.as_deref().unwrap_or_default()) }
+                        span data-bind="system.gpu_fan" { (state.system.gpu_fan.as_deref().unwrap_or_default()) }
+                    }
+                    div class="memory-gpu-live" data-memory-vram-live data-bind-show="system.gpu_vram" hidden[gpu_vram.is_none()] {
+                        strong { "VRAM" }
+                        meter class="memory-gpu-meter" min="0" max="100" high="90" aria-label="VRAM usage"
+                            hidden[gpu_vram.and_then(|g| g.width).is_none()]
+                            data-bind-attr="value:system.gpu_vram.width" value=[gpu_vram.and_then(|g| g.width)] {}
+                        span data-bind="system.gpu_vram.label" { (gpu_vram.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
+                        span data-bind="system.gpu_vram.details" { (gpu_vram.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
                     }
                     div data-memory-gauge-host {}
                 }
