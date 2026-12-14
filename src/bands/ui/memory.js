@@ -212,7 +212,9 @@
     setText(napFilterFeedback, '');
     syncActions();
   }
-  const napPrompt = () => `Help me edit my Nap filter, a lightweight local cleanup pass for memories. Use the goal I give you about what to keep or drop; if I give no goal, preserve my current rules.
+  const napPrompt = () => `If you are my HomeSI assistant, use your models-and-memory skill (or search the manual via GET /api/v1/docs/search?q=nap+and+dream and read homesi/nap-and-dream.md) first.
+
+Help me edit my Nap filter, a lightweight local cleanup pass for memories. Use the goal I give you about what to keep or drop; if I give no goal, preserve my current rules.
 
 Use only these four optional keys. This is an example of their JSON types:
 {
