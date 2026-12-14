@@ -616,8 +616,13 @@ fn indicator_dialog() -> Markup {
             template data-service-row-template {
                 li class="service-status-item" {
                     div class="service-item-content" {
-                        span class="service-description" data-service-description {}
-                        span class="service-name" data-service-name {}
+                        div class="service-item-info" {
+                            span class="service-description" data-service-description {}
+                            div class="service-meta-pills" data-service-pills hidden {}
+                        }
+                        div class="service-item-anchor" {
+                            span class="service-name" data-service-name {}
+                        }
                     }
                 }
             }

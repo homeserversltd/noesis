@@ -242,7 +242,12 @@
     const port = Number.isInteger(row.port) && row.port > 0 ? `:${row.port}` : '';
     if (text(row.model)) {
       return {
-        left: [row.model, port, text(row.role), row.lan === true ? 'LAN' : ''].filter(Boolean).join(' · '),
+        primary: row.model,
+        pills: [
+          ...(port ? [{text: port, modifier: 'mono'}] : []),
+          ...(text(row.role) ? [{text: row.role}] : []),
+          ...(row.lan === true ? [{text: 'LAN', modifier: 'lan'}] : []),
+        ],
         right: text(row.slot) || row.name,
       };
     }
@@ -257,7 +262,7 @@
       const distinct = label.replace(repeatedName, '');
       if (distinct !== label) label = distinct.trim().replace(/\s{2,}/g, ' ');
     }
-    return { left: [label, endpoint].filter(Boolean).join(' · '), right };
+    return { primary: label, pills: endpoint ? [{text: endpoint, modifier: 'mono'}] : [], right };
   }
   function renderServices(body, rows) {
     const list = body.querySelector('[data-services-list]');
@@ -268,12 +273,21 @@
     for (const row of rows) {
       const item = template.content.firstElementChild.cloneNode(true);
       const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
-      const { left, right } = formatServiceRow(row);
+      const { primary, pills, right } = formatServiceRow(row);
       item.classList.add(state);
-      item.setAttribute('aria-label', `${right}${left ? `, ${left}` : ''}: ${state}`);
+      item.setAttribute('aria-label', `${[right, primary, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}`);
       const description = item.querySelector('[data-service-description]');
-      description.hidden = !left;
-      description.textContent = left;
+      description.hidden = !primary;
+      description.textContent = primary;
+      const pillsContainer = item.querySelector('[data-service-pills]');
+      pillsContainer.hidden = pills.length === 0;
+      for (const pill of pills) {
+        const chip = document.createElement('span');
+        chip.classList.add('service-meta-pill');
+        if (pill.modifier) chip.classList.add(`service-meta-pill--${pill.modifier}`);
+        chip.textContent = pill.text;
+        pillsContainer.append(chip);
+      }
       item.querySelector('[data-service-name]').textContent = right;
       list.append(item);
     }
@@ -409,6 +423,7 @@
     powerHistory = []; lastPower = null;
     confirmedFactors.cpu = confirmedFactors.gpu = null;
     selected = null; generation++; again = false;
+    modal.dataset.size = 'medium';
     modal.removeAttribute('data-power-ready');
     content.replaceChildren();
     if (modal.open) modal.close();
@@ -432,6 +447,7 @@
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
     selected = chip.dataset.indicator; opener = chip; generation++;
+    modal.dataset.size = selected === 'services' ? 'large' : 'medium';
     clearInterval(powerTimer); powerTimer = null;
     powerHistory = []; lastPower = null;
     confirmedFactors.cpu = confirmedFactors.gpu = null;
