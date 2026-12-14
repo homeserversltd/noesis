@@ -494,12 +494,12 @@ fn confirm_dialog() -> Markup {
 fn admin_pin_dialog() -> Markup {
     let form = Form {
         method_post: true,
-        autocomplete: Some("off".into()),
         seats: vec![marker("data-admin-form")],
         body: html! {
             div data-dialog-form-fields {
                 (Input { label: Some("Household PIN".into()), name: Some("pin".into()),
-                    kind: Some("password".into()), autocomplete: Some("off".into()),
+                    kind: Some("password".into()), autocomplete: Some("current-password".into()),
+                    allow_password_manager: true,
                     required: true, autofocus: true, ..Input::default() })
                 p data-admin-feedback role="status" aria-live="polite" {}
             }
