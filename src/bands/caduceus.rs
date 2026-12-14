@@ -14,6 +14,7 @@ pub const PORTAL_REMOVE: &str = "/api/v1/appliance/portal-registry/remove-one-po
 pub const RESTARTABLE: &str = "/api/v1/appliance/restartable";
 pub const RESTART_ONE_LISTED: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
 pub const STATS: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
+pub const STATS_HISTORY: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
 pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
 pub const DOORS: &str = "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile";
 pub const SCHEMA: &str = "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id";

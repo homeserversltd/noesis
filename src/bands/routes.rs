@@ -43,6 +43,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/state", get(state)).route("/events", get(events))
         .route("/indicator-panels", get(indicator_panels))
+        .route("/power/history", get(power_history))
         .route("/indicator-panels/speed-test", post(speed_test))
         .route("/power/calibration", post(power_calibration))
         .route("/power/calibration/reset", post(power_calibration_reset))
@@ -445,6 +446,8 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Que
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": {"watts": power.get("calibratedWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+                "ts": power.get("ts").filter(|v| !v.is_null()).or_else(|| sample.get("ts")),
+                "rawWatts": power.get("watts").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "cpuWatts": power.get("calibratedCpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "rawCpuWatts": power.get("cpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
                 "gpuWatts": power.get("calibratedGpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
@@ -468,6 +471,20 @@ async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Que
         Ok(value) => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response(),
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"message":"Unavailable. Please try again."}))).into_response(),
     }
+}
+
+async fn power_history(State(machine): State<Arc<Machine>>) -> Response {
+    let result = machine.client.post_read(caduceus::STATS_HISTORY, Some(json!({"tier":"raw", "limit":60}))).await;
+    let samples = result.ok().and_then(|value| value.pointer("/tiers/raw").and_then(Value::as_array).cloned());
+    let value = match samples {
+        Some(samples) => json!({"ok":true, "samples":samples.iter().map(|sample| {
+            let power = &sample["power"];
+            json!({"ts":sample.get("ts"), "watts":power.get("watts"),
+                "cpuWatts":power.get("cpuWatts"), "gpuWatts":power.get("gpuWatts")})
+        }).collect::<Vec<_>>()}),
+        None => json!({"ok":false, "samples":[]}),
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 
 async fn state(State(machine): State<Arc<Machine>>, uri: axum::http::Uri) -> Response {

@@ -4,7 +4,7 @@ use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
-use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone};
+use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, StepStrip, StepStripSeats, StepItem, StepState};
 use xenia_kit::fragment::DataSeat;
@@ -77,7 +77,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
             link rel="stylesheet" href="/static/crown/shell/explain.css";
-            @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/library/{sheet}")); }
+            @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/{}", if sheet.starts_with("library/") { sheet.to_string() } else { format!("library/{sheet}") })); }
             link rel="stylesheet" href="/static/crown/packs/portals.css";
             link rel="stylesheet" href="/static/crown/packs/stats.css";
             link rel="stylesheet" href="/static/crown/shell/document-2-css.css";
@@ -512,82 +512,82 @@ fn admin_pin_dialog() -> Markup {
         .with_seats(modal_seats("data-admin-modal-backdrop")).render()
 }
 
+fn power_modal() -> Markup {
+    let tiles = StatTiles {
+        label: "Power consumption".into(), row: true,
+        tiles: [("Current", "data-power-current"), ("5s avg", "data-power-avg-5"),
+            ("30s avg", "data-power-avg-30"), ("60s avg", "data-power-avg-60")]
+            .into_iter().map(|(label, hook)| StatTile {
+                unit: Some("W".into()), raised: true,
+                seats: StatTileSeats { reading: vec![marker(hook)], ..Default::default() },
+                ..StatTile::new(label, "—")
+            }).collect(),
+    };
+    let chart = LineChart {
+        title: "Power history".into(), subtitle: Some("Last 60s".into()),
+        label: "Power consumption over the last 60 seconds".into(), unit: "W".into(),
+        seats: LineChartSeats { root: vec![marker("data-power-chart")], ..Default::default() },
+        ..Default::default()
+    };
+    let settings = ManagedRows {
+        label: "Power settings".into(), seats: vec![marker("data-admin-only"), marker("data-power-settings-row")],
+        rows: vec![ManagedRow {
+            name: "Settings".into(), source: Some("".into()),
+            action: Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
+                seats: vec![data("data-ui-drilldown-open", "settings".into())], ..Button::new("Open ›") },
+            seats: ManagedRowSeats { source: vec![marker("data-power-settings-summary")], ..Default::default() },
+        }],
+    };
+    let factor_input = |label: &str, hook: &str| Input {
+        label: Some(label.into()), kind: Some("number".into()), min: Some("0.1".into()),
+        max: Some("10.0".into()), step: Some("0.01".into()), seats: vec![marker(hook)], ..Default::default()
+    };
+    let action = |label: &str, hook: &str, tone| Button {
+        tone: Some(tone), button_type: true, seats: vec![marker(hook)], ..Button::new(label)
+    };
+    let cpu = BubbleCard { title: "CPU Calibration".into(), body: html! {
+        p data-power-processor {} p data-power-default {} p data-power-source {}
+        (factor_input("Calibration factor", "data-power-factor"))
+        (action("Save CPU", "data-power-save-cpu", ButtonTone::Primary))
+        (action("Reset to default", "data-power-reset", ButtonTone::Secondary))
+        p data-power-status role="status" {}
+    }, ..Default::default() };
+    let gpu = BubbleCard { title: "GPU Calibration".into(), seats: vec![marker("data-power-gpu-card")], body: html! {
+        p data-power-gpu-rev {} p data-power-gpu-default {} p data-power-gpu-source {}
+        (factor_input("GPU calibration factor", "data-power-gpu-factor"))
+        (action("Save GPU", "data-power-gpu-save", ButtonTone::Primary))
+        (action("Reset GPU to default", "data-power-gpu-reset", ButtonTone::Secondary))
+        p data-power-gpu-status role="status" {}
+    }, ..Default::default() };
+    let breakdown = BubbleCard { title: "Breakdown".into(), seats: vec![marker("data-power-breakdown-card")],
+        body: html! { div data-power-breakdown-list { p { "CPU (RAPL): " span data-power-cpu-watts {} } div data-power-gpu-rows {} } },
+        ..Default::default() };
+    DrillDown {
+        overview: html! { div class="ui-stacked-cards" {
+            (tiles) (chart) div data-power-breakdown-container hidden { (breakdown) } (settings)
+        } },
+        views: vec![DrillDownView {
+            title: "Settings".into(), title_id: Some("power-settings-title".into()), back_label: "← Back".into(),
+            body: html! { div class="ui-stacked-cards" { (cpu) div data-power-gpu-container hidden { (gpu) } } },
+            seats: DrillDownViewSeats { section: vec![data("data-ui-drilldown-view", "settings".into()), marker("data-admin-only")],
+                back: vec![marker("data-ui-drilldown-back")] }, ..Default::default()
+        }],
+        seats: DrillDownSeats { root: vec![marker("data-ui-drilldown"), marker("data-power-modal")],
+            overview: vec![data("data-ui-drilldown-view", "overview".into())] }, ..Default::default()
+    }.render()
+}
+
 fn indicator_dialog() -> Markup {
     let mut seats = modal_seats("data-indicator-modal-backdrop");
     seats.title.push(marker("data-indicator-title"));
-    let mut actions = ActionRow::new(Button::dismiss("Close"), Button { button_type: true, ..Button::new("Save") });
-    actions.seats.confirm.push(marker("data-power-save"));
-    Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
+    let mut dialog = Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
         "Indicator details", DialogSize::Medium, html! {
             div data-indicator-content role="status" aria-live="polite" {}
             template data-power-modal-template {
-                div class="power-meter-modal" {
-                    div class="power-usage-display" {
-                        div class="power-value" {
-                            span class="power-value-number" {}
-                            span class="power-value-unit" {}
-                        }
-                    }
-                    div class="power-history-section" {
-                        div class="power-averages" {
-                            @for (label, key) in [("5 second average", "average5"), ("30 second average", "average30"), ("60 second average", "average60")] {
-                                div class="power-average-row" {
-                                    div class="power-average-label" { (label) }
-                                    div class="power-average-value" data-power-average=(key) {}
-                                }
-                            }
-                        }
-                        div class="power-averages" data-power-breakdown hidden {
-                            div class="power-average-row" {
-                                div class="power-average-label" { "CPU (RAPL)" }
-                                div class="power-average-value" data-power-cpu-watts {}
-                            }
-                            div data-power-gpu-rows {}
-                        }
-                    }
-                    div class="power-calibration" data-admin-only {
-                        div {
-                            p data-power-processor {}
-                            p data-power-default {}
-                            p data-power-override {}
-                            (Input {
-                                label: Some("Calibration factor".into()), kind: Some("number".into()),
-                                step: Some("0.01".into()), seats: vec![marker("data-power-factor")],
-                                ..Input::default()
-                            })
-                            (Button {
-                                button_type: true, tone: Some(ButtonTone::Secondary),
-                                seats: vec![marker("data-power-reset")], ..Button::new("Reset to default")
-                            })
-                            p role="status" data-power-status {}
-                        }
-                        div data-gpu-power-calibration hidden {
-                            p data-gpu-power-rev {}
-                            p data-gpu-power-default {}
-                            p data-gpu-power-override {}
-                            (Input {
-                                label: Some("GPU calibration factor".into()), kind: Some("number".into()),
-                                step: Some("0.01".into()), seats: vec![marker("data-gpu-power-factor")],
-                                ..Input::default()
-                            })
-                            (Button {
-                                button_type: true, tone: Some(ButtonTone::Primary),
-                                seats: vec![marker("data-gpu-power-save")], ..Button::new("Save GPU")
-                            })
-                            (Button {
-                                button_type: true, tone: Some(ButtonTone::Secondary),
-                                seats: vec![marker("data-gpu-power-reset")], ..Button::new("Reset GPU to default")
-                            })
-                            p role="status" data-gpu-power-status {}
-                        }
-                    }
-                }
+                (power_modal())
             }
             template data-power-gpu-row-template {
-                div class="power-average-row" {
-                    div class="power-average-label" data-power-gpu-label {}
-                    div class="power-average-value" data-power-gpu-watts {}
-                }
+                p { span data-power-gpu-label {} ": " span data-power-gpu-watts {} }
             }
             template data-indicator-template="internet" {
                 div class="internet-status-modal" data-indicator-body="internet" {
@@ -626,7 +626,9 @@ fn indicator_dialog() -> Markup {
                     div class="status-section" data-indicator-body=(kind) { p class="status-text" data-indicator-status {} }
                 }
             }
-        }).with_seats(seats).with_action_row(actions).render()
+        }).with_seats(seats);
+    dialog.actions = Some(Button::dismiss("Close").render());
+    dialog.render()
 }
 
 fn restart_dialog() -> Markup {
@@ -1607,6 +1609,7 @@ fn notifications_indicator(state: &crate::notifications::Notifications) -> Marku
 }
 
 const LIBRARY: &[&str] = &[
+    "library/_line-chart.css",
     "_step-strip.css", "_drive-chiplet.css",
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css",
     "_update-history.css", "_update-modules.css", "_block-gauge.css", "_scale-strip.css",
