@@ -291,22 +291,19 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
   gap: var(--theme-spacing-xs);
   align-items: start;
 }
-.disk-list [data-drive-card] {
-  text-align: start;
-  inline-size: 100%;
-  padding: 0;
-  min-block-size: 0;
-}
-.disk-list [data-drive-card] .ui-card__body {
+.disk-list .ui-card[data-drive-card] {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: var(--theme-spacing-md);
+  text-align: start;
+  inline-size: 100%;
   padding: var(--theme-spacing-sm) var(--theme-spacing-md);
   min-block-size: 0;
   min-inline-size: 0;
 }
 .disk-card-icon { color: var(--text-secondary); flex: 0 0 auto; line-height: 1.4; }
-.disk-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto; align-items: center; column-gap: var(--theme-spacing-md); flex: 1 1 auto; min-inline-size: 0; }
+.disk-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto; align-items: center; column-gap: var(--theme-spacing-md); row-gap: 2px; flex: 1 1 auto; min-inline-size: 0; }
 .disk-card-copy strong, [data-drive-card-device], [data-drive-card-status] { grid-column: 1; overflow-wrap: anywhere; }
 .disk-space { display: grid; gap: 2px; grid-column: 2; grid-row: 1 / span 3; min-inline-size: 0; }
 .disk-card-hint { grid-column: 3; grid-row: 1 / span 3; }
@@ -314,7 +311,7 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 .disk-space meter { inline-size: 100%; accent-color: var(--status-up); }
 [data-drive-fact="device"], [data-drive-fact="partition"], [data-drive-fact="serial"] { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
-  .disk-list [data-drive-card] .ui-card__body { flex-wrap: wrap; }
+  .disk-list .ui-card[data-drive-card] { flex-wrap: wrap; }
   .disk-card-copy { grid-template-columns: minmax(0, 1fr); }
   .disk-space, .disk-card-hint { grid-column: 1; grid-row: auto; }
   [data-backups-places], .memory-panes, .noesis-admin-panes { grid-template-columns: minmax(0, 1fr); }
