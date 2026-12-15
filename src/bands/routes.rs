@@ -923,7 +923,7 @@ async fn memory_read(machine: &Machine, kind: &str) -> Response {
 }
 async fn memory_slot(State(machine): State<Arc<Machine>>, Path(slot): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    if !matches!(slot.as_str(), "brain" | "embed" | "ear" | "rerank") { return refusal(StatusCode::NOT_FOUND, "memory-slot-unavailable"); }
+    if !matches!(slot.as_str(), "brain" | "embed" | "ear" | "rerank" | "eye" | "mouth") { return refusal(StatusCode::NOT_FOUND, "memory-slot-unavailable"); }
     memory_proxy(&machine, Method::PUT, &format!("{}/{slot}", caduceus::LOCAL_AI_SLOT), Some(body.to_vec()), &headers).await
 }
 async fn memory_edition(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {

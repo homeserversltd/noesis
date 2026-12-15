@@ -52,7 +52,7 @@
   const saveDialog = panel.querySelector('#memory-save-dialog');
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
-  const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank' };
+  const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank', 'vision': 'eye', 'text-to-speech': 'mouth' };
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
     .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
   const gib = 1073741824;
