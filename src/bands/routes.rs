@@ -22,6 +22,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/backups/drive/unlock", post(backup_drive_unlock))
         .route("/backups/drive/eject", post(backup_drive_eject))
         .route("/api/v1/storage/disk/census", get(drive_census))
+        .route("/api/v1/storage/drive/add", post(drive_add))
+        .route("/api/v1/storage/drive/remove", post(drive_remove))
         .route("/api/v1/storage/disk/health", post(drive_health))
         .route("/api/v1/storage/disk/wipe", post(drive_wipe))
         .route("/api/v1/storage/backup/drive/format", post(drive_format))
@@ -721,6 +723,12 @@ async fn drive_plain_action(machine: &Machine, path: &'static str, headers: &Hea
     drive_relay(machine, path, headers, Some(input.to_string().into_bytes())).await
 }
 
+async fn drive_add(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_plain_action(&machine, caduceus::DRIVE_ADD, &headers, body, false).await
+}
+async fn drive_remove(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_plain_action(&machine, caduceus::DRIVE_REMOVE, &headers, body, false).await
+}
 async fn drive_health(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     drive_plain_action(&machine, caduceus::DISK_HEALTH, &headers, body, false).await
 }

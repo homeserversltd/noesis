@@ -84,7 +84,11 @@
     if (!sheet) return;
     const row = current();
     const options = sheet.querySelector('[data-drive-options]'), danger = sheet.querySelector('[data-drive-danger-options]');
+    const foot = options.closest('.ui-detail-sheet__actions') || options;
+    const note = sheet.querySelector('[data-drive-danger-note]');
     options.replaceChildren(); danger.replaceChildren();
+    foot.hidden = true;
+    note.hidden = !row || safeToErase(row);
     if (!row) { result('This drive is no longer present in the latest census.'); return; }
     text(sheet, '[data-drive-sheet-name]', title(row)); text(sheet, '[data-drive-sheet-subtitle]', subtitle(row));
     text(sheet, '[data-drive-sheet-role]', stateLabel(row));
@@ -99,8 +103,12 @@
     if (backupRole(row)) {
       if (!row.mountpoint) addAction(options, 'unlock');
       else { addAction(options, 'eject'); addAction(options, 'sync'); }
+    } else if (graph(row)) {
+      if (!row.mountpoint && !row.blank && row.fstype && row.encryption?.state !== 'locked') addAction(options, 'open');
+      if (typeof row.mountpoint === 'string' && row.mountpoint.startsWith('/mnt/') && row.mountpoint !== '/mnt/nas' && row.mountpoint !== '/mnt/nas_backup') addAction(options, 'drive-eject');
     }
     if (safeToErase(row)) { addAction(danger, 'format'); addAction(danger, 'wipe'); }
+    foot.hidden = options.childElementCount === 0;
   }
   function drawList() {
     list.replaceChildren();
@@ -148,7 +156,8 @@
     const token = epoch; busy = true; drawSheet(); result('Working…');
     let reply;
     try {
-      reply = await post(`/api/v1/storage/${name === 'health' ? 'disk/health' : `backup/drive/${name}`}`, body);
+      const route = name === 'health' ? 'disk/health' : name === 'open' ? 'drive/add' : name === 'drive-eject' ? 'drive/remove' : `backup/drive/${name}`;
+      reply = await post(`/api/v1/storage/${route}`, body);
       if (token !== epoch) return;
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
@@ -207,7 +216,7 @@
     if (name === 'format' || name === 'wipe') confirmDanger(name);
     else if (name === 'health') action(name, {device: path(row)});
     else if (name === 'sync') action(name, {});
-    else if (name === 'unlock' || name === 'eject') action(name, {device: path(row)});
+    else if (name === 'unlock' || name === 'eject' || name === 'open' || name === 'drive-eject') action(name, {device: path(row)});
   });
   document.addEventListener('noesis:subtab', event => {
     if (event.detail?.scope !== 'admin') return;

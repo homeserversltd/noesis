@@ -943,7 +943,8 @@ fn admin_drives() -> Markup {
         status: Some(DetailStatus { label: "Health".into(), mark: StatusMark::new(MarkTone::Idle, "Not tested yet"),
             action: Some(html! { div data-drive-result hidden role="status" aria-live="polite" {} details data-drive-receipt hidden { summary { "Receipt" } pre {} } }) }),
         danger: Some(DetailDanger { summary: "Advanced & destructive tools".into(),
-            seats: DetailDangerSeats { details: seat("data-drive-danger"), actions: seat("data-drive-danger-options"), ..Default::default() }, ..Default::default() }),
+            note: Some("Drive is mounted, in use, or its state is unavailable — eject or unmount it before wiping or arming as NAS backup.".into()),
+            seats: DetailDangerSeats { details: seat("data-drive-danger"), note: seat("data-drive-danger-note"), actions: seat("data-drive-danger-options") }, ..Default::default() }),
         seats: DetailSheetSeats { name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"),
             role: seat("data-drive-sheet-role"), reading: seat("data-drive-sheet-reading"), meter: seat("data-drive-sheet-meter"),
             detail: seat("data-drive-sheet-detail"), actions: seat("data-drive-options"), ..Default::default() },
@@ -980,6 +981,8 @@ fn admin_drives() -> Markup {
         template data-drive-unlock-dialog { (unlock) }
         template data-drive-button-unlock { (action("Unlock", "unlock", false)) }
         template data-drive-button-eject { (action("Eject safely", "eject", false)) }
+        template data-drive-button-open { (action("Open", "open", false)) }
+        template data-drive-button-drive-eject { (action("Eject safely", "drive-eject", false)) }
         template data-drive-button-sync { (action("Sync now", "sync", false)) }
         template data-drive-button-health { (action("Drive health", "health", false)) }
         template data-drive-button-format { (action("Arm as NAS backup", "format", true)) }

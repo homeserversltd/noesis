@@ -287,25 +287,36 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 }
 .disk-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 22rem));
-  gap: var(--theme-spacing-md);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--theme-spacing-xs);
   align-items: start;
 }
 .disk-list [data-drive-card] {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--theme-spacing-sm);
   text-align: start;
   inline-size: 100%;
+  padding: 0;
+  min-block-size: 0;
+}
+.disk-list [data-drive-card] .ui-card__body {
+  display: flex;
+  align-items: center;
+  gap: var(--theme-spacing-md);
   padding: var(--theme-spacing-sm) var(--theme-spacing-md);
+  min-block-size: 0;
+  min-inline-size: 0;
 }
 .disk-card-icon { color: var(--text-secondary); flex: 0 0 auto; line-height: 1.4; }
-.disk-card-copy { display: grid; gap: 2px; flex: 1 1 auto; min-inline-size: 0; }
-.disk-space { display: grid; gap: 2px; margin-block-start: var(--theme-spacing-xs); }
+.disk-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto; align-items: center; column-gap: var(--theme-spacing-md); flex: 1 1 auto; min-inline-size: 0; }
+.disk-card-copy strong, [data-drive-card-device], [data-drive-card-status] { grid-column: 1; overflow-wrap: anywhere; }
+.disk-space { display: grid; gap: 2px; grid-column: 2; grid-row: 1 / span 3; min-inline-size: 0; }
+.disk-card-hint { grid-column: 3; grid-row: 1 / span 3; }
 .disk-card-hint, [data-drive-card-device], [data-drive-card-status], [data-drive-card-space-text] { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .disk-space meter { inline-size: 100%; accent-color: var(--status-up); }
 [data-drive-fact="device"], [data-drive-fact="partition"], [data-drive-fact="serial"] { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
+  .disk-list [data-drive-card] .ui-card__body { flex-wrap: wrap; }
+  .disk-card-copy { grid-template-columns: minmax(0, 1fr); }
+  .disk-space, .disk-card-hint { grid-column: 1; grid-row: auto; }
   [data-backups-places], .memory-panes, .noesis-admin-panes { grid-template-columns: minmax(0, 1fr); }
   [data-backups-strip] { grid-template-columns: minmax(0, 1fr); }
   [data-backups-link] { display: flex; align-items: center; justify-content: center; }

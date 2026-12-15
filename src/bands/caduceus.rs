@@ -34,6 +34,8 @@ pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-sea
 pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first";
 pub const BACKUP_DRIVE_UNLOCK: &str = "/api/v1/storage/backup/drive/unlock";
 pub const BACKUP_DRIVE_EJECT: &str = "/api/v1/storage/backup/drive/eject";
+pub const DRIVE_ADD: &str = "/api/v1/storage/drive/add";
+pub const DRIVE_REMOVE: &str = "/api/v1/storage/drive/remove";
 pub const DISK_CENSUS: &str = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
 pub const DISK_HEALTH: &str = "/api/v1/storage/disk/health";
 pub const DISK_WIPE: &str = "/api/v1/storage/disk/wipe";
@@ -250,7 +252,7 @@ impl Client {
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
-        if path == BACKUP_DRIVE_UNLOCK || path == BACKUP_DRIVE_EJECT { request = request.timeout(Duration::from_secs(60)); }
+        if path == BACKUP_DRIVE_UNLOCK || path == BACKUP_DRIVE_EJECT || path == DRIVE_ADD || path == DRIVE_REMOVE { request = request.timeout(Duration::from_secs(60)); }
         if path == DISK_HEALTH { request = request.timeout(Duration::from_secs(65)); }
         if path == DISK_WIPE { request = request.timeout(Duration::from_secs(125)); }
         if path == BACKUP_DRIVE_FORMAT { request = request.timeout(Duration::from_secs(185)); }
