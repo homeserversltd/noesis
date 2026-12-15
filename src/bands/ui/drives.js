@@ -168,20 +168,28 @@
   }
   async function action(name, body) {
     const row = current(); if (!row || busy || !active) return;
-    const token = epoch; busy = true; drawSheet(); result('Working…');
+    const token = epoch, startingCensus = census; busy = true; drawSheet(); result('Working…');
     let reply;
     try {
       const route = name === 'health' ? 'disk/health' : name === 'open' ? 'drive/add' : name === 'drive-eject' ? 'drive/remove' : `backup/drive/${name}`;
       reply = await post(`/api/v1/storage/${route}`, body);
-      // Keep the original census row current even if its sheet was closed.
-      if (name === 'health' && reply.ok) row.lastHealth = reply.data;
+      if (name === 'health' && reply.ok) {
+        row.lastHealth = reply.data;
+        if (census === startingCensus && census?.devices?.includes(row)) {
+          // Do not let a census requested before this receipt overwrite it.
+          request++;
+          if (token === epoch) renderHealth(row.lastHealth);
+          else if (active) await readCensus();
+        } else {
+          // A device name may have been reused: reread rather than copy across censuses.
+          await readCensus();
+          if (token === epoch && current()) renderHealth(current().lastHealth || null);
+        }
+        return;
+      }
       if (token !== epoch) return;
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
-      } else if (name === 'health' && reply.ok) {
-        const latest = current();
-        if (latest) latest.lastHealth = row.lastHealth;
-        renderHealth(row.lastHealth);
       } else result(reply.ok ? 'Request completed. Refreshing drive state.' : 'The request did not complete. Check the drive and try again.');
     } catch (_) { if (token === epoch) result('The request could not be completed.'); }
     finally { busy = false; if (name !== 'health') await readCensus(); if (token === epoch) drawSheet(); }
