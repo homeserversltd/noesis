@@ -436,9 +436,6 @@ impl Drop for Viewer {
 fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), String> {
     seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
 }
-pub fn power_suffix(factor: f64) -> String {
-    if factor == 1.0 { String::new() } else { format!(" ×{factor:.2}") }
-}
 async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     let result = async {
         let value = client.post_read(caduceus::ALIVE, None).await?;
@@ -468,7 +465,6 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
         if !present { return Ok::<_, String>((Vec::new(), System::unavailable(), Memory::default())); }
         let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
-        let factor = value.pointer("/power/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()).unwrap_or(1.0);
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
@@ -521,7 +517,7 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
             };
             let suffix = if is_power { "power" } else { id };
             rows.push(Indicator { id: id.into(), class_name: format!("indicator {class}{suffix}-indicator"),
-                label: if is_power { format!("{title}: {reading} W{}", power_suffix(factor)) } else { format!("{title}: {word}") },
+                label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {word}") },
                 icon_path: icon.into(), is_power, reading });
         }
         Ok((rows, System::from_sample(&value), Memory::from_sample(&value)))
