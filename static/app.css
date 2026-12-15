@@ -285,10 +285,23 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
-.disk-list { display: grid; gap: var(--theme-spacing-sm); }
-.disk-list [data-drive-card] { text-align: start; inline-size: 100%; }
-.disk-card-icon { color: var(--text-secondary); margin-inline-end: var(--theme-spacing-sm); }
-.disk-card-copy, .disk-space { display: grid; gap: var(--theme-spacing-xs); }
+.disk-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 22rem));
+  gap: var(--theme-spacing-md);
+  align-items: start;
+}
+.disk-list [data-drive-card] {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--theme-spacing-sm);
+  text-align: start;
+  inline-size: 100%;
+  padding: var(--theme-spacing-sm) var(--theme-spacing-md);
+}
+.disk-card-icon { color: var(--text-secondary); flex: 0 0 auto; line-height: 1.4; }
+.disk-card-copy { display: grid; gap: 2px; flex: 1 1 auto; min-inline-size: 0; }
+.disk-space { display: grid; gap: 2px; margin-block-start: var(--theme-spacing-xs); }
 .disk-card-hint, [data-drive-card-device], [data-drive-card-status], [data-drive-card-space-text] { color: var(--text-secondary); font-size: var(--font-size-sm); }
 .disk-space meter { inline-size: 100%; accent-color: var(--status-up); }
 [data-drive-fact="device"], [data-drive-fact="partition"], [data-drive-fact="serial"] { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
