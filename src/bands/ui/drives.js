@@ -173,11 +173,12 @@
     try {
       const route = name === 'health' ? 'disk/health' : name === 'open' ? 'drive/add' : name === 'drive-eject' ? 'drive/remove' : `backup/drive/${name}`;
       reply = await post(`/api/v1/storage/${route}`, body);
+      // Keep the original census row current even if its sheet was closed.
+      if (name === 'health' && reply.ok) row.lastHealth = reply.data;
       if (token !== epoch) return;
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
       } else if (name === 'health' && reply.ok) {
-        row.lastHealth = reply.data;
         const latest = current();
         if (latest) latest.lastHealth = row.lastHealth;
         renderHealth(row.lastHealth);
