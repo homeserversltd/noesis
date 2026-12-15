@@ -543,6 +543,7 @@ ${napFilterInput.value}`;
     const observed = card?.slots?.[slot], config = data.config.value;
     const configured = config?.value?.slots?.[slot];
     const retune = !!observed && slotModel(card, config, slot) === save.file;
+    const replacing = !retune && observed?.model ? blocksOf(observed.blocks) : null;
     const canTune = !!observed && save.selectable !== false;
     const slotValue = key => Object.hasOwn(observed, key) ? observed[key] : configured?.[key];
     const modelName = header?.name;
@@ -599,6 +600,7 @@ ${napFilterInput.value}`;
     const confirm = part('slot');
     if (warning) confirm.setAttribute('aria-describedby', part('dim-message').id);
     if (retune) confirm.textContent = 'Apply settings';
+    else if (observed?.model) confirm.textContent = 'Swap in';
     if (canTune) {
       const settings = part('settings'), readSettings = editSlotSettings(settings, save, slot, slotValue, retune);
       const room = BigInt(Math.min(blocksOf(card.total_blocks) ?? Infinity,
@@ -613,7 +615,7 @@ ${napFilterInput.value}`;
         const line = payload.ctx === null ? `Enter a whole context size from 1 to ${digits.format(maxCtx)} tokens.`
           : budgetInvalid ? 'Enter a whole reasoning budget of −1 or more, or leave it blank.'
           : blocks === null ? 'Block count unavailable for these settings'
-          : `${over ? `${over} over` : 'fits'} · ${blockCount(blocks)}`;
+          : `${over ? `${over} over` : 'fits'} · ${blockCount(blocks)}${replacing > 0 ? ` (replaces ${replacing})` : ''}`;
         if (statusWord.textContent !== line) statusWord.textContent = line;
         statusMark.dataset.tone = blocks === null || budgetInvalid ? 'idle' : over ? 'stopped' : 'good';
         confirm.disabled = busy || current !== data || blocks === null || over > 0n || budgetInvalid;
@@ -701,6 +703,7 @@ ${napFilterInput.value}`;
       if (loaded.has(save.file)) return;
       const slot = roles[save.role];
       const held = slots.get(slot);
+      const replacing = held?.model ? blocksOf(held.blocks) : null;
       const need = blocksOf(save.blocks);
       const allowed = !!held && save.fits === true && save.selectable !== false;
       const word = marks.get(slot)?.textContent;
@@ -709,6 +712,7 @@ ${napFilterInput.value}`;
       if (need === null) status = 'Block count unavailable';
       else if (held && save.fits === true) status = `fits · ${blockCount(need)}`;
       else status = over ? `${over} over · ${blockCount(need)}` : blockCount(need);
+      if (need !== null && replacing > 0) status += ` (replaces ${replacing})`;
       if (save.role === 'embedding' && positiveInt(save.sheet?.embedding_length)) status = `${dims(save.sheet.embedding_length)} · ${status}`;
       const row = clone('shelf-row').firstElementChild;
       row.dataset.memoryPreviewRow = index;
@@ -717,6 +721,7 @@ ${napFilterInput.value}`;
       opener.textContent = word || !save.role ? save.file : `${save.role} · ${save.file}`;
       opener.setAttribute('aria-label', `Open model details for ${opener.textContent}`);
       const button = writeRow(row, slot, opener, status);
+      if (held?.model) button.textContent = 'Swap in';
       button.dataset.memorySave = index; button.disabled = !allowed;
       if (dimensionWarning(save, card)) {
         button.setAttribute('aria-haspopup', 'dialog');
