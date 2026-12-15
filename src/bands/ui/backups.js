@@ -203,7 +203,7 @@
     const health = healthCard?.health === 'passed' ? 'Passed' : healthCard?.health === 'failed' ? 'Failed' : 'Not tested yet';
     const checked = typeof healthCard?.healthCheckedAt === 'string' ? new Date(healthCard.healthCheckedAt) : null;
     const when = health !== 'Not tested yet' && checked && Number.isFinite(checked.getTime()) ? ` · Checked ${checked.toLocaleString()}` : '';
-    driveModal.querySelector('[data-drive-health]').textContent = healthCard ? `${health}${when}` : 'Not reported';
+    driveModal.querySelector('[data-drive-health]').textContent = `${health}${when}`;
     const meter = driveModal.querySelector('[data-drive-meter]');
     const size = sameDrive && liveCard?.present === true ? liveCard.sizeBytes : null;
     const used = sameDrive && liveCard?.present === true ? liveCard.usedBytes : null;
