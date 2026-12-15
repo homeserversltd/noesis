@@ -84,6 +84,7 @@ impl InternetObservation {
         let (class, word) = match self.status.as_str() {
             "Running" | "running" | "up" | "connected" | "online" => ("ok ", "connected"),
             "partial" | "needs-login" => ("warn ", "partial"),
+            "non-sovereign" => ("warn ", "non-sovereign"),
             "Stopped" | "stopped" | "down" | "disconnected" | "offline" => ("error ", "disconnected"),
             _ => ("", "no reading"),
         };
@@ -373,7 +374,7 @@ impl Machine {
     pub async fn refresh_internet(&self) -> Result<InternetObservation, String> {
         // Serialize demand reads so an older reply cannot replace a later one.
         let _read = self.internet_read.lock().await;
-        let sample = self.client.post_read(caduceus::STATS, Some(serde_json::json!({"refresh_internet": true}))).await?;
+        let sample = self.client.post_read(caduceus::STATS, Some(serde_json::json!({"refresh_internet": true, "internet_only": true}))).await?;
         let observation = InternetObservation::from_sample(&sample)?;
         self.current.send_if_modified(|current| {
             let indicator = observation.indicator();

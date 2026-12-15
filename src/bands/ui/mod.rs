@@ -614,6 +614,7 @@ fn indicator_dialog() -> Markup {
                 div class="internet-status-modal" data-indicator-body="internet" {
                     div class="status-section" {
                         p class="status-text" data-indicator-status data-bind="internet.status" {}
+                        p data-internet-note hidden {}
                         p data-internet-signal data-admin-only data-bind="internet.signal" data-bind-show="internet.signal" hidden {}
                         (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
                             seats: vec![marker("data-internet-refresh")], ..Button::new("Refresh") })

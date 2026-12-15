@@ -310,7 +310,13 @@
     const word = data[selected]?.status || 'Unavailable';
     if (status.textContent !== word) status.textContent = word;
     if (selected === 'internet') {
-      for (const name of ['connected', 'disconnected', 'partial']) status.classList.toggle(name, word === name);
+      status.classList.toggle('connected', word === 'connected');
+      status.classList.toggle('disconnected', word === 'disconnected');
+      status.classList.toggle('partial', word === 'partial' || word === 'non-sovereign');
+      status.classList.toggle('non-sovereign', word === 'non-sovereign');
+      const note = body.querySelector('[data-internet-note]');
+      note.hidden = word !== 'non-sovereign';
+      note.textContent = word === 'non-sovereign' ? 'Connected via foreign router — no HomeServer' : '';
       const signal = body.querySelector('[data-internet-signal]');
       const diagnostic = data.internet.signal || '';
       signal.hidden = !diagnostic;
