@@ -1301,6 +1301,7 @@ fn memory_panel(state: &Document) -> Markup {
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
             section data-memory-kanban {
                 h3 { "Task board automation" }
+                p { "Controls automation for the Kanban board in Hermes Dashboard. " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" } }
                 p data-memory-kanban-dialog-status role="status" aria-live="polite" { "Checking…" }
                 (Choice {
                     name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
@@ -1442,7 +1443,7 @@ fn memory_panel(state: &Document) -> Markup {
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
                         p { strong { "Model: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
-                        p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } }
+                        p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
                 })
