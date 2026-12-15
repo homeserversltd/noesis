@@ -79,6 +79,21 @@
     return dialog;
   }
   function result(message) { if (!sheet) return; const node = sheet.querySelector('[data-drive-result]'); node.hidden = false; node.textContent = message; }
+  function renderHealth(health) {
+    if (!sheet) return;
+    const mark = sheet.querySelector('.ui-detail-sheet__group--status .ui-detail-sheet__status > .ui-status-mark');
+    const [tone, word] = health == null ? ['idle', 'Not tested yet']
+      : health.status === 'passed' ? ['up', 'Passed']
+      : health.status === 'failed' ? ['down', 'Failed'] : ['idle', 'Unavailable'];
+    mark.dataset.tone = tone;
+    mark.querySelector('.ui-status-mark__word').textContent = word;
+    const node = sheet.querySelector('[data-drive-result]');
+    if (health == null) { node.hidden = true; node.textContent = ''; return; }
+    const number = (value, suffix = '') => Number.isFinite(value) ? `${value}${suffix}` : 'unknown';
+    const checked = typeof health.checkedAt === 'string' ? new Date(health.checkedAt) : null;
+    const when = checked && Number.isFinite(checked.getTime()) ? ` · Checked ${checked.toLocaleString()}` : '';
+    result(`SMART: ${['passed', 'failed', 'unavailable'].includes(health.status) ? health.status : 'unavailable'} · Temperature: ${number(health.temperatureC, ' °C')} · Power-on hours: ${number(health.powerOnHours)} · Reallocated sectors: ${number(health.reallocatedSectors)} · I/O errors: ${number(health.ioErrorCount)}${when}`);
+  }
   function addAction(container, name) { container.append(clone(`drive-button-${name}`)); }
   function drawSheet() {
     if (!sheet) return;
@@ -119,7 +134,7 @@
       text(card, '[data-drive-card-label]', title(row)); text(card, '[data-drive-card-device]', subtitle(row)); text(card, '[data-drive-card-status]', stateLabel(row));
       const s = space(row), holder = card.querySelector('[data-drive-card-space]');
       if (s) { holder.hidden = false; holder.querySelector('meter').value = Math.min(100, s.usedBytes / s.sizeBytes * 100); text(holder, '[data-drive-card-space-text]', `${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}`); }
-      card.addEventListener('click', () => { if (!active || busy || !attendance()) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); if (census?.stale === true) timer = setTimeout(readCensus, 2500); });
+      card.addEventListener('click', () => { if (!active || busy || !attendance()) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); renderHealth(row.lastHealth || null); if (census?.stale === true) timer = setTimeout(readCensus, 2500); });
       list.append(card);
     }
     drawSheet();
@@ -162,9 +177,10 @@
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
       } else if (name === 'health' && reply.ok) {
-        const d = reply.data;
-        const number = (v, suffix = '') => Number.isFinite(v) ? `${v}${suffix}` : 'unknown';
-        result(`SMART: ${['passed', 'failed', 'unknown'].includes(d.status) ? d.status : 'unknown'} · Temperature: ${number(d.temperatureC, ' °C')} · Power-on hours: ${number(d.powerOnHours)} · Reallocated sectors: ${number(d.reallocatedSectors)} · I/O errors: ${number(d.ioErrorCount)}`);
+        row.lastHealth = reply.data;
+        const latest = current();
+        if (latest) latest.lastHealth = row.lastHealth;
+        renderHealth(row.lastHealth);
       } else result(reply.ok ? 'Request completed. Refreshing drive state.' : 'The request did not complete. Check the drive and try again.');
     } catch (_) { if (token === epoch) result('The request could not be completed.'); }
     finally { busy = false; if (name !== 'health') await readCensus(); if (token === epoch) drawSheet(); }

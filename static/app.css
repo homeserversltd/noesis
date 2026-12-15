@@ -291,7 +291,7 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
   gap: var(--theme-spacing-xs);
   align-items: start;
 }
-.disk-list .ui-card[data-drive-card] {
+.disk-list .ui-card.ui-card--clickable[data-drive-card] {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -302,6 +302,10 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
   min-block-size: 0;
   min-inline-size: 0;
 }
+.disk-list .ui-card[data-drive-card] > .disk-card-icon,
+.disk-list .ui-card[data-drive-card] > .disk-card-copy { padding: 0; }
+[data-drive-sheet-dialog] .ui-detail-sheet__group--status .ui-status-mark[data-tone="up"] .ui-status-mark__dot { background: var(--status-up); }
+[data-drive-sheet-dialog] .ui-detail-sheet__group--status .ui-status-mark[data-tone="down"] .ui-status-mark__dot { background: var(--status-down); }
 .disk-card-icon { color: var(--text-secondary); flex: 0 0 auto; line-height: 1.4; }
 .disk-card-copy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 14rem) auto; align-items: center; column-gap: var(--theme-spacing-md); row-gap: 2px; flex: 1 1 auto; min-inline-size: 0; }
 .disk-card-copy strong, [data-drive-card-device], [data-drive-card-status] { grid-column: 1; overflow-wrap: anywhere; }
