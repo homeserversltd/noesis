@@ -62,12 +62,11 @@
     const {input, reset, hardware, defaultLine, overrideLine} = calibrationControls(panel, target);
     const hasDefault = Number.isFinite(power.default);
     const defaultLabel = hasDefault ? `×${power.default.toFixed(2)}` : '—';
-    hardware.textContent = gpu ? `GPU Rev: ${power.rev || 'Unavailable'}` : `Processor: ${power.processor || 'Unavailable'}`;
-    defaultLine.textContent = `${gpu ? 'Known GPU default' : 'Known default'}: ${defaultLabel}${hasDefault && power.known === false ? ' (no table entry)' : ''}`;
+    hardware.textContent = gpu ? `GPU Rev: ${power.rev || 'Unavailable'}` : `${power.processor || 'Unavailable'}`;
+    defaultLine.textContent = `Default ${defaultLabel}${hasDefault && power.known === false ? ' (no table entry)' : ''}`;
     const source = power.overridden === true ? 'Owner override' : power.overridden === false ? (gpu ? 'Rev default' : 'Processor default') : 'Unavailable';
-    overrideLine.textContent = `${gpu ? 'GPU calibration source' : 'Calibration source'}: ${source}`;
-    const resetLabel = gpu ? 'Reset GPU to default' : 'Reset to default';
-    reset.textContent = hasDefault ? `${resetLabel} (${defaultLabel})` : resetLabel;
+    overrideLine.textContent = source;
+    reset.textContent = hasDefault ? `${gpu ? 'Reset GPU' : 'Reset'} (${defaultLabel})` : (gpu ? 'Reset GPU' : 'Reset');
     reset.toggleAttribute('data-power-default-available', hasDefault);
     setPowerRange(input, power);
     return !input.hasAttribute('data-dirty') && document.activeElement !== input && setPowerFactor(input, power.factor);

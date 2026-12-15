@@ -4,7 +4,7 @@ use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
-use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
+use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, DriveStatusSummary, DriveStatusSummarySeats, StepStrip, StepStripSeats, StepItem, StepState};
 use xenia_kit::fragment::DataSeat;
@@ -559,25 +559,36 @@ fn power_modal() -> Markup {
             seats: ManagedRowSeats { source: vec![marker("data-power-settings-summary")], ..Default::default() },
         }],
     };
-    let factor_input = |label: &str, hook: &str| Input {
-        label: Some(label.into()), kind: Some("number".into()), min: Some("0.1".into()),
-        max: Some("10.0".into()), step: Some("0.01".into()), seats: vec![marker(hook)], ..Default::default()
+    let factor_input = |hook: &str| Input {
+        label: Some("Factor".into()), kind: Some("number".into()), min: Some("0.1".into()),
+        max: Some("10.0".into()), step: Some("0.01".into()), compact: true, size: Some(Size::Small),
+        seats: vec![marker(hook)], ..Default::default()
     };
     let action = |label: &str, hook: &str, tone| Button {
-        tone: Some(tone), button_type: true, seats: vec![marker(hook)], ..Button::new(label)
+        tone: Some(tone), size: Some(Size::Small), button_type: true, seats: vec![marker(hook)], ..Button::new(label)
     };
-    let cpu = BubbleCard { title: "CPU Calibration".into(), body: html! {
-        p data-power-processor {} p data-power-default {} p data-power-source {}
-        (factor_input("Calibration factor", "data-power-factor"))
-        (action("Save CPU", "data-power-save-cpu", ButtonTone::Primary))
-        (action("Reset to default", "data-power-reset", ButtonTone::Secondary))
+    let cpu = BubbleCard { title: "CPU Calibration".into(), badge: Some("—".into()),
+        badge_seats: vec![marker("data-power-source")], body: html! {
+        p class="ui-bubble-card__meta" { span data-power-processor {} " · " span data-power-default {} }
+        (InlineControlRow { items: html! {
+            (factor_input("data-power-factor"))
+            (ActionRow::new(
+                action("Reset", "data-power-reset", ButtonTone::Secondary),
+                action("Save CPU", "data-power-save-cpu", ButtonTone::Primary),
+            ))
+        }, ..Default::default() })
         p data-power-status role="status" {}
     }, ..Default::default() };
-    let gpu = BubbleCard { title: "GPU Calibration".into(), seats: vec![marker("data-power-gpu-card")], body: html! {
-        p data-power-gpu-rev {} p data-power-gpu-default {} p data-power-gpu-source {}
-        (factor_input("GPU calibration factor", "data-power-gpu-factor"))
-        (action("Save GPU", "data-power-gpu-save", ButtonTone::Primary))
-        (action("Reset GPU to default", "data-power-gpu-reset", ButtonTone::Secondary))
+    let gpu = BubbleCard { title: "GPU Calibration".into(), seats: vec![marker("data-power-gpu-card")],
+        badge: Some("—".into()), badge_seats: vec![marker("data-power-gpu-source")], body: html! {
+        p class="ui-bubble-card__meta" { span data-power-gpu-rev {} " · " span data-power-gpu-default {} }
+        (InlineControlRow { items: html! {
+            (factor_input("data-power-gpu-factor"))
+            (ActionRow::new(
+                action("Reset GPU", "data-power-gpu-reset", ButtonTone::Secondary),
+                action("Save GPU", "data-power-gpu-save", ButtonTone::Primary),
+            ))
+        }, ..Default::default() })
         p data-power-gpu-status role="status" {}
     }, ..Default::default() };
     let breakdown = BubbleCard { title: "Breakdown".into(), seats: vec![marker("data-power-breakdown-card")],
