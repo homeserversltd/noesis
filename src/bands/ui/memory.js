@@ -150,8 +150,8 @@
   }
   function syncKanban() {
     const choice = kanbanChoices.find(item => item.checked);
-    kanbanChoices.forEach(item => { item.disabled = !active() || kanbanReading || kanbanChanging; });
-    kanbanSave.disabled = !active() || kanbanReading || kanbanChanging || !choice || !kanbanPosition || choice.value === kanbanPosition;
+    kanbanChoices.forEach(item => { item.disabled = !active() || busy || kanbanReading || kanbanChanging; });
+    kanbanSave.disabled = !active() || busy || kanbanReading || kanbanChanging || !choice || !kanbanPosition || choice.value === kanbanPosition;
   }
   async function refreshAssistant() {
     if (!active()) return;
@@ -305,7 +305,7 @@ ${napFilterInput.value}`;
     if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a model into the BRAIN slot before switching.';
     if (local && hermesBrain.saved_config_present !== true) hint = 'There is no saved cloud model to switch back to.';
     hermesToggle.checked = local;
-    disableSwitch(hermesToggle, !active() || busy || hermesReading || !hermesBrain || !!hint);
+    disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
 
     let status = hermesReading ? 'Checking which model your assistant uses…' : 'Assistant model status is unavailable.';
@@ -790,7 +790,7 @@ ${napFilterInput.value}`;
   }
   function setBusy(value) {
     busy = value;
-    syncActions();
+    syncActions(); syncKanban();
   }
   async function memoryAction(path, method, payload, attendance, unavailable, accepts = value => value?.ok === true) {
     try {
@@ -809,7 +809,7 @@ ${napFilterInput.value}`;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
     const selected = visit, position = choice.value;
-    kanbanChanging = true; ++assistantTurn; syncKanban();
+    kanbanChanging = true; ++assistantTurn; syncKanban(); syncActions();
     setText(kanbanFeedback, 'Saving task board automation…');
     try {
       const {value, error} = await memoryAction('/memory/hermes-kanban-manager', 'POST', {position}, attendance,
@@ -825,7 +825,7 @@ ${napFilterInput.value}`;
           : 'The reported mode differs from your selection. Please check the status.');
       }
     } finally {
-      ++assistantTurn; kanbanChanging = false; syncKanban();
+      ++assistantTurn; kanbanChanging = false; syncKanban(); syncActions();
       if (active()) refreshAssistant();
     }
   }
