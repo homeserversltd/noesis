@@ -86,8 +86,7 @@
       if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string' || !entry[1]) continue;
       const [name, uuid, type] = entry;
       savedList.append(makeRow('template[data-wifi-saved-row]', name, type || '', () => {
-        // A profile may have become active since the last status read; fail safe.
-        void perform('/wifi/forget', {uuid}, true);
+        void perform('/wifi/forget', {uuid}, false);
       }, 'Forget'));
     }
   }
@@ -107,6 +106,17 @@
     if (!admin() || !dialog.open || busy) return;
     busy = true; const turn = epoch;
     try {
+      if (path === '/wifi/forget') {
+        let status;
+        try { status = await request('/wifi/status'); } catch (_) { status = null; }
+        if (!current(turn)) return;
+        const list = status?.result?.entries;
+        if (!Array.isArray(list) || list.some(row => !Array.isArray(row) || typeof row[1] !== 'string' || typeof row[2] !== 'string')) {
+          feedback.textContent = 'Connection status unavailable. Check the connection before forgetting a network.';
+          return;
+        }
+        dangerous = list.some(row => /^(wifi|wi-fi|802-11-wireless)$/i.test(row[2]) && row[1] === body.uuid);
+      }
       if (dangerous) {
         try { const value = await readRadio(); ethernetConnected = value.ethernet_connected === true; } catch (_) { ethernetConnected = false; }
         if (!current(turn)) return;
