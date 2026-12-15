@@ -5,6 +5,7 @@ pub const APP_JS: &str = concat!(
     include_str!("indicators.js"), "\n",
     include_str!("memory.js"), "\n",
     include_str!("wifi.js"), "\n",
+    include_str!("bluetooth.js"), "\n",
     include_str!("pin.js"), "\n",
     include_str!("admin-password.js"), "\n",
     include_str!("power.js"),

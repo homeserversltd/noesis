@@ -87,6 +87,15 @@ pub const PID2_NAP_STATUS: &str = "/api/v1/pid2/status/nap";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
 pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-on";
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
+pub const WIFI_STATUS: &str = "/api/v1/network/networkmanager-wifi/status-the-wifi-link-of-this-seat";
+pub const WIFI_SCAN: &str = "/api/v1/network/networkmanager-wifi/list-the-visible-wifi-networks-from-a-radio-scan";
+pub const WIFI_SAVED: &str = "/api/v1/network/networkmanager-wifi/list-the-saved-wifi-connections-by-name-uuid-and-type";
+pub const WIFI_CONNECT: &str = "/api/v1/network/networkmanager-wifi/connect-the-wifi-network-named-by-its-ssid-with-an-optional-password";
+pub const WIFI_DISCONNECT: &str = "/api/v1/network/networkmanager-device/disconnect-one-network-device-by-its-interface-name";
+pub const WIFI_FORGET: &str = "/api/v1/network/networkmanager-wifi/remove-one-saved-wifi-connection-by-its-uuid";
+pub const BLUETOOTH_RADIO_READ: &str = "/api/v1/network/bluetooth-radio/read-the-bluetooth-radio-posture-present-and-enabled";
+pub const BLUETOOTH_RADIO_ON: &str = "/api/v1/network/bluetooth-radio/set-the-bluetooth-radio-on";
+pub const BLUETOOTH_RADIO_OFF: &str = "/api/v1/network/bluetooth-radio/set-the-bluetooth-radio-off";
 pub const GIT_IDENTITY_READ: &str = "/api/v1/hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner";
 pub const GIT_IDENTITY_SET: &str = "/api/v1/hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner";
 pub const HERMES_MATRIX_READ: &str = "/api/v1/hermes/matrix/read-hermes-matrix-connection";
@@ -247,6 +256,8 @@ impl Client {
             return Err("caduceus-attendance-loopback-required".into());
         }
         let mut request = self.http.request(method, url);
+        if path == WIFI_SCAN || path == WIFI_CONNECT { request = request.timeout(Duration::from_secs(30)); }
+        if path == WIFI_DISCONNECT || path == WIFI_FORGET { request = request.timeout(Duration::from_secs(20)); }
         if path == VAULT_UNLOCK_NAMED { request = request.timeout(Duration::from_secs(600)); }
         if path == BANDWIDTH_MEASURE || path == UPDATE_CHECK { request = request.timeout(Duration::from_secs(120)); }
         if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }

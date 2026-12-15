@@ -107,6 +107,13 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/memory/slot/{slot}", put(memory_slot))
         .route("/memory/edition", put(memory_edition))
         .route("/wifi/radio", get(wifi_read).post(wifi_write))
+        .route("/wifi/status", get(wifi_status))
+        .route("/wifi/scan", post(wifi_scan))
+        .route("/wifi/saved", get(wifi_saved))
+        .route("/wifi/connect", post(wifi_connect))
+        .route("/wifi/disconnect", post(wifi_disconnect))
+        .route("/wifi/forget", post(wifi_forget))
+        .route("/bluetooth/radio", get(bluetooth_read).post(bluetooth_write))
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
         .route("/hermes-matrix", get(hermes_matrix_read).post(hermes_matrix_connect))
         .route("/admin-password", post(admin_password_write))
@@ -950,8 +957,56 @@ async fn pin_required_write(State(machine): State<Arc<Machine>>, headers: Header
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":"pin-setting-unavailable"}))).into_response(),
     }
 }
-async fn wifi_read(State(machine): State<Arc<Machine>>) -> Response {
-    wifi_proxy(&machine, caduceus::WIFI_RADIO_READ, None, &HeaderMap::new()).await
+async fn wifi_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    wifi_proxy(&machine, caduceus::WIFI_RADIO_READ, None, &headers).await
+}
+async fn wifi_status(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    wifi_proxy(&machine, caduceus::WIFI_STATUS, None, &headers).await
+}
+async fn wifi_saved(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    wifi_proxy(&machine, caduceus::WIFI_SAVED, None, &headers).await
+}
+async fn wifi_scan(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    wifi_proxy(&machine, caduceus::WIFI_SCAN, Some(b"{}".to_vec()), &headers).await
+}
+async fn wifi_payload(machine: &Machine, headers: &HeaderMap, body: Bytes, path: &str, key: &str, password: bool) -> Response {
+    if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let Ok(Value::Object(input)) = serde_json::from_slice::<Value>(&body) else { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); };
+    let Some(value) = input.get(key).and_then(Value::as_str).filter(|v| !v.trim().is_empty()) else { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); };
+    let mut payload = serde_json::Map::new();
+    payload.insert(key.into(), Value::String(value.into()));
+    if password {
+        if let Some(value) = input.get("password") {
+            if !value.is_string() { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); }
+            payload.insert("password".into(), value.clone());
+        }
+    }
+    wifi_proxy(machine, path, Some(Value::Object(payload).to_string().into_bytes()), headers).await
+}
+async fn wifi_connect(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    wifi_payload(&machine, &headers, body, caduceus::WIFI_CONNECT, "ssid", true).await
+}
+async fn wifi_disconnect(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    wifi_payload(&machine, &headers, body, caduceus::WIFI_DISCONNECT, "interface", false).await
+}
+async fn wifi_forget(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    wifi_payload(&machine, &headers, body, caduceus::WIFI_FORGET, "uuid", false).await
+}
+async fn bluetooth_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    wifi_proxy(&machine, caduceus::BLUETOOTH_RADIO_READ, None, &headers).await
+}
+async fn bluetooth_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let Ok(Value::Object(input)) = serde_json::from_slice::<Value>(&body) else { return refusal(StatusCode::BAD_REQUEST, "noesis-bluetooth-input-invalid"); };
+    let Some(enabled) = input.get("enabled").and_then(Value::as_bool) else { return refusal(StatusCode::BAD_REQUEST, "noesis-bluetooth-input-invalid"); };
+    let mut payload = serde_json::Map::new();
+    if let Some(device) = input.get("device") {
+        if !device.is_string() { return refusal(StatusCode::BAD_REQUEST, "noesis-bluetooth-input-invalid"); }
+        payload.insert("device".into(), device.clone());
+    }
+    let path = if enabled { caduceus::BLUETOOTH_RADIO_ON } else { caduceus::BLUETOOTH_RADIO_OFF };
+    wifi_proxy(&machine, path, Some(Value::Object(payload).to_string().into_bytes()), &headers).await
 }
 async fn wifi_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }

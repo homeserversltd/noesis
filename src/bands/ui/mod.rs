@@ -287,6 +287,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 (git_identity_dialog())
                 (admin_password_dialog())
                 (hermes_matrix_dialog())
+                (wifi_dialog())
                 (power_shutdown_dialog())
                 (power_reboot_dialog())
                 footer class="noesis-connection" { span id="connection-status" role="status" { "Connecting…" } }
@@ -865,7 +866,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let silenced_no_diff = update_card(true, None);
     let update_frame = UpdateCards { label: "Updates".into(), cards: vec![] };
     let silenced_frame = UpdateCards { label: "Updates".into(), cards: vec![silenced.clone()] };
-    let switch = Switch { label: "Wi-Fi radio".into(), disabled: true, seats: vec![DataSeat::new("data-wifi-switch", None).expect("static data seat")], ..Default::default() };
+    let bluetooth = Switch { label: "Bluetooth".into(), disabled: true, seats: vec![marker("data-bluetooth-switch")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
     let mut updates = tab("updates", "Updates", html! {
         (update_status_card())
@@ -913,10 +914,13 @@ fn admin_tabs(state: &Document) -> SubTabs {
                             div data-admin-only data-hermes-matrix-open {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(hermes_matrix_dialog_id()), ..Button::new("Matrix") })
                             }
-                            div class="noesis-wifi-controls" data-wifi-controls hidden {
-                                template data-wifi-row { (switch) }
-                                div class="noesis-wifi-rows" data-wifi-rows {}
-                                p class="noesis-wifi-feedback" data-wifi-feedback role="status" aria-live="polite" {}
+                            div data-wifi-open hidden {
+                                (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(wifi_dialog_id()), ..Button::new("Wi-Fi") })
+                            }
+                            div class="noesis-bluetooth-controls" data-bluetooth-controls hidden {
+                                template data-bluetooth-row { (bluetooth) }
+                                div data-bluetooth-rows {}
+                                p class="noesis-wifi-feedback" data-bluetooth-feedback role="status" aria-live="polite" {}
                             }
                         }
                     }
@@ -1065,6 +1069,50 @@ fn admin_password_dialog() -> Markup {
     let dialog = Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium,
         html! { (warning) (rows) }).with_action_row(actions);
     Form { method_post: true, body: dialog.render(), ..Form::default() }.render()
+}
+
+fn wifi_dialog_id() -> DialogId {
+    DialogId::new("noesis-wifi-dialog").expect("static dialog id")
+}
+
+fn wifi_dialog() -> Markup {
+    let button = |label: &str, hook: &str, tone| Button { button_type: true, tone: Some(tone),
+        size: Some(Size::Small), seats: vec![marker(hook)], ..Button::new(label) };
+    let row = |hook: &str, label: &str| ManagedRow {
+        name: String::new(), source: Some(String::new()),
+        action: button(label, hook, ButtonTone::Secondary),
+        seats: ManagedRowSeats { row: vec![marker("data-wifi-net-row")], name: vec![marker("data-wifi-net-name")],
+            source: vec![marker("data-wifi-net-detail")], ..Default::default() },
+    };
+    let adapter = BubbleCard { title: "Adapter & Radio".into(), body: html! {
+        p data-wifi-active-summary { "Checking connection…" }
+        template data-wifi-row { (Switch { label: "Wi-Fi radio".into(), disabled: true,
+            seats: vec![marker("data-wifi-switch")], ..Default::default() }) }
+        div data-wifi-rows {}
+    }, ..Default::default() };
+    let available = BubbleCard { title: "Available Networks".into(), body: html! {
+        (button("Rescan", "data-wifi-rescan", ButtonTone::Secondary))
+        template data-wifi-scan-row { (row("data-wifi-net-action", "Connect")) }
+        template data-wifi-connected-badge { (Badge { text: "Connected".into(), pill: true, outline: true, ..Default::default() }) }
+        (ManagedRows { label: "Available networks".into(), rows: vec![], seats: vec![marker("data-wifi-scan-list")] })
+        div class="noesis-wifi-join" data-wifi-join-form hidden {
+            p data-wifi-join-name {}
+            (Input { label: Some("Password".into()), kind: Some("password".into()), autocomplete: Some("off".into()),
+                seats: vec![marker("data-wifi-password")], ..Input::default() })
+            (InlineControlRow { items: html! {
+                (button("Cancel", "data-wifi-join-cancel", ButtonTone::Secondary))
+                (button("Join", "data-wifi-join-submit", ButtonTone::Primary))
+            }, ..Default::default() })
+        }
+    }, ..Default::default() };
+    let saved = BubbleCard { title: "Saved Networks".into(), body: html! {
+        template data-wifi-saved-row { (row("data-wifi-net-action", "Forget")) }
+        (ManagedRows { label: "Saved networks".into(), rows: vec![], seats: vec![marker("data-wifi-saved-list")] })
+    }, ..Default::default() };
+    Dialog::new(wifi_dialog_id(), "Wi-Fi", DialogSize::Medium, html! {
+        div class="noesis-wifi-dialog" { (adapter) (available) (saved)
+            p data-wifi-feedback role="status" aria-live="polite" {} }
+    }).render()
 }
 
 fn hermes_matrix_dialog_id() -> DialogId {

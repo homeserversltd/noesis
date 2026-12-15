@@ -119,6 +119,16 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }
 .noesis-wifi-feedback { margin: 0; font-size: var(--font-size-sm); }
 .noesis-wifi-feedback:empty { display: none; }
+.noesis-wifi-dialog { display: grid; gap: var(--theme-spacing-sm); min-width: 0; }
+.noesis-wifi-dialog .ui-bubble-card__body { display: grid; gap: var(--theme-spacing-sm); }
+.noesis-wifi-dialog .ui-bubble-card__body > p { margin: 0; }
+.noesis-wifi-dialog [role="status"]:empty { display: none; }
+.noesis-wifi-net-row { min-width: 0; overflow-wrap: anywhere; }
+.noesis-wifi-join { display: grid; gap: var(--theme-spacing-sm); }
+.noesis-wifi-join p { margin: 0; }
+.noesis-wifi-join .ui-input { max-width: 24rem; }
+.noesis-wifi-join .ui-inline-control-row { justify-content: space-between; }
+.noesis-bluetooth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); min-width: 0; }
 [data-git-identity-feedback] { margin: 0; }
 .noesis-restart-rows { padding: 0; list-style: none; }
 .noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
