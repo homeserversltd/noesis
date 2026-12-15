@@ -6,7 +6,7 @@ use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkb
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
-use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, StepStrip, StepStripSeats, StepItem, StepState};
+use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, DriveStatusSummary, DriveStatusSummarySeats, StepStrip, StepStripSeats, StepItem, StepState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::present::Paragraph;
@@ -328,14 +328,34 @@ fn backups_drive_dialog() -> Markup {
     Dialog::new(DialogId::new("backups-drive").expect("static dialog id"),
         "Backup drive", DialogSize::Medium, html! {
             (steps)
+            (DriveStatusSummary {
+                identity: "USB drive".into(),
+                status: Some(StatusMark::new(MarkTone::Idle, "Checking…")),
+                connection: "Checking…".into(), last_sync: "No sync yet".into(),
+                health: "Not reported".into(), space: "Not reported".into(),
+                technical_details: Some(html! {
+                    ul {
+                        li { "Backup label: " span data-drive-check="partlabel" { "Unknown" } }
+                        li { "LUKS2: " span data-drive-check="luks2" { "Unknown" } }
+                        li { "Unlocked: " span data-drive-check="unlocked" { "Unknown" } }
+                        li { "XFS: " span data-drive-check="xfs" { "Unknown" } }
+                        li { "Mounted read-write: " span data-drive-check="mountedRw" { "Unknown" } }
+                    }
+                }),
+                seats: DriveStatusSummarySeats {
+                    root: vec![marker("data-drive-summary")],
+                    identity: vec![marker("data-drive-identity")],
+                    status: vec![marker("data-drive-summary-status")],
+                    connection: vec![marker("data-drive-connection")],
+                    last_sync: vec![marker("data-drive-last-sync")],
+                    health: vec![marker("data-drive-health")],
+                    space: vec![marker("data-drive-space")],
+                    meter: vec![marker("data-drive-meter")],
+                    technical_details: vec![marker("data-drive-technical-details")],
+                },
+                ..DriveStatusSummary::default()
+            })
             p data-drive-modal-status role="status" aria-live="polite" {}
-            ul {
-                li { "Backup label: " span data-drive-check="partlabel" { "Unknown" } }
-                li { "LUKS2: " span data-drive-check="luks2" { "Unknown" } }
-                li { "Unlocked: " span data-drive-check="unlocked" { "Unknown" } }
-                li { "XFS: " span data-drive-check="xfs" { "Unknown" } }
-                li { "Mounted read-write: " span data-drive-check="mountedRw" { "Unknown" } }
-            }
             div data-drive-passphrase hidden { (form) }
             div data-drive-modal-actions {
                 (Button { button_type: true, seats: vec![marker("data-drive-unlock")], ..Button::new("Unlock drive") })

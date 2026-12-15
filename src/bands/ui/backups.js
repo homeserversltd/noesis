@@ -172,6 +172,44 @@
     const unlocked = liveVerify === null ? null : sameDrive && liveVerify.legit === true;
     const asked = liveCard?.lastCopy != null ? true : ask;
     const ready = known ? sameDrive && liveCard.present === true && liveVerify.legit === true : null;
+    const synced = sameDrive && liveCard?.present === true && liveVerify?.legit === true && liveCard?.lastCopy?.outcome === 'ok';
+    const locked = known && ready !== true && selectedDrive?.hasRoleLabel === true &&
+      ((liveCard.candidates || []).some(item => item.device === selectedDrive.device && item.hasRoleLabel === true) ||
+       (sameDrive && liveVerify.checks?.unlocked === false));
+    driveModal.querySelector('[data-drive-steps]').hidden = synced;
+    const item = sameDrive && liveCard?.present === true ? liveCard : selectedDrive;
+    driveModal.querySelector('[data-drive-identity]').textContent = [
+      item?.model || 'USB drive', sizeText(item?.sizeBytes), item?.transport?.toUpperCase()
+    ].filter(Boolean).join(' · ');
+    const status = synced ? (liveCard.health === 'failed' ? 'Synced — drive health warning' : 'Synced — operating normally')
+      : locked ? 'Locked — unlock to resume copies' : ask === true ? 'Waiting for pairing'
+      : ready && liveCard.lastCopy == null ? 'Connected — waiting for first sync'
+      : ready && liveCard.lastCopy?.outcome && liveCard.lastCopy.outcome !== 'ok' ? 'Last sync did not finish'
+      : 'Checking…';
+    drawMark(driveModal.querySelector('[data-drive-summary-status]'), driveMark,
+      synced ? (liveCard.health === 'failed' ? 'stopped' : 'good') : 'idle', status);
+    driveModal.querySelector('[data-drive-connection]').textContent = ready ? 'Connected (ready for copies)'
+      : locked ? 'Locked' : known && liveCard.present === false && !(liveCard.candidates || []).length ? 'Disconnected' : 'Checking…';
+    const lastCopy = sameDrive && liveCard?.present === true ? liveCard.lastCopy : null;
+    const outcomes = {ok: 'Completed', failed: 'Did not finish', refused: 'Refused'};
+    let lastSync = 'No sync yet';
+    if (lastCopy != null) {
+      try { lastSync = `${recordTime(lastCopy, Object.keys(outcomes))} · ${outcomes[lastCopy.outcome]}`; }
+      catch (_) { lastSync = 'Not reported'; }
+    }
+    driveModal.querySelector('[data-drive-last-sync]').textContent = lastSync;
+    driveModal.querySelector('[data-drive-health]').textContent = sameDrive && liveCard?.present === true
+      ? (liveCard.health === 'passed' ? 'Healthy' : liveCard.health === 'failed' ? 'Failing — replace soon' : 'Not reported') : 'Not reported';
+    const meter = driveModal.querySelector('[data-drive-meter]');
+    const size = sameDrive && liveCard?.present === true ? liveCard.sizeBytes : null;
+    const used = sameDrive && liveCard?.present === true ? liveCard.usedBytes : null;
+    const free = sameDrive && liveCard?.present === true ? sizeText(liveCard.freeBytes) : '';
+    if (Number.isFinite(size) && size > 0 && Number.isFinite(used)) {
+      driveModal.querySelector('[data-drive-space]').textContent = `${sizeText(used)} of ${sizeText(size)}${free ? ` · ${free} free` : ''}`;
+      meter.max = size; meter.value = used; meter.hidden = false;
+    } else {
+      driveModal.querySelector('[data-drive-space]').textContent = 'Not reported'; meter.hidden = true;
+    }
     for (const [id, value] of Object.entries({plugged, unlocked, asked, active: ready})) {
       driveModal.querySelector(`[data-step-id="${id}"]`).dataset.stepState = value === true ? 'done' : 'pending';
     }
