@@ -809,6 +809,7 @@ async fn memory_read(machine: &Machine, kind: &str) -> Response {
         "library" => caduceus::LOCAL_AI_LIBRARY,
         "memory" => caduceus::LOCAL_AI_MEMORY,
         "nap" => caduceus::LOCAL_AI_NAP,
+        "hermes-assistant" => caduceus::HERMES_ASSISTANT_STATUS,
         _ => return refusal(StatusCode::NOT_FOUND, "memory-read-unavailable"),
     };
     memory_proxy(machine, Method::GET, path, None, &HeaderMap::new()).await

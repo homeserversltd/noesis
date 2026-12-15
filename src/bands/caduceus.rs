@@ -86,6 +86,7 @@ pub const HERMES_MATRIX_CONNECT: &str = "/api/v1/hermes/matrix/connect-hermes-to
 pub const HERMES_LOCAL_BRAIN_READ: &str = "/api/v1/hermes/model/read-hermes-local-brain";
 pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-brain";
 pub const HERMES_KANBAN_MANAGER: &str = "/api/v1/hermes/kanban/manager";
+pub const HERMES_ASSISTANT_STATUS: &str = "/api/v1/hermes/assistant/status";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";

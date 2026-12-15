@@ -1199,19 +1199,36 @@ fn memory_panel(state: &Document) -> Markup {
     let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
     let assistant_open = Button {
         size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
-        seats: vec![marker("data-memory-assistant-open")], ..Button::new("Change model…")
+        seats: vec![marker("data-memory-assistant-open")], ..Button::new("Settings…")
     };
-    let mut assistant_dialog = Dialog::new(assistant_id, "Assistant model", DialogSize::Small, html! {
+    let mut assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
         div class="ux-stack" {
+            h3 { "Assistant model" }
             p { "Choose whether your assistant uses your cloud provider or the local model loaded in your BRAIN slot. Switching is always manual — it never falls back automatically." }
             (hermes_brain)
             (hermes_restart)
             p { "Applies the model change right away to active chats." }
             p data-memory-hermes-dialog-status role="status" { "Checking which model your assistant uses…" }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
+            section data-memory-kanban {
+                h3 { "Task board automation" }
+                p data-memory-kanban-dialog-status role="status" aria-live="polite" { "Checking…" }
+                (Choice {
+                    name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
+                    options: vec![
+                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
+                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
+                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
+                    ], ..Default::default()
+                })
+                p data-memory-kanban-feedback role="status" aria-live="polite" {}
+            }
         }
     });
-    assistant_dialog.actions = Some(Button::dismiss("Close").render());
+    assistant_dialog.actions = Some(ActionRow {
+        seats: ActionRowSeats { confirm: vec![marker("data-memory-kanban-save")], ..Default::default() },
+        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Save") })
+    }.render());
 
     let max_dialog = memory_max_dialog();
     let memory_max_open = Button {
@@ -1298,6 +1315,7 @@ fn memory_panel(state: &Document) -> Markup {
     let gpu_vram = state.system.gpu_vram.as_ref();
     html! {
         input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
+        input type="hidden" data-assistant-revision data-bind-attr="value:memory.assistant_rev" value=[state.memory.assistant_rev.map(|rev| rev.to_string())];
         template data-memory-empty { (empty_gpu) }
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
         template data-memory-panes {
@@ -1330,15 +1348,15 @@ fn memory_panel(state: &Document) -> Markup {
         }
         div class="memory-layout" {
             div class="memory-panes" {
-                section class="ui-pane-frame" data-pane-tone="accent" data-memory-assistant data-memory-pane="assistant" aria-labelledby="memory-assistant-label" {
-                    div class="memory-pane__head ui-pane-frame__head" {
-                        span id="memory-assistant-label" { "Assistant model" }
-                        (assistant_open)
-                    }
-                    p data-memory-hermes-status aria-live="polite" { "Checking which model your assistant uses…" }
-                    p class="memory-copy" { "Switch between your cloud provider and the local model loaded in your BRAIN slot." }
-                    p data-memory-hermes-feedback role="status" aria-live="polite" {}
-                }
+                (PaneFrame {
+                    tone: PaneTone::Accent, title: Some("Assistant".into()), head_actions: Some(assistant_open.render()),
+                    seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
+                    body: html! {
+                        p { strong { "Model: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
+                        p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } }
+                        p data-memory-hermes-feedback role="status" aria-live="polite" {}
+                    }, ..Default::default()
+                })
                 section class="ui-pane-frame" data-pane-tone="info" data-memory-pane="gpu" aria-labelledby="memory-gpu-label" {
                     div class="memory-pane__head ui-pane-frame__head" {
                         span id="memory-gpu-label" { "GPU activity & VRAM" }
@@ -1379,25 +1397,6 @@ fn memory_panel(state: &Document) -> Markup {
                     p class="memory-copy" { "Long-term memory stored on this box's second drive, using your BRAIN and EMBED slots." }
                     p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
                 }
-                (PaneFrame {
-                    tone: PaneTone::Info,
-                    title: Some("Task board automation".into()),
-                    seats: vec![marker("data-memory-kanban"), data("data-memory-pane", "kanban".into())],
-                    body: html! {
-                        p data-memory-kanban-status role="status" aria-live="polite" { "Checking…" }
-                        (Choice {
-                            name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
-                            options: vec![
-                                ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
-                                ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
-                                ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
-                            ], ..Default::default()
-                        })
-                        (Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true,
-                            seats: vec![marker("data-memory-kanban-save")], ..Button::new("Save") })
-                        p data-memory-kanban-feedback role="status" aria-live="polite" {}
-                    }, ..Default::default()
-                })
             }
         }
         // Keep #memory-max-dialog outside the refreshable memory and gauge hosts.

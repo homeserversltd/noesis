@@ -272,13 +272,43 @@ async fn secrets(client: &Client) -> Result<Secrets, String> {
 pub struct Memory {
     pub rev: Option<u64>,
     pub refreshing: bool,
+    pub assistant_rev: Option<u64>,
+    pub assistant_refreshing: bool,
+    pub assistant_model: Option<String>,
+    pub assistant_kanban: Option<String>,
 }
 impl Memory {
     fn from_sample(value: &Value) -> Self {
         let library = &value["local_ai_library"];
-        match (library.get("rev").and_then(Value::as_u64), library.get("refreshing").and_then(Value::as_bool)) {
-            (Some(rev), Some(refreshing)) => Self { rev: Some(rev), refreshing },
-            _ => Self::default(),
+        let assistant = &value["hermes_assistant"];
+        let model = &assistant["model"];
+        let kanban = &assistant["kanban"];
+        let assistant_model = if model["ok"].as_bool() == Some(true) {
+            model["use_local_brain"].as_bool().map(|local| {
+                let provider = model["provider"].as_str().unwrap_or("");
+                let name = model["model"].as_str().filter(|s| !s.is_empty()).unwrap_or("");
+                if local {
+                    let slot = model["brain_slot_model"].as_str().unwrap_or("").trim_end_matches(".gguf");
+                    let name = if name.is_empty() { slot } else { name };
+                    if name.is_empty() { "Using local BRAIN slot".into() } else { format!("Using local BRAIN slot · {name}") }
+                } else {
+                    let configured = [provider, name].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
+                    if configured.is_empty() { "Using cloud provider".into() } else { format!("Using cloud provider · {configured}") }
+                }
+            })
+        } else if model.is_object() { Some("Assistant model status is unavailable.".into()) } else { None };
+        let assistant_kanban = if kanban["ok"].as_bool() == Some(true) {
+            kanban["position"].as_str().and_then(|position| match position {
+                "ours" => Some("HomeSI Orchestrator"), "theirs" => Some("Hermes Built-in"),
+                "none" => Some("Off"), "mixed" => Some("Mixed — choose a mode and Save to reconcile."), _ => None,
+            }).map(str::to_owned)
+        } else if kanban.is_object() { Some("Task board status is unavailable.".into()) } else { None };
+        Self {
+            rev: library.get("rev").and_then(Value::as_u64),
+            refreshing: library.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
+            assistant_rev: assistant.get("rev").and_then(Value::as_u64),
+            assistant_refreshing: assistant.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
+            assistant_model, assistant_kanban,
         }
     }
 }
