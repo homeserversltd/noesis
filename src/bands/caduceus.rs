@@ -34,6 +34,12 @@ pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-sea
 pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first";
 pub const BACKUP_DRIVE_UNLOCK: &str = "/api/v1/storage/backup/drive/unlock";
 pub const BACKUP_DRIVE_EJECT: &str = "/api/v1/storage/backup/drive/eject";
+pub const DISK_CENSUS: &str = "/api/v1/storage/disk-census/read-the-filtered-block-device-census-of-this-body-with-its-space-usage";
+pub const DISK_HEALTH: &str = "/api/v1/storage/disk/health";
+pub const DISK_WIPE: &str = "/api/v1/storage/disk/wipe";
+pub const BACKUP_DRIVE_FORMAT: &str = "/api/v1/storage/backup/drive/format";
+pub const BACKUP_DRIVE_SYNC: &str = "/api/v1/storage/backup/drive/sync";
+pub const SKELETON_VERIFY: &str = "/api/v1/storage/vault/skeleton/verify";
 pub const BACKUP_DRIVE_VERIFY: &str = "/api/v1/storage/backup/drive/verify-legitimacy";
 pub const BACKUP_BOX_SYNC_LINK: &str = "/api/v1/storage/backup/box-sync/link";
 pub const BACKUP_LOCAL_FOLDERS: &str = "/api/v1/storage/backup/local-folders/list";
@@ -245,6 +251,11 @@ impl Client {
         if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
         if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
         if path == BACKUP_DRIVE_UNLOCK || path == BACKUP_DRIVE_EJECT { request = request.timeout(Duration::from_secs(60)); }
+        if path == DISK_HEALTH { request = request.timeout(Duration::from_secs(65)); }
+        if path == DISK_WIPE { request = request.timeout(Duration::from_secs(125)); }
+        if path == BACKUP_DRIVE_FORMAT { request = request.timeout(Duration::from_secs(185)); }
+        if path == BACKUP_DRIVE_SYNC { request = request.timeout(Duration::from_secs(305)); }
+        if path == SKELETON_VERIFY { request = request.timeout(Duration::from_secs(20)); }
         if path == BACKUP_DRIVE_VERIFY || path == BACKUP_BOX_SYNC_LINK { request = request.timeout(Duration::from_secs(30)); }
         // Leave room for the delete door's declared 60-second deadline.
         if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }

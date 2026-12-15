@@ -21,6 +21,14 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/api/backups/drive-verify", get(backup_drive_verify))
         .route("/backups/drive/unlock", post(backup_drive_unlock))
         .route("/backups/drive/eject", post(backup_drive_eject))
+        .route("/api/v1/storage/disk/census", get(drive_census))
+        .route("/api/v1/storage/disk/health", post(drive_health))
+        .route("/api/v1/storage/disk/wipe", post(drive_wipe))
+        .route("/api/v1/storage/backup/drive/format", post(drive_format))
+        .route("/api/v1/storage/backup/drive/sync", post(drive_sync))
+        .route("/api/v1/storage/vault/skeleton/verify", post(drive_skeleton_verify))
+        .route("/api/v1/storage/backup/drive/unlock", post(drive_unlock))
+        .route("/api/v1/storage/backup/drive/eject", post(drive_eject))
         .route("/api/backups/local-folders", post(|State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes| async move {
             backup_post(&machine, caduceus::BACKUP_LOCAL_FOLDERS, &headers, body).await
         }))
@@ -673,6 +681,102 @@ async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap
     if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
     update_post(&machine, caduceus::UPDATE_SCHEDULE, Some(body.to_vec()), &headers).await
 }
+fn drive_attended(headers: &HeaderMap) -> bool {
+    ["x-caduceus-document", "x-caduceus-attendance"].iter()
+        .all(|name| headers.get(*name).is_some_and(|value| !value.as_bytes().is_empty()))
+}
+
+fn drive_action_allowed(headers: &HeaderMap) -> bool {
+    drive_attended(headers) && mutation_allowed(headers)
+        && headers.get("x-noesis-admin-mode").is_some_and(|value| value == "1")
+}
+
+async fn drive_census(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
+    drive_relay(&machine, caduceus::DISK_CENSUS, &headers, Some(b"{}".to_vec())).await
+}
+
+async fn drive_relay(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Option<Vec<u8>>) -> Response {
+    match machine.client.request(Method::POST, path, body, headers).await {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "drive-request-unavailable"),
+    }
+}
+
+fn contains_passphrase(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.iter().any(|(key, value)| key.to_ascii_lowercase().contains("passphrase") || contains_passphrase(value)),
+        Value::Array(values) => values.iter().any(contains_passphrase),
+        _ => false,
+    }
+}
+
+async fn drive_plain_action(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Bytes, wipe: bool) -> Response {
+    if !drive_action_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
+    let mut input = if body.is_empty() { json!({}) } else {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(value) if value.is_object() => value,
+            _ => return refusal(StatusCode::BAD_REQUEST, "drive-request-invalid"),
+        }
+    };
+    if contains_passphrase(&input) { return refusal(StatusCode::BAD_REQUEST, "drive-request-invalid"); }
+    if wipe { input.as_object_mut().expect("object checked").insert("dry-run".into(), Value::Bool(false)); }
+    drive_relay(machine, path, headers, Some(input.to_string().into_bytes())).await
+}
+
+async fn drive_health(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_plain_action(&machine, caduceus::DISK_HEALTH, &headers, body, false).await
+}
+async fn drive_wipe(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_plain_action(&machine, caduceus::DISK_WIPE, &headers, body, true).await
+}
+async fn drive_sync(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_plain_action(&machine, caduceus::BACKUP_DRIVE_SYNC, &headers, body, false).await
+}
+async fn drive_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
+    backup_drive_unlock(State(machine), headers, body).await
+}
+async fn drive_eject(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
+    backup_drive_eject(State(machine), headers, body).await
+}
+
+// Secret-bearing doors project only fixed words and boolean results, never upstream strings.
+async fn drive_secret_action(machine: &Machine, path: &'static str, headers: &HeaderMap, body: Bytes) -> Response {
+    if !drive_action_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
+    let payload = caduceus::Secret(body.to_vec());
+    drop(body);
+    let Ok(reply) = machine.client.post_secret(path, payload, headers).await else {
+        return refusal(StatusCode::SERVICE_UNAVAILABLE, "drive-request-unavailable");
+    };
+    let bytes = caduceus::Secret(reply.bytes);
+    let Ok(receipt) = serde_json::from_slice::<Value>(bytes.as_ref()) else {
+        return refusal(StatusCode::BAD_GATEWAY, "drive-reply-invalid");
+    };
+    let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
+        && receipt.get("converged").and_then(Value::as_bool) != Some(false);
+    let signal = match receipt.get("firstMissingSignal").and_then(Value::as_str) {
+        Some("skeleton-key-mismatch") => "skeleton-key-mismatch",
+        Some("exousia-pin-required") => "exousia-pin-required",
+        Some("exousia-pin-wrong") => "exousia-pin-wrong",
+        Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
+        _ if ok => "none",
+        _ => "drive-request-refused",
+    };
+    let mut result = json!({"ok":ok, "firstMissingSignal":signal});
+    for key in ["matched", "converged", "keyStored", "legit"] {
+        if let Some(value) = receipt.get(key).and_then(Value::as_bool) { result[key] = Value::Bool(value); }
+    }
+    (reply.status, [(header::CACHE_CONTROL, "no-store")], Json(result)).into_response()
+}
+async fn drive_format(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_secret_action(&machine, caduceus::BACKUP_DRIVE_FORMAT, &headers, body).await
+}
+async fn drive_skeleton_verify(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    drive_secret_action(&machine, caduceus::SKELETON_VERIFY, &headers, body).await
+}
+
 async fn backup_drive_card(State(machine): State<Arc<Machine>>) -> Response {
     backup_get(&machine, "/api/v1/storage/backup/drive/card", "backup-drive-unavailable").await
 }
