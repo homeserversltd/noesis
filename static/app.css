@@ -285,6 +285,13 @@ body:has(dialog:modal > [data-noesis-dialog-close]) { overflow: hidden; }
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
+.disk-list { display: grid; gap: var(--theme-spacing-sm); }
+.disk-list [data-drive-card] { text-align: start; inline-size: 100%; }
+.disk-card-icon { color: var(--text-secondary); margin-inline-end: var(--theme-spacing-sm); }
+.disk-card-copy, .disk-space { display: grid; gap: var(--theme-spacing-xs); }
+.disk-card-hint, [data-drive-card-device], [data-drive-card-status], [data-drive-card-space-text] { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.disk-space meter { inline-size: 100%; accent-color: var(--status-up); }
+[data-drive-fact="device"], [data-drive-fact="partition"], [data-drive-fact="serial"] { font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
 @media (max-width: 48rem) {
   [data-backups-places], .memory-panes, .noesis-admin-panes { grid-template-columns: minmax(0, 1fr); }
   [data-backups-strip] { grid-template-columns: minmax(0, 1fr); }

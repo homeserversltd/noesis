@@ -9,6 +9,7 @@ pub const APP_JS: &str = concat!(
     include_str!("admin-password.js"), "\n",
     include_str!("power.js"),
 );
+pub const DRIVES_JS: &str = include_str!("drives.js");
 
 pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/theme.css" { return Some(("text/css", xenia_kit::style::theme_css().as_bytes())); }

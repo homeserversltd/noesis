@@ -1,5 +1,5 @@
 mod assets;
-pub(crate) use assets::APP_JS;
+pub(crate) use assets::{APP_JS, DRIVES_JS};
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
 use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
@@ -94,6 +94,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/git-identity.js" defer {}
             script src="/static/hermes-matrix.js" defer {}
             script src="/static/backups.js" defer {}
+            script src="/static/drives.js" defer {}
         }
         body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
@@ -909,8 +910,81 @@ fn admin_tabs(state: &Document) -> SubTabs {
                     }
                 }
             }
-        }), updates,
+        }), tab("drives", "Drives", admin_drives()), updates,
     ], ..Default::default() }
+}
+
+fn admin_drives() -> Markup {
+    use xenia_kit::ux::{Card, CardBody, CardState};
+    use xenia_kit::composite::{DetailDanger, DetailDangerSeats, DetailFact, DetailGroup, DetailSheet, DetailSheetSeats, DetailStatus};
+    let seat = |name| vec![marker(name)];
+    let card = Card { state: Some(CardState::Clickable), seats: seat("data-drive-card"),
+        body: CardBody::Markup(html! {
+            span class="disk-card-icon" aria-hidden="true" { "▣" }
+            span class="disk-card-copy" {
+                strong data-drive-card-label {}
+                span data-drive-card-device {}
+                span data-drive-card-status {}
+                span class="disk-space" data-drive-card-space hidden {
+                    meter min="0" max="100" value="0" aria-label="Space used" {}
+                    span data-drive-card-space-text {}
+                }
+                span class="disk-card-hint" { "Tap for details" }
+            }
+        }), ..Default::default() };
+    let group = |label: &str, facts: &[(&str, &str)]| DetailGroup { label: label.into(),
+        facts: facts.iter().map(|(label, key)| DetailFact { label: (*label).into(), value: String::new(),
+            seats: vec![data("data-drive-fact", (*key).into())] }).collect(), ..Default::default() };
+    let sheet = DetailSheet {
+        glyph: Some("▣".into()), name: "Drive".into(), subtitle: Some(String::new()),
+        role: Some(StatusMark::new(MarkTone::Idle, "Drive")), usage: true,
+        groups: vec![group("Drive", &[("Device", "device"), ("Partition", "partition"), ("Serial", "serial")]),
+            group("Storage", &[("Filesystem", "filesystem"), ("Encryption", "encryption"), ("Mounted at", "mount")])],
+        status: Some(DetailStatus { label: "Health".into(), mark: StatusMark::new(MarkTone::Idle, "Not tested yet"),
+            action: Some(html! { div data-drive-result hidden role="status" aria-live="polite" {} details data-drive-receipt hidden { summary { "Receipt" } pre {} } }) }),
+        danger: Some(DetailDanger { summary: "Advanced & destructive tools".into(),
+            seats: DetailDangerSeats { details: seat("data-drive-danger"), actions: seat("data-drive-danger-options"), ..Default::default() }, ..Default::default() }),
+        seats: DetailSheetSeats { name: seat("data-drive-sheet-name"), subtitle: seat("data-drive-sheet-subtitle"),
+            role: seat("data-drive-sheet-role"), reading: seat("data-drive-sheet-reading"), meter: seat("data-drive-sheet-meter"),
+            detail: seat("data-drive-sheet-detail"), actions: seat("data-drive-options"), ..Default::default() },
+        ..Default::default()
+    };
+    let sheet_dialog = Dialog::new(DialogId::new("admin-drive-sheet").expect("literal dialog id"), "Drive details", DialogSize::Large, html! { (sheet) })
+        .with_seats(DialogSeats { dialog: seat("data-drive-sheet-dialog"), ..Default::default() });
+    let confirm = Dialog::new(DialogId::new("admin-drive-confirm").expect("literal dialog id"), "Confirm destructive action", DialogSize::Small, html! {
+        p data-drive-confirm-prompt {}
+        (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-name"), ..Default::default() })
+        (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-phrase"), ..Default::default() })
+        p data-drive-confirm-feedback role="status" aria-live="polite" {}
+    }).with_seats(DialogSeats { dialog: seat("data-drive-confirm"), ..Default::default() })
+      .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-confirm-submit"), ..Default::default() },
+          ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") }, Button { button_type: true, tone: Some(ButtonTone::Danger), ..Button::new("Confirm") }) });
+    let unlock = Dialog::new(DialogId::new("admin-drive-unlock").expect("literal dialog id"), "Unlock backup drive", DialogSize::Small, html! {
+        (Input { label: Some("Drive passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-unlock-phrase"), ..Default::default() })
+        p data-drive-unlock-feedback role="status" aria-live="polite" {}
+    }).with_seats(DialogSeats { dialog: seat("data-drive-unlock"), ..Default::default() })
+      .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-unlock-submit"), ..Default::default() },
+          ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") }, Button { button_type: true, ..Button::new("Unlock") }) });
+    let action = |label: &str, key: &str, danger: bool| Button { button_type: true,
+        tone: Some(if danger { ButtonTone::Danger } else { ButtonTone::Secondary }),
+        seats: vec![data("data-drive-action", key.into())], ..Button::new(label) };
+    html! {
+        (PaneFrame { tone: PaneTone::Success, body: html! {
+            p data-admin-drives-status role="status" aria-live="polite" { "Select Drives to load connected drives." }
+            div class="disk-list" data-admin-drives-list {}
+        }, ..Default::default() })
+        template data-drive-card-template { (card) }
+        template data-drive-empty-template { (Card { body: CardBody::Text("No connected drives found.".into()), ..Default::default() }) }
+        template data-drive-sheet { (sheet_dialog) }
+        template data-drive-confirm-dialog { (confirm) }
+        template data-drive-unlock-dialog { (unlock) }
+        template data-drive-button-unlock { (action("Unlock", "unlock", false)) }
+        template data-drive-button-eject { (action("Eject safely", "eject", false)) }
+        template data-drive-button-sync { (action("Sync now", "sync", false)) }
+        template data-drive-button-health { (action("Drive health", "health", false)) }
+        template data-drive-button-format { (action("Arm as NAS backup", "format", true)) }
+        template data-drive-button-wipe { (action("Wipe drive", "wipe", true)) }
+    }
 }
 
 fn power_shutdown_dialog_id() -> DialogId {

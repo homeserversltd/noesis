@@ -45,6 +45,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/static/backups.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/backups.js"))
         }))
+        .route("/static/drives.js", get(|| async {
+            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], ui::DRIVES_JS)
+        }))
         .route("/api/v1/storage/vault/unlock", post(vault_unlock))
         .route("/static/vault.js", get(|| async {
             ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("ui/vault.js"))
@@ -681,18 +684,12 @@ async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap
     if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
     update_post(&machine, caduceus::UPDATE_SCHEDULE, Some(body.to_vec()), &headers).await
 }
-fn drive_attended(headers: &HeaderMap) -> bool {
-    ["x-caduceus-document", "x-caduceus-attendance"].iter()
-        .all(|name| headers.get(*name).is_some_and(|value| !value.as_bytes().is_empty()))
-}
-
 fn drive_action_allowed(headers: &HeaderMap) -> bool {
-    drive_attended(headers) && mutation_allowed(headers)
+    mutation_allowed(headers)
         && headers.get("x-noesis-admin-mode").is_some_and(|value| value == "1")
 }
 
 async fn drive_census(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
-    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
     drive_relay(&machine, caduceus::DISK_CENSUS, &headers, Some(b"{}".to_vec())).await
 }
 
@@ -734,11 +731,9 @@ async fn drive_sync(State(machine): State<Arc<Machine>>, headers: HeaderMap, bod
     drive_plain_action(&machine, caduceus::BACKUP_DRIVE_SYNC, &headers, body, false).await
 }
 async fn drive_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
     backup_drive_unlock(State(machine), headers, body).await
 }
 async fn drive_eject(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    if !drive_attended(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"); }
     backup_drive_eject(State(machine), headers, body).await
 }
 
