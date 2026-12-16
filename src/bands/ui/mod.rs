@@ -65,7 +65,7 @@ pub fn hermes_matrix_explain_fragment(url: Option<Option<&str>>) -> Markup {
 }
 
 use maud::PreEscaped;
-use xenia_kit::keys_modal::{YourKeysBody, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, KeyDeleteAction};
+use xenia_kit::keys_modal::{YourKeysBody, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, KeyDeleteAction, VaultAutoUnlockSection, VaultAutoUnlockState};
 
 pub fn asset(path: &str) -> Option<(&'static str, &'static [u8])> { assets::get(path) }
 pub fn portal_image(filename: &str) -> (&'static str, &'static [u8]) {
@@ -819,7 +819,7 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
     tile
 }
 
-pub fn render_your_keys_body(state: &Document) -> Markup {
+pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState, message: Option<&str>, error: bool) -> Markup {
     let secret_kind = |minlength, maxlength| KeyFormKind::SecretValue {
         value_name: "value".into(), value_label: "New Key Value".into(),
         verify_label: "Verify New Key Value".into(), minlength, maxlength,
@@ -867,7 +867,18 @@ pub fn render_your_keys_body(state: &Document) -> Markup {
             seats: vec![data("data-keys-kind", "add".into())], ..Default::default() },
         delete: None, tile_seats: vec![],
     };
+    let target = |enabled: &str| KeyFormTarget {
+        action: Some("/secrets/vault-auto-unlock".into()),
+        seats: vec![data("data-vault-auto-unlock", enabled.into())],
+        ..Default::default()
+    };
+    let vault_auto_unlock = VaultAutoUnlockSection {
+        state: vault_state, enable_form: Some(target("enable")), disable_form: Some(target("disable")),
+        password_field: "passphrase".into(), password_label: "Current Vault Password".into(),
+        ..Default::default()
+    };
     YourKeysBody { blurb: "These are your appliance and personal vault keys. Values are never shown back to you.".into(),
+        status_message: message.map(str::to_owned), status_error: error, vault_auto_unlock: Some(vault_auto_unlock),
         entries, add_entry: Some(add), ..Default::default() }.render()
 }
 

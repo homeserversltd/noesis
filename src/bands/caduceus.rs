@@ -72,6 +72,7 @@ pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-at
 pub const ATTENDANCE_LIMIT: &str = "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds";
 pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 pub const VAULT_UNLOCK_NAMED: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
+pub const VAULT_AUTO_UNLOCK: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
 pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
 pub const LOCAL_AI_LIBRARY: &str = "/api/v1/local-ai/library";
 pub const LOCAL_AI_MEMORY: &str = "/api/v1/local-ai/memory";

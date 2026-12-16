@@ -127,6 +127,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/woodpecker/agent-token", post(woodpecker_agent_token))
         .route("/secret/{name}", post(builtin_secret))
         .route("/secrets/body", get(your_keys_body))
+        .route("/secrets/vault-auto-unlock", post(vault_auto_unlock))
         .route("/keyman/secret", post(named_secret))
         .route("/keyman/secret/delete", post(delete_named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
@@ -1325,11 +1326,103 @@ fn secret_refusal(status: StatusCode, signal: &str) -> Response {
 }
 
 async fn your_keys_body(State(machine): State<Arc<Machine>>) -> Response {
+    keys_body_response(&machine, StatusCode::OK, None, false).await
+}
+
+async fn keys_body_response(machine: &Machine, status: StatusCode, message: Option<&str>, error: bool) -> Response {
     if machine.refresh_secrets().await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], "Keys are unavailable.").into_response();
     }
+    use xenia_kit::keys_modal::VaultAutoUnlockState;
+    let gate = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
+        .filter(|gate| gate.get("ok").and_then(Value::as_bool) == Some(true));
+    let vault_state = match gate.as_ref().and_then(|gate| gate.pointer("/vault/mounted")).and_then(Value::as_bool) {
+        Some(false) => VaultAutoUnlockState::Unmounted,
+        Some(true) => match gate.as_ref().and_then(|gate| gate.pointer("/vault/auto_decrypt_enabled")).and_then(Value::as_bool) {
+            Some(true) => VaultAutoUnlockState::Enabled,
+            Some(false) => VaultAutoUnlockState::Disabled,
+            None => VaultAutoUnlockState::Unavailable,
+        },
+        None => VaultAutoUnlockState::Unavailable,
+    };
     let document = machine.snapshot();
-    ([(header::CACHE_CONTROL, "no-store")], ui::render_your_keys_body(&document)).into_response()
+    (status, [(header::CACHE_CONTROL, "no-store")], ui::render_your_keys_body(&document, vault_state, message, error)).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct VaultAutoUnlockInput {
+    enabled: bool,
+    passphrase: Option<caduceus::Secret>,
+}
+
+#[derive(serde::Deserialize)]
+struct VaultAutoUnlockOutcome {
+    ok: Option<bool>,
+    success: Option<bool>,
+    converged: Option<bool>,
+    #[serde(rename = "firstMissingSignal", alias = "first_missing_signal")]
+    first_missing_signal: Option<caduceus::Secret>,
+}
+
+async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return keys_body_response(&machine, StatusCode::FORBIDDEN, Some("Enter Admin Mode and try again."), true).await;
+    }
+    let input = serde_json::from_slice::<VaultAutoUnlockInput>(&body);
+    drop(body);
+    let Ok(input) = input else {
+        return keys_body_response(&machine, StatusCode::BAD_REQUEST, Some("The auto-unlock request was invalid."), true).await;
+    };
+    // The secret buffer is owned and zeroed when the HTTP request completes.
+    let enabled = input.enabled;
+    let mut payload = caduceus::Secret(Vec::with_capacity(input.passphrase.as_ref().map_or(64, |value| value.0.len().saturating_mul(6).saturating_add(64))));
+    let passphrase = input.passphrase.as_ref().map(|value| std::str::from_utf8(value.as_ref()).expect("JSON string"));
+    let serialized = if input.enabled {
+        serde_json::to_writer(&mut payload.0, &json!({"enabled": true}))
+    } else {
+        #[derive(serde::Serialize)]
+        struct Disable<'a> { enabled: bool, #[serde(skip_serializing_if = "Option::is_none")] passphrase: Option<&'a str> }
+        serde_json::to_writer(&mut payload.0, &Disable { enabled: false, passphrase })
+    };
+    if serialized.is_err() {
+        return keys_body_response(&machine, StatusCode::BAD_REQUEST, Some("The auto-unlock request was invalid."), true).await;
+    }
+    let reply = machine.client.post_secret(caduceus::VAULT_AUTO_UNLOCK, payload, &headers).await;
+    drop(input);
+    let (status, message, error) = match reply {
+        Ok(reply) => {
+            let bytes = caduceus::Secret(reply.bytes);
+            let receipt = serde_json::from_slice::<VaultAutoUnlockOutcome>(bytes.as_ref()).ok();
+            let ok = reply.status.is_success() && receipt.as_ref().is_some_and(|value| {
+                value.ok == Some(true) && value.success == Some(true) && value.converged != Some(false)
+            });
+            if ok {
+                let confirmed = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok().is_some_and(|gate| {
+                    gate.get("ok").and_then(Value::as_bool) == Some(true)
+                        && gate.pointer("/vault/mounted").and_then(Value::as_bool) == Some(true)
+                        && gate.pointer("/vault/auto_decrypt_enabled").and_then(Value::as_bool) == Some(enabled)
+                });
+                if confirmed {
+                    (StatusCode::OK, if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." }, false)
+                } else {
+                    (StatusCode::SERVICE_UNAVAILABLE, "The auto-unlock change could not be confirmed.", true)
+                }
+            } else {
+                let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.as_ref()).map(caduceus::Secret::as_ref);
+                let message = match signal {
+                    Some(b"vault-auto-decrypt-passphrase-required") => "Enter the current vault password to disable auto-unlock.",
+                    Some(b"vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
+                    Some(b"vault-must-be-mounted") => "Mount the vault before changing auto-unlock.",
+                    _ if reply.status == StatusCode::UNAUTHORIZED || reply.status == StatusCode::FORBIDDEN => "Enter Admin Mode and try again.",
+                    _ => "The auto-unlock change could not be confirmed.",
+                };
+                let status = if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY };
+                (status, message, true)
+            }
+        }
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "The box could not confirm the auto-unlock change.", true),
+    };
+    keys_body_response(&machine, status, Some(message), error).await
 }
 
 async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap, body: Bytes) -> Response {

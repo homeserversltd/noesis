@@ -53,6 +53,42 @@
   modal.addEventListener('submit', async event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
+    if (form.matches('form[data-vault-auto-unlock]')) {
+      event.preventDefault();
+      const disable = form.dataset.vaultAutoUnlock === 'disable';
+      const input = disable ? form.elements.namedItem('passphrase') : null;
+      let passphrase = input instanceof HTMLInputElement ? input.value : '';
+      if (input instanceof HTMLInputElement) input.value = '';
+      if (!modal.open || busy) return;
+      const headers = window.noesisAttendanceHeaders();
+      if (!headers) { reset(); feedback.textContent = 'Enter Admin Mode and try again.'; return; }
+      const turn = generation;
+      const body = disable ? { enabled: false, passphrase } : { enabled: true };
+      passphrase = '';
+      busy = true;
+      feedback.textContent = 'Saving…';
+      try {
+        const sending = fetch(form.getAttribute('action'), { method: 'POST', cache: 'no-store',
+          headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
+          body: JSON.stringify(body) });
+        if (disable) body.passphrase = '';
+        const response = await sending;
+        const html = await response.text();
+        if (turn !== generation || !modal.open || !window.noesisAttendanceHeaders()) return;
+        if ((response.headers.get('content-type') || '').includes('text/html')) {
+          reset(); slot.innerHTML = html; feedback.textContent = '';
+        } else {
+          feedback.textContent = 'The auto-unlock change could not be confirmed. Please try again.';
+        }
+      } catch (_) {
+        if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the auto-unlock change.';
+      } finally {
+        if (disable) body.passphrase = '';
+        busy = false;
+        document.dispatchEvent(new Event('noesis:refresh'));
+      }
+      return;
+    }
     const isKey = form.matches('form[data-keys-modal-form]');
     const isDelete = form.matches('.ui-keys-danger-zone form[data-confirm]');
     if (!isKey && !isDelete) return;
