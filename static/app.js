@@ -141,6 +141,25 @@
     value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
   });
   const updatesList = document.querySelector('[data-updates-list]');
+  const statusSlot = document.querySelector('[data-scaffold-slot="update-status"]');
+  const interactablesSlot = document.querySelector('[data-scaffold-slot="update-interactables"]');
+  function settleUpdateSlot(slot, state) {
+    if (slot.dataset.scaffoldState === 'ready' && state !== 'ready') return;
+    slot.dataset.scaffoldState = state;
+    slot.setAttribute('aria-busy', 'false');
+    if (state === 'fault') slot.dataset.scaffoldError = 'unavailable';
+    else { delete slot.dataset.scaffoldError; slot.dataset.scaffoldUpdatedAt = String(Date.now()); }
+    slot.querySelector('[data-scaffold-status="pending"]').hidden = true;
+    slot.querySelector('[data-updates-slot-body]').hidden = false;
+  }
+  function resetUpdateSlot(slot) {
+    slot.dataset.scaffoldState = 'pending';
+    slot.setAttribute('aria-busy', 'true');
+    delete slot.dataset.scaffoldError;
+    delete slot.dataset.scaffoldUpdatedAt;
+    slot.querySelector('[data-scaffold-status="pending"]').hidden = false;
+    slot.querySelector('[data-updates-slot-body]').hidden = true;
+  }
   const updatesCount = document.querySelector('[data-tab-scope="admin"] [data-tab-id="updates"] .ui-badge');
   const updatesEmpty = document.querySelector('[data-updates-empty]');
   const updateCard = document.querySelector('[data-update-status-card]');
@@ -159,6 +178,7 @@
   breakerSummary.setAttribute('aria-live', 'polite');
   const modeDeltaDialog = document.querySelector('[data-update-mode-delta-dialog]');
   let updatesGeneration = 0;
+  let lastStatus = null, lastHistory = null, lastService = null, lastHeadline = null, lastWaiting = null;
   let statusActionBusy = false, statusReady = false, timerEnabled = null;
   let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
   let safeMode = null, safeModeRead = null, safeModeSave = null;
@@ -221,16 +241,37 @@
           span.textContent = line; pre.append(span);
         });
       }
-      const item = document.createElement('li'); item.className = 'ui-update-cards__item'; item.append(card);
+      const item = document.createElement('li'); item.className = 'ui-update-cards__item'; item.dataset.scaffoldKey = row.id; item.append(card);
       (row.silenced ? silenced : waiting).append(item);
     });
     return frame;
   }
+  function morphUpdateRow(current, incoming) {
+    if (current.nodeType !== incoming.nodeType || current.nodeName !== incoming.nodeName) {
+      current.replaceWith(incoming); return;
+    }
+    if (current.nodeType === Node.TEXT_NODE) {
+      if (current.nodeValue !== incoming.nodeValue) current.nodeValue = incoming.nodeValue;
+      return;
+    }
+    if (current.nodeType !== Node.ELEMENT_NODE) return;
+    for (const attribute of [...current.attributes]) {
+      if (attribute.name !== 'open' && !incoming.hasAttribute(attribute.name)) current.removeAttribute(attribute.name);
+    }
+    for (const attribute of incoming.attributes) {
+      if (attribute.name !== 'open' && current.getAttribute(attribute.name) !== attribute.value) current.setAttribute(attribute.name, attribute.value);
+    }
+    const oldChildren = [...current.childNodes], newChildren = [...incoming.childNodes];
+    for (let i = 0; i < Math.max(oldChildren.length, newChildren.length); i++) {
+      if (!oldChildren[i]) current.append(newChildren[i]);
+      else if (!newChildren[i]) oldChildren[i].remove();
+      else morphUpdateRow(oldChildren[i], newChildren[i]);
+    }
+  }
   async function loadUpdates() {
     const generation = ++updatesGeneration;
-    updatesList.textContent = 'Loading…';
     try {
-      const response = await fetch('/interactables', { cache: 'no-store' });
+      const response = await fetch('/interactables', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw new Error('updates unavailable');
       const feed = await response.json();
       if (feed?.ok === false) throw new Error('updates unavailable');
@@ -239,10 +280,24 @@
         const waiting = feed.interactables.filter(row => isUpdateFile(row) && !row.silenced).length;
         updatesCount.textContent = String(waiting);
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
-        else updatesList.replaceChildren(markup);
+        else {
+          const oldRows = new Map([...updatesList.querySelectorAll('[data-scaffold-key]')].map(row => [row.dataset.scaffoldKey, row]));
+          markup.querySelectorAll('[data-scaffold-key]').forEach(row => {
+            const old = oldRows.get(row.dataset.scaffoldKey);
+            if (old) { morphUpdateRow(old, row); row.replaceWith(old); }
+          });
+          updatesList.replaceChildren(markup);
+        }
+        lastWaiting = waiting;
+        settleUpdateSlot(interactablesSlot, 'ready');
         return waiting;
       }
-    } catch (_) { if (admin() && generation === updatesGeneration) { updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable'; } }
+    } catch (_) {
+      if (admin() && generation === updatesGeneration && interactablesSlot.dataset.scaffoldState !== 'ready') {
+        updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable';
+        settleUpdateSlot(interactablesSlot, 'fault');
+      }
+    }
     return null;
   }
   const updateStatusPath = '/update/status', updateHistoryPath = '/update/history', updateModuleModePath = '/update/module-mode';
@@ -262,15 +317,15 @@
     (value.doorSignal === undefined || value.doorSignal === 'none');
   async function readUpdateJSON(path, init) {
     try {
-      const response = await fetch(path, { cache: 'no-store', ...init });
+      const response = await fetch(path, { cache: 'no-store', ...(init?.method ? {} : { signal: AbortSignal.timeout(5000) }), ...init });
       return response.ok ? await response.json() : null;
     } catch (_) { return null; }
   }
-  function postUpdateJSON(path, payload) {
-    return readUpdateJSON(path, { method: 'POST', headers: actionHeaders(), body: JSON.stringify(payload) });
+  function postUpdateJSON(path, payload, signal) {
+    return readUpdateJSON(path, { method: 'POST', headers: actionHeaders(), body: JSON.stringify(payload), ...(signal ? { signal } : {}) });
   }
   async function readUpdateSafeModules() {
-    const receipt = await postUpdateJSON(updateModuleModePath, {});
+    const receipt = await postUpdateJSON(updateModuleModePath, {}, AbortSignal.timeout(5000));
     return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) &&
       receipt.safe_modules.every(id => typeof id === 'string' && id) ? receipt.safe_modules : null;
   }
@@ -299,6 +354,7 @@
     syncSafeModeControl();
   }
   function renderSafeMode(safeModules) {
+    if (safeModules === null && statusSlot.dataset.scaffoldState === 'ready' && safeMode !== null) { syncSafeModeControl(); return; }
     safeMode = safeModules?.includes('harmonia') ?? null;
     updateSafeMode.checked = modulesBreaker.checked = safeMode === true;
     updateCard.querySelector('[data-update-safe-mode-row]').hidden = safeMode === null;
@@ -397,6 +453,7 @@
     return turn;
   }
   function renderUpdateSchedule(calendar) {
+    if (calendar === null && statusSlot.dataset.scaffoldState === 'ready' && scheduleCalendar !== null) return;
     scheduleCalendar = calendar;
     scheduleDialog.dataset.value = calendar ?? '';
     updateCard.querySelector('[data-update-schedule-label]').textContent = calendar === null ? '' :
@@ -407,7 +464,7 @@
   async function requestUpdateSchedule(payload) {
     try {
       const response = await fetch(updateSchedulePath, {
-        method: 'POST', cache: 'no-store', headers: actionHeaders(), body: JSON.stringify(payload),
+        method: 'POST', cache: 'no-store', ...(Object.keys(payload).length ? {} : { signal: AbortSignal.timeout(5000) }), headers: actionHeaders(), body: JSON.stringify(payload),
       });
       const receipt = response.ok ? await response.json() : null;
       if (updateReplyOK(receipt) && typeof receipt.calendar === 'string') return receipt.calendar;
@@ -427,19 +484,27 @@
     disableUpdateControls(true);
     const waiting = loadUpdates();
     const generation = updatesGeneration;
-    const current = () => admin() && generation === updatesGeneration;
-    const status = Promise.all([
+    const current = () => updatesActive() && generation === updatesGeneration;
+    const cardReads = Promise.all([
       readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), readUpdateJSON('/update/service'), waiting, readUpdateJSON('/update/headline'),
-    ]).then(([status, history, service, count, headline]) => {
+    ]);
+    const safe = updatesActive() && !updateModalActive(modulesModal) ? refreshSafeMode() : Promise.resolve();
+    const schedule = updatesActive() ? loadUpdateSchedule() : Promise.resolve();
+    const status = Promise.allSettled([cardReads, safe, schedule]).then(([card]) => {
       if (!current()) return;
-      renderUpdateStatus(status, history, service, count, headline);
+      const [observedStatus, history, service, count, headline] = card.status === 'fulfilled' ? card.value : [null, null, null, null, null];
+      const goodStatus = updateReplyMatches(observedStatus, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(observedStatus) &&
+        ['profilePresent', 'statePresent', 'routePresent'].every(key => observedStatus[key] === true);
+      const goodHeadline = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
+      if (goodStatus) lastStatus = observedStatus;
+      if (updateHistoryReady(history)) lastHistory = history;
+      if (updateReplyOK(service) && [service.enabledBool, service.enabled].some(value => typeof value === 'boolean')) lastService = service;
+      if (goodHeadline) lastHeadline = headline;
+      if (count !== null) lastWaiting = count;
+      renderUpdateStatus(lastStatus, lastHistory, lastService, lastWaiting, lastHeadline);
+      settleUpdateSlot(statusSlot, goodStatus || goodHeadline || statusSlot.dataset.scaffoldState === 'ready' ? 'ready' : 'fault');
       return timerEnabled;
     });
-    if (updatesActive()) {
-      // While the modal is open, its paired read owns the mode and grouping.
-      if (!updateModalActive(modulesModal)) refreshSafeMode();
-      loadUpdateSchedule();
-    }
     return { status };
   }
   const modulesCore = breakerFrame.querySelector('.ui-update-modules__grid');
@@ -1056,6 +1121,8 @@
       }
       document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
+      resetUpdateSlot(statusSlot); resetUpdateSlot(interactablesSlot);
+      lastStatus = lastHistory = lastService = lastHeadline = lastWaiting = null;
       updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
       safeModeRead = null;
       renderUpdateStatus(null, null, null, null); renderSafeMode(null); updateFeedback.textContent = '';

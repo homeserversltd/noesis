@@ -896,9 +896,19 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let silenced_frame = UpdateCards { label: "Updates".into(), cards: vec![silenced.clone()] };
     let bluetooth = Switch { label: "Bluetooth".into(), disabled: true, seats: vec![marker("data-bluetooth-switch")], ..Default::default() };
     let tab = |id: &str, label: &str, content: Markup| SubTab { id: id.into(), label: label.into(), content, ..Default::default() };
+    use xenia_kit::ux::{Skeleton, SkeletonChild, Slot};
+    let status_slot = Slot::new("update-status", "update-status", html! {
+        div class="scaffold-slot-pending" data-scaffold-status="pending" role="status" { "Loading update status…" }
+        div data-updates-slot-body hidden { (update_status_card()) }
+    }).expect("static status slot");
+    let interactables_slot = Slot::new("update-interactables", "update-interactables", html! {
+        div class="scaffold-slot-pending" data-scaffold-status="pending" role="status" { "Loading pending files…" }
+        div data-updates-slot-body hidden {
+            template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) }
+        }
+    }).expect("static interactables slot");
     let mut updates = tab("updates", "Updates", html! {
-        (update_status_card())
-        template data-updates-empty { (empty_updates.clone()) } template data-updates-frame { (update_frame) } template data-updates-silenced-frame { (silenced_frame) } template data-update-waiting { (waiting) } template data-update-silenced { (silenced) } template data-update-no-diff { (no_diff) } template data-update-silenced-no-diff { (silenced_no_diff) } div data-updates-list { (empty_updates) }
+        (Skeleton::new("noesis", "1").expect("static skeleton").with_children(vec![SkeletonChild::Slot(status_slot), SkeletonChild::Slot(interactables_slot)]))
     });
     updates.count = Some("—".into());
     SubTabs { scope: "admin".into(), label: "Admin sections".into(), depth: 1, selected: Some("system".into()), tabs: vec![
