@@ -485,11 +485,30 @@
     const waiting = loadUpdates();
     const generation = updatesGeneration;
     const current = () => updatesActive() && generation === updatesGeneration;
+    const scheduleTurn = ++scheduleGeneration, scheduleSaving = scheduleSave;
+    const safeBefore = safeMode, safeSaving = safeModeSave;
+    const postureRead = readUpdateJSON('/update/posture').then(posture =>
+      posture?.ok === true && posture.as_of != null ? posture : null);
+    const service = postureRead.then(posture => posture?.service?.ok === true
+      ? posture.service : current() ? readUpdateJSON('/update/service') : null);
     const cardReads = Promise.all([
-      readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), readUpdateJSON('/update/service'), waiting, readUpdateJSON('/update/headline'),
+      readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), service, waiting, readUpdateJSON('/update/headline'),
     ]);
-    const safe = updatesActive() && !updateModalActive(modulesModal) ? refreshSafeMode() : Promise.resolve();
-    const schedule = updatesActive() ? loadUpdateSchedule() : Promise.resolve();
+    const safe = postureRead.then(posture => {
+      if (!current() || updateModalActive(modulesModal)) return;
+      if (posture?.module_mode?.ok === true && Array.isArray(posture.module_mode.safe_modules) &&
+          posture.module_mode.safe_modules.every(id => typeof id === 'string' && id)) {
+        // Do not replace a fresh modal read or an in-flight mutation with an older cache.
+        if (!safeSaving && !safeModeRead && !safeModeSave && safeMode === safeBefore) renderSafeMode(posture.module_mode.safe_modules);
+      } else return refreshSafeMode();
+    });
+    const schedule = postureRead.then(posture => {
+      if (!current() || scheduleTurn !== scheduleGeneration) return;
+      if (posture?.schedule?.ok === true) {
+        // A save owns its readback; do not paint an older cached schedule over it.
+        if (!scheduleSaving && !scheduleSave) renderUpdateSchedule(typeof posture.schedule.calendar === 'string' ? posture.schedule.calendar : null);
+      } else return loadUpdateSchedule();
+    });
     const status = Promise.allSettled([cardReads, safe, schedule]).then(([card]) => {
       if (!current()) return;
       const [observedStatus, history, service, count, headline] = card.status === 'fulfilled' ? card.value : [null, null, null, null, null];

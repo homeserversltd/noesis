@@ -90,6 +90,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/service", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_SERVICE_STATUS).await
         }))
+        .route("/update/posture", get(|State(machine): State<Arc<Machine>>| async move {
+            update_read(&machine, caduceus::UPDATE_POSTURE).await
+        }))
         .route("/update/now", post(update_now))
         .route("/update/check", post(update_check))
         .route("/update/service/toggle", post(update_service_toggle))
@@ -620,7 +623,7 @@ fn update_reply(result: Result<caduceus::Reply, String>) -> Response {
     }
 }
 async fn update_read(machine: &Machine, path: &str) -> Response {
-    if path == caduceus::UPDATE_SERVICE_STATUS {
+    if path == caduceus::UPDATE_SERVICE_STATUS || path == caduceus::UPDATE_POSTURE {
         return update_reply(machine.client.request(Method::GET, path, None, &HeaderMap::new()).await);
     }
     let body = (path == caduceus::UPDATE_MODULES).then(|| json!({}));

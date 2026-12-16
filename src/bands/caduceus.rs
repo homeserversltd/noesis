@@ -56,6 +56,7 @@ pub const INTERACTABLES_UNSILENCE: &str = "/api/v1/appliance/harmonia-pending-in
 pub const UPDATE_STATUS: &str = "/api/v1/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence";
 pub const UPDATE_HISTORY: &str = "/api/v1/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry";
 pub const UPDATE_HEADLINE: &str = "/api/v1/appliance/harmonia-update-engine/read-the-update-headline-from-the-pending-interactable-files-and-the-last-run";
+pub const UPDATE_POSTURE: &str = "/api/v1/update/posture";
 pub const UPDATE_SERVICE_STATUS: &str = "/api/v1/update/service/status";
 pub const UPDATE_NOW: &str = "/api/v1/appliance/harmonia-update-engine/converge-this-appliance-to-the-latest-harmonia-sources-now";
 pub const UPDATE_CHECK: &str = "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check";

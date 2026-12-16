@@ -192,6 +192,7 @@
       "/api/v1/appliance/harmonia-update-engine/verify-whether-a-harmonia-update-is-available-and-record-the-check",
       "/api/v1/appliance/harmonia-module-profile/list-all-modules-with-enabled-state-and-metadata",
       "/api/v1/appliance/harmonia-module-profile/set-one-module-enabled-state-by-its-id",
+      "/api/v1/update/posture",
       "/api/v1/update/service/status",
       "/api/v1/update/service/toggle",
       "/api/v1/update/module-mode",
