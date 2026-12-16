@@ -689,7 +689,10 @@ ${napFilterInput.value}`;
           label = opener;
         }
         const eject = writeRow(row, slot, label, status);
-        eject.dataset.memoryEject = slot; eject.disabled = !held.model;
+        if (held.model) {
+          eject.dataset.memoryEject = slot;
+          eject.disabled = false;
+        } else eject.remove();
         slotList.append(row);
       }
     } else {
