@@ -12,6 +12,7 @@
   const status = form.querySelector('[data-hermes-matrix-status]');
   const feedback = form.querySelector('[data-hermes-matrix-feedback]');
   const explainSlot = form.querySelector('[data-hermes-matrix-explain]');
+  const guideSlot = form.querySelector('[data-hermes-matrix-guide]');
   const plainDot = explainSlot?.firstElementChild?.cloneNode(true);
   const controls = [homeserver, accessToken, allowedUsers, allowAll, save];
   let generation = 0, connecting = false;
@@ -30,8 +31,11 @@
       if (!response.ok) return;
       const markup = await response.text();
       if (!current(turn)) return;
-      const dot = new DOMParser().parseFromString(markup, 'text/html').body.firstElementChild;
-      if (dot?.matches('button[data-explain-dot], span[data-explain-disclosure]')) explainSlot.replaceChildren(dot);
+      const body = new DOMParser().parseFromString(markup, 'text/html').body;
+      const dot = body.querySelector('button[data-explain-dot], span[data-explain-disclosure]');
+      const guide = body.querySelector('a[data-hermes-matrix-guide-link]');
+      if (dot) explainSlot.replaceChildren(dot);
+      if (guideSlot) guideSlot.replaceChildren(...(guide ? [guide] : []));
     } catch (_) { /* Keep the plain dot when the explanation cannot be loaded. */ }
   }
 
@@ -67,6 +71,7 @@
     feedback.textContent = '';
     setEditable(false);
     if (plainDot) explainSlot.replaceChildren(plainDot.cloneNode(true));
+    if (guideSlot) guideSlot.replaceChildren();
   }
 
   function close() {

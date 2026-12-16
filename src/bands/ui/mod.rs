@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::{APP_JS, DRIVES_JS};
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, Size, Tone};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, LinkButton, Size, Tone};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
@@ -13,7 +13,7 @@ use xenia_kit::present::Paragraph;
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
 use xenia_kit::Render;
-use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
+use xenia_kit::explain::{Dot, ExplainId, Line, Pointer, Second};
 
 pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
     let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
@@ -33,6 +33,34 @@ pub fn hermes_matrix_dot(url: Option<Option<&str>>) -> Dot {
     match url {
         Some(url) => dot.pointer(Pointer { id: ExplainId::new("hermes-matrix").expect("literal explain id"), page: "homesi/matrix.md", about: "connecting Hermes to Matrix", url }),
         None => dot,
+    }
+}
+
+pub fn hermes_matrix_intro() -> Line {
+    xenia_kit::explain_line!(
+        "Matrix Connection",
+        "Message Hermes from Agora or any Matrix app on your home network or Tailscale.",
+        Does,
+        "Direct messages reply automatically; rooms reply when you @mention Hermes."
+    )
+}
+
+pub fn hermes_matrix_explain_fragment(url: Option<Option<&str>>) -> Markup {
+    html! {
+        (hermes_matrix_dot(url))
+        @if let Some(Some(href)) = url {
+            (LinkButton {
+                href: href.into(),
+                text: "Matrix guide".into(),
+                tone: Some(ButtonTone::Secondary),
+                size: Some(Size::Small),
+                target: Some("_blank".into()),
+                rel: Some("noopener noreferrer".into()),
+                aria_label: Some("Open the Matrix guide in a new tab".into()),
+                seats: vec![marker("data-hermes-matrix-guide-link")],
+                ..LinkButton::default()
+            })
+        }
     }
 }
 
@@ -1129,9 +1157,11 @@ fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
+                (hermes_matrix_intro())
                 div class="ui-inline-explain-head" {
                     div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
                     p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
+                    div data-hermes-matrix-guide {}
                 }
                 (Input {
                     label: Some("Homeserver".into()),

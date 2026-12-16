@@ -1247,7 +1247,7 @@ async fn portal_kind_explain(State(machine): State<Arc<Machine>>) -> Response {
 
 async fn hermes_matrix_explain(State(machine): State<Arc<Machine>>) -> Response {
     let url = manual_page_url(&machine, "homesi/matrix.md").await;
-    page(ui::hermes_matrix_dot(Some(url.as_deref())).render(), StatusCode::OK)
+    page(ui::hermes_matrix_explain_fragment(Some(url.as_deref())), StatusCode::OK)
 }
 
 async fn nap_guide(State(machine): State<Arc<Machine>>) -> Response {
