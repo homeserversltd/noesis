@@ -173,23 +173,10 @@
     const asked = liveCard?.lastCopy != null ? true : ask;
     const ready = known ? sameDrive && liveCard.present === true && liveVerify.legit === true : null;
     const synced = sameDrive && liveCard?.present === true && liveVerify?.legit === true && liveCard?.lastCopy?.outcome === 'ok';
-    const locked = known && ready !== true && selectedDrive?.hasRoleLabel === true &&
-      ((liveCard.candidates || []).some(item => item.device === selectedDrive.device && item.hasRoleLabel === true) ||
-       (sameDrive && liveVerify.checks?.unlocked === false));
     driveModal.querySelector('[data-drive-steps]').hidden = synced;
     const item = sameDrive && liveCard?.present === true ? liveCard : selectedDrive;
-    driveModal.querySelector('[data-drive-identity]').textContent = [
-      item?.model || 'USB drive', sizeText(item?.sizeBytes), item?.transport?.toUpperCase()
-    ].filter(Boolean).join(' · ');
-    const status = synced ? (liveCard.health === 'failed' ? 'Synced — drive health warning' : 'Synced — operating normally')
-      : locked ? 'Locked — unlock to resume copies' : ask === true ? 'Waiting for pairing'
-      : ready && liveCard.lastCopy == null ? 'Connected — waiting for first sync'
-      : ready && liveCard.lastCopy?.outcome && liveCard.lastCopy.outcome !== 'ok' ? 'Last sync did not finish'
-      : 'Checking…';
-    drawMark(driveModal.querySelector('[data-drive-summary-status]'), driveMark,
-      synced ? (liveCard.health === 'failed' ? 'stopped' : 'good') : 'idle', status);
-    driveModal.querySelector('[data-drive-connection]').textContent = ready ? 'Connected (ready for copies)'
-      : locked ? 'Locked' : known && liveCard.present === false && !(liveCard.candidates || []).length ? 'Disconnected' : 'Checking…';
+    const transport = typeof item?.transport === 'string' && item.transport ? item.transport.toUpperCase() : 'USB';
+    driveModal.querySelector('[data-drive-location]').textContent = `Plugged into this HomeSI · ${transport}`;
     const lastCopy = sameDrive && liveCard?.present === true ? liveCard.lastCopy : null;
     const outcomes = {ok: 'Completed', failed: 'Did not finish', refused: 'Refused'};
     let lastSync = 'No sync yet';
@@ -197,19 +184,23 @@
       try { lastSync = `${recordTime(lastCopy, Object.keys(outcomes))} · ${outcomes[lastCopy.outcome]}`; }
       catch (_) { lastSync = 'Not reported'; }
     }
-    driveModal.querySelector('[data-drive-last-sync]').textContent = lastSync;
+    driveModal.querySelector('[data-drive-meta]').textContent = `Last synced: ${lastSync}`;
     const healthCard = liveCard?.present === true && (sameDrive || selectedDrive === liveCard ||
       (selectedDrive?.device && selectedDrive.device === liveCard.device)) ? liveCard : null;
-    const health = healthCard?.health === 'passed' ? 'Passed' : healthCard?.health === 'failed' ? 'Failed' : 'Not tested yet';
+    const rawHealth = healthCard?.health;
+    const healthStatus = typeof rawHealth === 'string' ? rawHealth : rawHealth?.status;
+    const health = healthStatus === 'passed' ? 'Passed' : healthStatus === 'failed' ? 'Failed' : 'Not tested yet';
     const checked = typeof healthCard?.healthCheckedAt === 'string' ? new Date(healthCard.healthCheckedAt) : null;
     const when = health !== 'Not tested yet' && checked && Number.isFinite(checked.getTime()) ? ` · Checked ${checked.toLocaleString()}` : '';
-    driveModal.querySelector('[data-drive-health]').textContent = `${health}${when}`;
+    drawMark(driveModal.querySelector('[data-drive-health]'), driveMark,
+      healthStatus === 'passed' ? 'good' : healthStatus === 'failed' ? 'stopped' : 'idle', `${health}${when}`);
     const meter = driveModal.querySelector('[data-drive-meter]');
     const size = sameDrive && liveCard?.present === true ? liveCard.sizeBytes : null;
     const used = sameDrive && liveCard?.present === true ? liveCard.usedBytes : null;
-    const free = sameDrive && liveCard?.present === true ? sizeText(liveCard.freeBytes) : '';
-    if (Number.isFinite(size) && size > 0 && Number.isFinite(used)) {
-      driveModal.querySelector('[data-drive-space]').textContent = `${sizeText(used)} of ${sizeText(size)}${free ? ` · ${free} free` : ''}`;
+    const freeBytes = sameDrive && liveCard?.present === true ? liveCard.freeBytes : null;
+    const free = Number.isFinite(freeBytes) && freeBytes >= 0 ? sizeText(freeBytes) : '';
+    if (Number.isFinite(size) && size > 0 && Number.isFinite(used) && used >= 0 && used <= size) {
+      driveModal.querySelector('[data-drive-space]').textContent = `${sizeText(used)} used${free ? ` · ${free} free` : ''} of ${sizeText(size)}`;
       meter.max = size; meter.value = used; meter.hidden = false;
     } else {
       driveModal.querySelector('[data-drive-space]').textContent = 'Not reported'; meter.hidden = true;
@@ -217,15 +208,12 @@
     for (const [id, value] of Object.entries({plugged, unlocked, asked, active: ready})) {
       driveModal.querySelector(`[data-step-id="${id}"]`).dataset.stepState = value === true ? 'done' : 'pending';
     }
-    for (const key of ['partlabel', 'luks2', 'unlocked', 'xfs', 'mountedRw']) {
-      const value = liveVerify?.checks?.[key];
-      driveModal.querySelector(`[data-drive-check="${key}"]`).textContent = value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
-    }
-    unlockAction.hidden = !selectedDrive?.hasRoleLabel || ready === true;
+    driveModal.querySelector('[data-drive-unlock-row]').hidden = !selectedDrive?.hasRoleLabel || ready === true;
     unlockAction.disabled = busy || !known;
     unlockAction.textContent = liveVerify?.checks?.unlocked === false ? 'Re-attach' : 'Unlock drive';
-    ejectAction.hidden = ready !== true; ejectAction.disabled = busy;
-    pairAction.hidden = ask !== true; pairAction.disabled = busy;
+    driveModal.querySelector('[data-drive-eject-row]').hidden = ready !== true; ejectAction.disabled = busy;
+    driveModal.querySelector('[data-drive-refresh-row]').hidden = false;
+    driveModal.querySelector('[data-drive-pair-row]').hidden = ask !== true; pairAction.disabled = busy;
   }
   function startDrivePoll() {
     clearInterval(pollTimer);

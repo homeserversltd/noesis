@@ -81,10 +81,12 @@
   function result(message) { if (!sheet) return; const node = sheet.querySelector('[data-drive-result]'); node.hidden = false; node.textContent = message; }
   function renderHealth(health) {
     if (!sheet) return;
-    const mark = sheet.querySelector('.ui-detail-sheet__group--status .ui-detail-sheet__status > .ui-status-mark');
+    const mark = sheet.querySelector('[data-drive-health] .ui-status-mark');
+    const rawHealth = health;
+    const healthStatus = typeof rawHealth === 'string' ? rawHealth : rawHealth?.status;
     const [tone, word] = health == null ? ['idle', 'Not tested yet']
-      : health.status === 'passed' ? ['up', 'Passed']
-      : health.status === 'failed' ? ['down', 'Failed'] : ['idle', 'Unavailable'];
+      : healthStatus === 'passed' ? ['good', 'Passed']
+      : healthStatus === 'failed' ? ['stopped', 'Failed'] : ['idle', 'Unavailable'];
     mark.dataset.tone = tone;
     mark.querySelector('.ui-status-mark__word').textContent = word;
     const node = sheet.querySelector('[data-drive-result]');
@@ -92,35 +94,47 @@
     const number = (value, suffix = '') => Number.isFinite(value) ? `${value}${suffix}` : 'unknown';
     const checked = typeof health.checkedAt === 'string' ? new Date(health.checkedAt) : null;
     const when = checked && Number.isFinite(checked.getTime()) ? ` · Checked ${checked.toLocaleString()}` : '';
-    result(`SMART: ${['passed', 'failed', 'unavailable'].includes(health.status) ? health.status : 'unavailable'} · Temperature: ${number(health.temperatureC, ' °C')} · Power-on hours: ${number(health.powerOnHours)} · Reallocated sectors: ${number(health.reallocatedSectors)} · I/O errors: ${number(health.ioErrorCount)}${when}`);
+    result(`SMART: ${['passed', 'failed', 'unavailable'].includes(healthStatus) ? healthStatus : 'unavailable'} · Temperature: ${number(health.temperatureC, ' °C')} · Power-on hours: ${number(health.powerOnHours)} · Reallocated sectors: ${number(health.reallocatedSectors)} · I/O errors: ${number(health.ioErrorCount)}${when}`);
   }
   function addAction(container, name) { container.append(clone(`drive-button-${name}`)); }
+  function addExplainedAction(container, name, title, description) {
+    const row = clone('drive-action-row-template');
+    text(row, '[data-drive-action-title]', title);
+    text(row, '[data-drive-action-description]', description);
+    addAction(row.querySelector('[data-drive-action-control]'), name);
+    container.append(row);
+  }
   function drawSheet() {
     if (!sheet) return;
     const row = current();
     const options = sheet.querySelector('[data-drive-options]'), danger = sheet.querySelector('[data-drive-danger-options]');
-    const foot = options.closest('.ui-detail-sheet__actions') || options;
+    const foot = options.closest('.ui-explained-actions');
     const note = sheet.querySelector('[data-drive-danger-note]');
     options.replaceChildren(); danger.replaceChildren();
     foot.hidden = true;
     note.hidden = !row || safeToErase(row);
     if (!row) { result('This drive is no longer present in the latest census.'); return; }
     text(sheet, '[data-drive-sheet-name]', title(row)); text(sheet, '[data-drive-sheet-subtitle]', subtitle(row));
-    text(sheet, '[data-drive-sheet-role]', stateLabel(row));
+    text(sheet, '[data-drive-sheet-role] .ui-status-mark__word', stateLabel(row));
+    text(sheet, '[data-drive-location]', `Plugged into this HomeSI · ${String(row.transport || '').toLowerCase() === 'usb' ? 'USB' : 'internal'}`);
     for (const [key, value] of Object.entries({device: path(row), partition: row.partition, serial: row.serial, filesystem: row.fstype || row.foreign, encryption: row.encryption?.state, mount: row.mountpoint})) text(sheet, `[data-drive-fact="${key}"]`, value);
-    const s = space(row), meter = sheet.querySelector('[data-drive-sheet-meter]');
+    const s = space(row), meter = sheet.querySelector('[data-drive-meter]');
     meter.hidden = !s;
     if (s) { meter.max = s.sizeBytes; meter.value = Math.min(s.usedBytes, s.sizeBytes); }
-    text(sheet, '[data-drive-sheet-reading]', s ? `${bytes(s.usedBytes)} used` : 'Space unavailable');
-    text(sheet, '[data-drive-sheet-detail]', s ? `${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}` : '');
+    const size = Number.isFinite(row.sizeBytes) && row.sizeBytes > 0 ? row.sizeBytes : s?.sizeBytes;
+    text(sheet, '[data-drive-meta]', [row.model, size ? bytes(size) : null].filter(Boolean).join(' · '));
+    text(sheet, '[data-drive-space]', s ? `${bytes(s.usedBytes)} used · ${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}` : 'Space unavailable');
     if (busy || !active || !attendance() || !census || census.stale !== false || !validName(row.name)) return;
     addAction(danger, 'health');
     if (backupRole(row)) {
-      if (!row.mountpoint) addAction(options, 'unlock');
-      else { addAction(options, 'eject'); addAction(options, 'sync'); }
+      if (!row.mountpoint) addExplainedAction(options, 'unlock', 'Unlock this backup drive', 'Unlocks and reconnects this drive so your HomeServer can save copies to it.');
+      else {
+        addExplainedAction(options, 'eject', 'Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.');
+        addExplainedAction(options, 'sync', 'Send a fresh copy now', 'Copies new and changed files to this drive right now instead of waiting for the next schedule.');
+      }
     } else if (graph(row)) {
-      if (!row.mountpoint && !row.blank && row.fstype && row.encryption?.state !== 'locked') addAction(options, 'open');
-      if (typeof row.mountpoint === 'string' && row.mountpoint.startsWith('/mnt/') && row.mountpoint !== '/mnt/nas' && row.mountpoint !== '/mnt/nas_backup') addAction(options, 'drive-eject');
+      if (!row.mountpoint && !row.blank && row.fstype && row.encryption?.state !== 'locked') addExplainedAction(options, 'open', 'Browse files on this drive', 'Makes the files on this drive available to open and copy.');
+      if (typeof row.mountpoint === 'string' && row.mountpoint.startsWith('/mnt/') && row.mountpoint !== '/mnt/nas' && row.mountpoint !== '/mnt/nas_backup') addExplainedAction(options, 'drive-eject', 'Unplug without losing files', 'Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.');
     }
     if (safeToErase(row)) { addAction(danger, 'format'); addAction(danger, 'wipe'); }
     foot.hidden = options.childElementCount === 0;
