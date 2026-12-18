@@ -13,7 +13,6 @@
       "appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check",
       "appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window",
       "appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile",
-      "exousia/open",
       "appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan",
       "hermes/git-identity/read-the-git-author-name-and-email-for-hermes-and-owner",
       "hermes/git-identity/set-the-git-author-name-and-email-for-hermes-and-owner",

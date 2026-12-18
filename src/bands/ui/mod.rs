@@ -127,7 +127,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
         body {
             main class="app" data-product="HomeSI" data-admin-mode="false" {
                 @if gate_unavailable { p role="status" { "Caduceus is unavailable; vault status is unknown." } }
-                header class="top-bar header" data-flask-react-quarry="Header" { div class="header-top-row" {
+                header class="top-bar header" { div class="header-top-row" {
                     div class="header-left" {
                         // Crown's host-local uptime has no corresponding Caduceus door.
                         span class="uptime" aria-live="polite" { "Hermes alive: "
@@ -155,7 +155,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 }
                 section class="content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" aria-label="Portals" {
-                        div class="portals-tablet" data-portals-viewport data-react-quarry="PortalsTablet" {
+                        div class="portals-tablet" data-portals-viewport {
                             (PortalGrid { seats: vec![marker("data-portals-grid"), data("data-bind-each", "portals.rows".into())], content: html! {
                                 template { (portal(None)) }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-show="portals.empty" hidden[!state.portals.empty] { h2 { "Your portals belong here" } p { "Add a portal in Admin Mode to get started." } }
