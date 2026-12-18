@@ -176,7 +176,12 @@
     driveModal.querySelector('[data-drive-steps]').hidden = synced;
     const item = sameDrive && liveCard?.present === true ? liveCard : selectedDrive;
     const transport = typeof item?.transport === 'string' && item.transport ? item.transport.toUpperCase() : 'USB';
-    driveModal.querySelector('[data-drive-location]').textContent = `Plugged into this HomeSI · ${transport}`;
+    const selectedPresent = known && (selectedDrive?.device
+      ? (sameDrive && (liveCard.present === true || !!liveVerify.device)) ||
+        (liveCard.candidates || []).some(candidate => candidate.device === selectedDrive.device)
+      : plugged);
+    driveModal.querySelector('[data-drive-location]').textContent = !known ? 'Checking connection…'
+      : selectedPresent ? `Plugged into this HomeSI · ${transport}` : 'Drive not connected';
     const lastCopy = sameDrive && liveCard?.present === true ? liveCard.lastCopy : null;
     const outcomes = {ok: 'Completed', failed: 'Did not finish', refused: 'Refused'};
     let lastSync = 'No sync yet';

@@ -90,7 +90,7 @@
     mark.dataset.tone = tone;
     mark.querySelector('.ui-status-mark__word').textContent = word;
     const node = sheet.querySelector('[data-drive-result]');
-    if (health == null) { node.hidden = true; node.textContent = ''; return; }
+    if (health == null || typeof rawHealth === 'string') { node.hidden = true; node.textContent = ''; return; }
     const number = (value, suffix = '') => Number.isFinite(value) ? `${value}${suffix}` : 'unknown';
     const checked = typeof health.checkedAt === 'string' ? new Date(health.checkedAt) : null;
     const when = checked && Number.isFinite(checked.getTime()) ? ` · Checked ${checked.toLocaleString()}` : '';
