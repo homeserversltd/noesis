@@ -1510,7 +1510,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 [[package]]
 name = "xenia-kit"
 version = "0.17.3"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=53b741d2a1753575b974d3ef43821adc610e8b71#53b741d2a1753575b974d3ef43821adc610e8b71"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=00d7398df01522c5b56ffbe32801e3970b8adc1b#00d7398df01522c5b56ffbe32801e3970b8adc1b"
 dependencies = [
  "async-stream",
  "axum",
@@ -1529,7 +1529,7 @@ dependencies = [
 [[package]]
 name = "xenia-kit-explain-macros"
 version = "0.1.0"
-source = "git+https://github.com/homeserversltd/xenia-kit?rev=53b741d2a1753575b974d3ef43821adc610e8b71#53b741d2a1753575b974d3ef43821adc610e8b71"
+source = "git+https://github.com/homeserversltd/xenia-kit?rev=00d7398df01522c5b56ffbe32801e3970b8adc1b#00d7398df01522c5b56ffbe32801e3970b8adc1b"
 dependencies = [
  "proc-macro2",
  "quote",
