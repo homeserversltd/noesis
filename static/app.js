@@ -304,8 +304,8 @@
   const updateSchedulePath = '/update/schedule';
   const updateStatusDoor = '/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence';
   const updateHistoryDoor = '/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry';
-  function updateReplyMatches(value, former, path) {
-    if (value?.schema !== 'caduceus.staff.receipt.v1') return value?.schema === former;
+  function updateReplyMatches(value, path) {
+    if (value?.schema !== 'caduceus.staff.receipt.v1') return false;
     // The upstream door path here omits the /api/v1 prefix.
     const target = path.slice(1);
     const slash = target.lastIndexOf('/');
@@ -383,7 +383,7 @@
     syncSafeModeControl();
     return read;
   }
-  const updateHistoryReady = history => updateReplyMatches(history, 'caduceus.update.history.v1', updateHistoryDoor) && updateReplyOK(history) &&
+  const updateHistoryReady = history => updateReplyMatches(history, updateHistoryDoor) && updateReplyOK(history) &&
     Array.isArray(history.runs) && history.runs.every(run => typeof run?.run_id === 'string' &&
       (run.finished_at == null || typeof run.finished_at === 'string') &&
       (run.outcome == null || run.outcome === 'ok' || run.outcome === 'failed') &&
@@ -391,7 +391,7 @@
   const recentUpdateRuns = history => history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
     .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10);
   function renderUpdateStatus(status, history, service, waiting, headline) {
-    statusReady = updateReplyMatches(status, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(status) &&
+    statusReady = updateReplyMatches(status, updateStatusDoor) && updateReplyOK(status) &&
       ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
     const historyReady = updateHistoryReady(history);
     const runs = historyReady ? recentUpdateRuns(history) : [];
@@ -512,7 +512,7 @@
     const status = Promise.allSettled([cardReads, safe, schedule]).then(([card]) => {
       if (!current()) return;
       const [observedStatus, history, service, count, headline] = card.status === 'fulfilled' ? card.value : [null, null, null, null, null];
-      const goodStatus = updateReplyMatches(observedStatus, 'caduceus.update.status.v1', updateStatusDoor) && updateReplyOK(observedStatus) &&
+      const goodStatus = updateReplyMatches(observedStatus, updateStatusDoor) && updateReplyOK(observedStatus) &&
         ['profilePresent', 'statePresent', 'routePresent'].every(key => observedStatus[key] === true);
       const goodHeadline = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
       if (goodStatus) lastStatus = observedStatus;

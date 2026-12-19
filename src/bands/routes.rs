@@ -166,23 +166,16 @@ async fn stage(machine: &Machine) -> Result<bool, String> {
             }
         }
     }
-    let gate = machine.client.get(caduceus::GATE).await?;
-    gate.get("vault").and_then(|v| v.get("unlock_required")).and_then(|v| v.as_bool())
-        .ok_or_else(|| "caduceus-gate-unavailable".to_owned())
+    Err("caduceus-gate-unavailable".to_owned())
 }
 
 async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
-    let named_pin = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
+    let pin_required = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
         .filter(|gate| gate.get("ok").and_then(Value::as_bool) == Some(true))
         .and_then(|gate| gate.get("pin").and_then(|pin| {
             if pin.get("readable").and_then(Value::as_bool) != Some(true) { return None; }
             pin.get("pin_required").and_then(Value::as_bool)
         }));
-    let pin_required = if let Some(value) = named_pin { Some(value) } else { machine.client.get(caduceus::GATE).await.ok()
-        .and_then(|gate| gate.get("pin").and_then(|pin| {
-            if pin.get("readable").and_then(|v| v.as_bool()) != Some(true) { return None; }
-            pin.get("pin_required").and_then(|v| v.as_bool())
-        })) };
     match pin_required {
         Some(value) => ([(header::CACHE_CONTROL, "no-store")], Json(json!({"pin_required":value}))).into_response(),
         None => (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false}))).into_response(),
@@ -521,7 +514,7 @@ async fn state(State(machine): State<Arc<Machine>>, uri: axum::http::Uri) -> Res
         let observed = tokio::time::timeout(Duration::from_secs(1),
             machine.client.post_read(caduceus::NOTIFICATIONS, Some(json!({})))).await;
         let reliable = observed.ok().and_then(Result::ok).is_some_and(|raw| {
-            if !caduceus::reply_schema_matches(&raw, caduceus::NOTIFICATIONS, caduceus::NOTIFICATIONS_SCHEMA) { return false; }
+            if !caduceus::reply_schema_matches(&raw, caduceus::NOTIFICATIONS) { return false; }
             let Some(rows) = raw.get("notifications").and_then(Value::as_array) else { return false; };
             let mut raw_ids = Vec::new();
             for row in rows.iter().filter(|r| r.pointer("/act/verb").and_then(Value::as_str) == Some("pair-yes")) {

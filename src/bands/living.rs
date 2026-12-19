@@ -570,7 +570,7 @@ async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal
 async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
     let result = async {
         let value = client.get(caduceus::FORGE).await?;
-        seat.as_ref().map_err(Clone::clone)?.accepts_reply_payload(&value, caduceus::FORGE)?;
+        seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::FORGE)?;
         // This household's forge is fixed by Thyrsus law. Never project an
         // arbitrary upstream string (or any other reply field) into the face.
         if value.get("forge").and_then(Value::as_str) != Some("git.home.arpa") {
@@ -595,8 +595,7 @@ async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
 async fn woodpecker(client: &Client) -> Woodpecker {
     let result = async {
         let value = client.get(caduceus::WOODPECKER_AGENT).await.map_err(|_| "caduceus-woodpecker-unavailable")?;
-        if value.get("schema").is_some()
-            && !caduceus::reply_schema_matches(&value, caduceus::WOODPECKER_AGENT, caduceus::WOODPECKER_AGENT_SCHEMA) {
+        if !caduceus::reply_schema_matches(&value, caduceus::WOODPECKER_AGENT) {
             return Err("caduceus-woodpecker-schema-foreign");
         }
         let token_present = value.get("token_present").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;

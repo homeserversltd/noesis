@@ -6,7 +6,6 @@ use tokio::sync::Semaphore;
 pub const ALIVE: &str = "/api/v1/appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan";
 pub const WOODPECKER_AGENT: &str = "/api/v1/woodpecker/agent";
 pub const WOODPECKER_AGENT_TOKEN: &str = "/api/v1/woodpecker/agent-token";
-pub const WOODPECKER_AGENT_SCHEMA: &str = "caduceus.woodpecker.agent.v1";
 pub const MANUAL_PAGES: &str = "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address";
 pub const PORTALS: &str = "/api/v1/appliance/portal-registry/list-every-portal-entry-from-the-household-config";
 pub const PORTAL_ADD: &str = "/api/v1/appliance/portal-registry/add-one-new-portal-entry-from-an-entry-body-refusing-an-existing-one";
@@ -65,7 +64,6 @@ pub const UPDATE_MODULE_SET: &str = "/api/v1/appliance/harmonia-module-profile/s
 pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
 pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";
-pub const GATE: &str = "/api/v1/access/gate";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
@@ -176,9 +174,9 @@ pub fn signal(value: &Value, fallback: &str) -> String {
         .unwrap_or(fallback).chars().take(160).collect()
 }
 
-pub fn reply_schema_matches(value: &Value, path: &str, former: &str) -> bool {
+pub fn reply_schema_matches(value: &Value, path: &str) -> bool {
     let schema = value.get("schema").and_then(Value::as_str);
-    if schema != Some(STAFF_RECEIPT_SCHEMA) { return schema == Some(former); }
+    if schema != Some(STAFF_RECEIPT_SCHEMA) { return false; }
 
     let Some(path) = path.strip_prefix("/api/v1/") else { return false; };
     let (noun, verb) = path.rsplit_once('/').unwrap_or((path, ""));
@@ -200,16 +198,10 @@ impl Seat {
     }
 
     pub fn accepts_reply(&self, value: &Value, path: &str) -> Result<(), String> {
-        if !reply_schema_matches(value, path, self.id) {
+        if !reply_schema_matches(value, path) {
             return Err(format!("caduceus-schema-foreign:{}", self.id));
         }
         self.require_fields(value)
-    }
-
-    pub fn accepts_reply_payload(&self, value: &Value, path: &str) -> Result<(), String> {
-        // Thyrsus's former payload can be untagged, but still needs its fields.
-        if value.get("schema").is_none() { self.require_fields(value) }
-        else { self.accepts_reply(value, path) }
     }
 
     fn require_fields(&self, value: &Value) -> Result<(), String> {
