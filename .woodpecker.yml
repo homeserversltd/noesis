@@ -143,10 +143,6 @@ steps:
         export GIT_CONFIG_VALUE_0='!f() { if [ "$${1}" = get ]; then printf "username=x-token\npassword=%s\n" "$${FORGEJO_TOKEN}"; fi; }; f'
         budget=300
         delay=5
-        if [ "$${WUKONG_BOOTSTRAP_PROOF:-}" = 1 ]; then
-          budget=3
-          delay=1
-        fi
         deadline=$$(( $$(date +%s) + budget ))
         while :; do
           rm -rf wukong-staff
@@ -170,14 +166,14 @@ steps:
             printf '%s\n' "$${git_error}" >&2
             exit 1
           fi
-          if [ "$${WUKONG_BOOTSTRAP_PROOF:-}" != 1 ] && [ "$${delay}" -lt 30 ]; then
+          if [ "$${delay}" -lt 30 ]; then
             delay=$$(( delay * 2 ))
             if [ "$${delay}" -gt 30 ]; then delay=30; fi
           fi
         done
         test "$$(git -C wukong-staff rev-parse HEAD)" = "$${WUKONG_STAFF_SHA}"
         export WUKONG_MEMBER_ROOT="$${PWD}"
-        exec sh wukong-staff/ci/pipeline-entry.sh noesis
+        exec sh wukong-staff/ci/noesis/pipeline.sh
 
   - name: ci-outcome-noesis
     image: python:3.12-alpine
