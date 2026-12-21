@@ -16,7 +16,6 @@
   const kanbanStatus = panel.querySelector('[data-memory-kanban-status]');
   const kanbanDialogStatus = kanban.querySelector('[data-memory-kanban-dialog-status]');
   const kanbanFeedback = kanban.querySelector('[data-memory-kanban-feedback]');
-  const kanbanSave = assistantDialog.querySelector('[data-memory-kanban-save]');
   const kanbanChoices = [...kanban.querySelectorAll('input[name="kanban-manager"]')];
   const revision = panel.querySelector('[data-memory-revision]');
   const assistantRevision = panel.querySelector('[data-assistant-revision]');
@@ -81,9 +80,9 @@
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
   let visit = 0;
   let hermesBrain = null, hermesReading = true;
-  let kanbanPosition = null, kanbanReading = true, kanbanChanging = false, kanbanDirty = false;
+  let kanbanPosition = null, kanbanReading = true, kanbanChanging = false;
   let assistantInFlight = false, assistantAgain = false, assistantTurn = 0, assistantSeen = assistantRevision.value;
-  let previewRow = null, edition = null;
+  let previewRow = null, edition = null, onSlotConfirm = null;
   let napRead = 0, napEnabled = false, napChanging = false;
   let napOpening = 0, napFilterRead = 0;
   let napFilterReady = false, napFilterDirty = false;
@@ -97,7 +96,7 @@
   function close() {
     visit++;
     generation++; current = null; pendingRevision = null;
-    assistantTurn++; kanbanDirty = false;
+    assistantTurn++;
     kanbanFeedback.textContent = '';
     syncKanban();
     resetNapOpening();
@@ -140,7 +139,7 @@
     const names = {ours: 'HomeSI Orchestrator', theirs: 'Hermes Built-in', none: 'Off'};
     if (!['ours', 'theirs', 'none', 'mixed'].includes(state.position)) return false;
     kanbanPosition = state.position;
-    if (!kanbanDirty) kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });
+    kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });
     const details = [];
     if (typeof state.dispatch_in_gateway === 'boolean') details.push(`Hermes dispatcher ${state.dispatch_in_gateway ? 'on' : 'off'}`);
     if (typeof state.routine_enabled === 'boolean') details.push(`HomeSI automation ${state.routine_enabled ? 'on' : 'off'}`);
@@ -150,9 +149,7 @@
     return true;
   }
   function syncKanban() {
-    const choice = kanbanChoices.find(item => item.checked);
     kanbanChoices.forEach(item => { item.disabled = !active() || busy || kanbanReading || kanbanChanging; });
-    kanbanSave.disabled = !active() || busy || kanbanReading || kanbanChanging || !choice || !kanbanPosition || choice.value === kanbanPosition;
   }
   async function refreshAssistant() {
     if (!active()) return;
@@ -167,7 +164,7 @@
       hermesReading = false; kanbanReading = false;
       if (!result?.ok || result.value.kanban?.ok !== true || !renderKanban(result.value.kanban)) {
         kanbanPosition = null;
-        if (!kanbanDirty) kanbanChoices.forEach(choice => { choice.checked = false; });
+        kanbanChoices.forEach(choice => { choice.checked = false; });
         setText(kanbanStatus, 'Task board status is unavailable.');
         setText(kanbanDialogStatus, 'Task board status is unavailable.');
       }
@@ -324,9 +321,9 @@ ${napFilterInput.value}`;
     napToggle.closest('.ui-checkbox').classList.toggle('ui-checkbox--disabled', napDisabled);
     napFilterDrive.hidden = !editionSelected() || editionOn();
     const editorUnavailable = !napFilterReady || !currentNapOpening(napOpening);
-    napFilterInput.readOnly = napFilterReset.disabled = editorUnavailable || napChanging;
+    napFilterInput.readOnly = editorUnavailable || napChanging;
     napCopyPrompt.disabled = napCopyJson.disabled = editorUnavailable;
-    napFilterSave.disabled = napDisabled || editorUnavailable;
+    napFilterReset.disabled = napFilterSave.disabled = napDisabled || editorUnavailable;
     const clear = content.querySelector('[data-memory-clear-non-brain]');
     if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
   }
@@ -335,6 +332,7 @@ ${napFilterInput.value}`;
     const wasOn = editionOn();
     edition = result;
     const builtIn = editionSelected();
+    memoryMaxPane.removeAttribute('data-initial-hidden');
     memoryMaxPane.hidden = !builtIn;
     const on = editionOn();
     const reason = builtIn && !on ? 'Memory Max is built in, but its second drive is missing. Reconnect the second drive to resume long-term memory and Nap.' : '';
@@ -538,6 +536,7 @@ ${napFilterInput.value}`;
 
   function openSaveSheet(save, slot, status, data) {
     if (!active() || busy || saveDialog.open || current !== data) return;
+    onSlotConfirm = null;
     const sheet = clone('save-sheet'), header = save.sheet;
     const part = key => sheet.querySelector(`[data-memory-sheet-${key}]`);
     const card = data.card.ok ? data.card.value : null;
@@ -598,7 +597,10 @@ ${napFilterInput.value}`;
     const statusMark = part('status').querySelector('.ui-status-mark');
     const statusWord = statusMark.querySelector('.ui-status-mark__word');
     statusWord.textContent = status;
-    const confirm = part('slot');
+    const confirm = saveDialog.querySelector('[data-memory-sheet-slot]');
+    confirm.disabled = true;
+    confirm.textContent = 'Slot in';
+    confirm.removeAttribute('aria-describedby');
     if (warning) confirm.setAttribute('aria-describedby', part('dim-message').id);
     if (retune) confirm.textContent = 'Apply settings';
     else if (observed?.model) confirm.textContent = 'Swap in';
@@ -624,14 +626,14 @@ ${napFilterInput.value}`;
       }
       settings.addEventListener('input', preview);
       settings.addEventListener('change', preview);
-      confirm.addEventListener('click', async () => {
+      onSlotConfirm = async () => {
         const payload = preview();
         if (confirm.disabled) return;
         const pending = change(`/memory/slot/${slot}`, payload, part('feedback'));
         preview();
         await pending;
         preview();
-      });
+      };
       preview();
     }
     saveSheetBody.replaceChildren(sheet);
@@ -701,7 +703,9 @@ ${napFilterInput.value}`;
       slotList.replaceWith(noGpu ? clone('empty') : paragraph(sentence(cr.value)));
     }
 
-    const list = shelf.querySelector('ul');
+    const shelfBody = shelf.querySelector('.ui-pane-frame__body') || shelf;
+    const list = shelf.querySelector('ul') || shelfBody;
+    const hasList = list !== shelfBody;
     const loaded = new Set([...slots.values()].map(slot => slot.model).filter(Boolean));
     library.forEach((save, index) => {
       if (loaded.has(save.file)) return;
@@ -735,11 +739,11 @@ ${napFilterInput.value}`;
       list.append(row);
     });
     if (!list.childElementCount) {
-      list.hidden = true;
+      if (hasList) list.hidden = true;
       const message = !lr.ok ? sentence(lr.value)
         : library.length ? 'All shelf models are loaded on the card.'
         : lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.';
-      shelf.append(paragraph(message));
+      shelfBody.append(paragraph(message));
     }
     replaceRows(panes, frame);
     previewRow = preview;
@@ -817,12 +821,17 @@ ${napFilterInput.value}`;
       return {value, error, status: response.status};
     } catch (_) { return {error: unavailable}; }
   }
-  async function saveKanban() {
-    const choice = kanbanChoices.find(item => item.checked);
-    if (kanbanSave.disabled || !choice) return;
+  async function setKanbanManager(event) {
+    if (!kanbanChoices.includes(event.target)) return;
+    const requested = event.target.value;
+    const previous = kanbanPosition;
+    // Keep the radio group on the last observed value until the write is confirmed.
+    kanbanChoices.forEach(choice => { choice.checked = choice.value === previous; });
+    if (!active() || !assistantDialog.open || busy ||
+      kanbanReading || kanbanChanging || !previous || requested === previous) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
-    const selected = visit, position = choice.value;
+    const selected = visit, position = requested;
     kanbanChanging = true; ++assistantTurn; syncKanban(); syncActions();
     setText(kanbanFeedback, 'Saving task board automation…');
     try {
@@ -834,7 +843,7 @@ ${napFilterInput.value}`;
         setText(kanbanFeedback, signal ? `${error} (${signal})` : error);
       } else {
         const state = kanbanReceipt(value);
-        kanbanDirty = false; renderKanban(state);
+        renderKanban(state);
         setText(kanbanFeedback, state.position === position ? 'Task board automation saved.'
           : 'The reported mode differs from your selection. Please check the status.');
       }
@@ -1054,18 +1063,16 @@ ${napFilterInput.value}`;
       if (opener && active() && !dialog.open && !opener.closest('[hidden]')) opener.focus();
     });
   }
+  saveDialog.addEventListener('click', event => {
+    if (event.target?.closest?.('[data-memory-sheet-slot]')) onSlotConfirm?.();
+  });
   hermesToggle.addEventListener('change', setHermesBrain);
   assistantDialog.addEventListener('close', () => {
     if (assistantDialog.open) return;
-    kanbanDirty = false;
     if (kanbanPosition) kanbanChoices.forEach(choice => { choice.checked = choice.value === kanbanPosition; });
     syncKanban();
   });
-  kanban.addEventListener('change', event => {
-    if (!kanbanChoices.includes(event.target)) return;
-    kanbanDirty = event.target.value !== kanbanPosition; setText(kanbanFeedback, ''); syncKanban();
-  });
-  kanbanSave.addEventListener('click', saveKanban);
+  kanban.addEventListener('change', setKanbanManager);
   napToggle.addEventListener('change', setNapAutomatic);
   napRun.addEventListener('click', runNap);
   memoryMaxDialog.addEventListener('close', () => { if (!memoryMaxDialog.open) resetNapOpening(); });
@@ -1080,7 +1087,7 @@ ${napFilterInput.value}`;
     napFilterInput.value = '{}';
     napFilterDirty = napFilterInput.value !== napFilterInput.defaultValue;
     updateNapPrompt();
-    setText(napFilterFeedback, 'Select Save filter to clear the saved rules.');
+    void saveNapFilter();
   });
   napFilterSave.addEventListener('click', saveNapFilter);
   bindNapCopy(napCopyPrompt, napPrompt);

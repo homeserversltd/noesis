@@ -36,6 +36,9 @@
   function attendanceLapsed(response, receipt) {
     return window.noesisIsAttendanceLapsed?.(response.status, receipt) === true;
   }
+  function showToast(message, kind) {
+    try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
+  }
   async function attendedPost(action, payload) {
     let body = JSON.stringify(payload);
     try {
@@ -218,6 +221,7 @@
           ? 'Your Admin Mode session could not be renewed. Try again.' : 'The change could not be confirmed. Please try again.';
         return;
       }
+      showToast(isDelete ? 'Key deleted.' : 'Key saved.', 'success');
       const refreshed = await refresh(turn, true);
       if (modal.open) feedback.textContent = refreshed ? (isDelete ? 'Key deleted.' : 'Key saved.')
         : 'The change was saved, but the keys could not be refreshed. Try again.';

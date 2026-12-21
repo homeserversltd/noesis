@@ -1,6 +1,8 @@
 /* Noesis composition only: rules the kit does not style. */
 [data-initial-hidden] { display: none !important; }
 [hidden] { display: none !important; }
+[data-noesis-toast-stack]:not(:popover-open) { display: none; }
+[data-noesis-toast-stack] { inset: 20px 20px auto auto; margin: 0; border: 0; background: transparent; }
 
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
@@ -64,7 +66,6 @@ body:has(dialog:modal) { overflow: hidden; }
   gap: var(--theme-spacing-md);
   align-items: start;
 }
-.memory-panes:has(> [data-memory-longterm][hidden]) { grid-template-columns: minmax(0, 1fr); }
 [data-memory-pane] {
   display: grid;
   align-content: start;
@@ -82,9 +83,9 @@ body:has(dialog:modal) { overflow: hidden; }
 [data-memory-kanban-feedback]:empty { display: none; }
 #memory-assistant-dialog, #memory-max-dialog { overflow-wrap: anywhere; }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
-[data-memory-save-opener] { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
-[data-memory-save-opener]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#memory-max-dialog:has([data-memory-nap-view="filter"]:not([hidden])) > .crown-dialog__actions { display: none; }
 #memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }
+:is(#box-sync-link, #backups-pin, #admin-pin, #admin-drive-confirm, #admin-drive-unlock, #backups-drive, #memory-save-dialog) .ui-input--compact { max-inline-size: 14rem; }
 .noesis-admin-panes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -127,6 +128,7 @@ body:has(dialog:modal) { overflow: hidden; }
 .noesis-wifi-dialog { display: grid; gap: var(--theme-spacing-sm); min-width: 0; }
 .noesis-wifi-dialog .ui-bubble-card__body { display: grid; gap: var(--theme-spacing-sm); }
 .noesis-wifi-dialog .ui-bubble-card__body > p { margin: 0; }
+.noesis-wifi-dialog [data-wifi-rescan] { justify-self: start; }
 .noesis-wifi-dialog [role="status"]:empty { display: none; }
 .noesis-wifi-net-row { min-width: 0; overflow-wrap: anywhere; }
 .noesis-wifi-join { display: grid; gap: var(--theme-spacing-sm); }
@@ -135,11 +137,7 @@ body:has(dialog:modal) { overflow: hidden; }
 .noesis-wifi-join .ui-inline-control-row { justify-content: space-between; }
 .noesis-bluetooth-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); min-width: 0; }
 [data-git-identity-feedback] { margin: 0; }
-.noesis-restart-rows { padding: 0; list-style: none; }
-.noesis-restart-row { display: flex; align-items: center; justify-content: space-between; gap: var(--theme-spacing-md); margin-bottom: var(--theme-spacing-sm); }
-.noesis-restart-row small { margin-inline-start: var(--theme-spacing-sm); color: var(--text-muted); }
 [data-add-portal-modal] .portal-form { padding: 0; }
-.noesis-portal-kind-row { display: flex; align-items: baseline; }
 
 [data-backups-strip] {
   display: grid;
@@ -278,7 +276,7 @@ body:has(dialog:modal) { overflow: hidden; }
 [data-backups-drive] > p, [data-backups-feedback] { margin: 0; }
 [data-drive-modal-actions] { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); }
 [data-backups-drive-modal] [hidden] { display: none !important; }
-[data-backups-drive]:empty, [data-backups-feedback]:empty { position: absolute; }
+[data-backups-drive]:empty, [data-backups-feedback]:empty { display: none; }
 [data-backups-asks]:empty, [data-guide-seen]:empty, [data-guide-mark]:empty { display: none; }
 [data-backups-guide] {
   margin: 0;

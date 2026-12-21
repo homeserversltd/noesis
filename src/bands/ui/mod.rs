@@ -2,7 +2,7 @@ mod assets;
 pub(crate) use assets::{APP_JS, DRIVES_JS};
 use crate::living::{Document, Indicator, Meter, Portal};
 use maud::{html, Markup, DOCTYPE};
-use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, LinkButton, Size, Tone};
+use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, EditableTextBox, Form, IndicatorChip, Input, LinkButton, Select, SelectOption, Size, Tone, ToastKind, VisibleToast};
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
@@ -13,7 +13,7 @@ use xenia_kit::present::Paragraph;
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
 use xenia_kit::Render;
-use xenia_kit::explain::{Dot, ExplainId, Line, Pointer, Second};
+use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 
 pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
     let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
@@ -34,15 +34,6 @@ pub fn hermes_matrix_dot(url: Option<Option<&str>>) -> Dot {
         Some(url) => dot.pointer(Pointer { id: ExplainId::new("hermes-matrix").expect("literal explain id"), page: "homesi/matrix.md", about: "connecting Hermes to Matrix", url }),
         None => dot,
     }
-}
-
-pub fn hermes_matrix_intro() -> Line {
-    xenia_kit::explain_line!(
-        "Matrix Connection",
-        "Message Hermes from Agora or any Matrix app on your home network or Tailscale.",
-        Does,
-        "Direct messages reply automatically; rooms reply when you @mention Hermes."
-    )
 }
 
 pub fn hermes_matrix_explain_fragment(url: Option<Option<&str>>) -> Markup {
@@ -334,6 +325,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             }
             // Let the kit own dialog display; the app's Admin reveal rule reverts it.
             (update_modals())
+            div class="toast-container" popover="manual" data-noesis-toast-stack aria-live="polite" {}
+            @for (name, kind) in [("info", ToastKind::Info), ("success", ToastKind::Success), ("warning", ToastKind::Warning), ("error", ToastKind::Error)] {
+                template data-noesis-toast-template=(name) { (VisibleToast { kind, message: String::new() }) }
+            }
         }
     } }
 }
@@ -376,7 +371,7 @@ fn backups_drive_dialog() -> Markup {
         seats: vec![marker("data-drive-passphrase-form")],
         body: html! {
             (Input { label: Some("Backup drive password".into()), name: Some("passphrase".into()),
-                kind: Some("password".into()), autocomplete: Some("off".into()), required: true,
+                kind: Some("password".into()), autocomplete: Some("off".into()), required: true, compact: true,
                 ..Input::default() })
             (Button::new("Unlock"))
         }, ..Default::default()
@@ -466,7 +461,7 @@ fn box_sync_link_dialog() -> Markup {
         body: html! {
             div data-dialog-form-fields {
                 p id="box-sync-link-intro" { "Enter your HomeServer PIN to allow this box to copy folders to your HomeServer." }
-                (Input { label: Some("HomeServer PIN".into()), kind: Some("password".into()),
+                (Input { label: Some("HomeServer PIN".into()), kind: Some("password".into()), compact: true,
                     autocomplete: Some("off".into()), autofocus: true,
                     aria_describedby: Some("box-sync-link-intro".into()),
                     seats: vec![marker("data-box-sync-link-pin")], ..Input::default() })
@@ -503,7 +498,7 @@ fn backups_pin_dialog() -> Markup {
         body: html! {
             div data-dialog-form-fields {
                 p id="backups-pin-intro" { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
-                (Input { label: Some("PIN".into()), name: Some("pin".into()), kind: Some("password".into()),
+                (Input { label: Some("PIN".into()), name: Some("pin".into()), kind: Some("password".into()), compact: true,
                     autocomplete: Some("off".into()), required: true, autofocus: true,
                     aria_describedby: Some("backups-pin-intro".into()), ..Input::default() })
                 p data-backups-pin-feedback role="status" aria-live="polite" {}
@@ -535,7 +530,7 @@ fn admin_pin_dialog() -> Markup {
         seats: vec![marker("data-admin-form")],
         body: html! {
             div data-dialog-form-fields {
-                (Input { label: Some("Household PIN".into()), name: Some("pin".into()),
+                (Input { label: Some("Household PIN".into()), name: Some("pin".into()), compact: true,
                     kind: Some("password".into()), autocomplete: Some("current-password".into()),
                     required: true, autofocus: true, ..Input::default() })
                 p data-admin-feedback role="status" aria-live="polite" {}
@@ -675,7 +670,11 @@ fn indicator_dialog() -> Markup {
             }
             @for kind in ["tailscale", "openvpn"] {
                 template data-indicator-template=(kind) {
-                    div class="status-section" data-indicator-body=(kind) { p class="status-text" data-indicator-status {} }
+                    div data-indicator-body=(kind) {
+                        (BubbleCard { title: if kind == "tailscale" { "Tailscale".into() } else { "VPN".into() }, body: html! {
+                            div data-indicator-status { (StatusMark::new(MarkTone::Idle, "Checking…")) }
+                        }, ..Default::default() })
+                    }
                 }
             }
         }).with_seats(seats);
@@ -685,14 +684,13 @@ fn indicator_dialog() -> Markup {
 
 fn restart_dialog() -> Markup {
     let mut dialog = Dialog::new(DialogId::new("restart-modal").expect("static dialog id"),
-        "Restart", DialogSize::Medium, html! {
+        "Restart Services", DialogSize::Medium, html! {
             template data-restart-row {
-                li class="noesis-restart-row" {
-                    span { span data-restart-label {} small data-restart-here hidden { "this page" } }
-                    (Button { button_type: true, ..Button::new("Restart") })
-                }
+                (ManagedRow { name: String::new(), source: Some(String::new()),
+                    action: Button { button_type: true, ..Button::new("Restart") },
+                    seats: ManagedRowSeats { name: vec![marker("data-restart-label")], source: vec![marker("data-restart-here")], ..Default::default() } })
             }
-            ul class="noesis-restart-rows" data-restart-rows aria-label="Restartable services" hidden {}
+            (ManagedRows { label: "Restartable services".into(), rows: vec![], seats: vec![marker("data-restart-rows"), marker("data-initial-hidden")] })
             p data-restart-feedback role="status" aria-live="polite" {}
         }).with_seats(modal_seats("data-restart-modal-backdrop"));
     dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
@@ -758,7 +756,7 @@ fn add_portal_dialog() -> Markup {
                     }
                 }
                 div {
-                    div class="noesis-portal-kind-row" { span { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
+                    div class="ui-inline-explain-head" { span class="ui-inline-explain-head__title" { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
                     (Choice { name: "type".into(), label: "Kind".into(), options: vec![
                         ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true, ..ChoiceOption::default() },
                         ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false, ..ChoiceOption::default() },
@@ -928,7 +926,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
                                 (Button { button_type: true, tone: Some(ButtonTone::Warning), crown_dialog_open: Some(power_reboot_dialog_id()), ..Button::new("Reboot") })
                             }
                             div class="noesis-restart-action" data-restart-open {
-                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Services") })
+                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Restart Services") })
                             }
                         }
                         div class="noesis-pin-controls" {
@@ -1012,14 +1010,14 @@ fn admin_drives() -> Markup {
         .with_seats(modal_seats("data-drive-sheet-dialog"));
     let confirm = Dialog::new(DialogId::new("admin-drive-confirm").expect("literal dialog id"), "Confirm destructive action", DialogSize::Small, html! {
         p data-drive-confirm-prompt {}
-        (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-name"), ..Default::default() })
-        (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-phrase"), ..Default::default() })
+        (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-name"), ..Default::default() })
+        (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-phrase"), ..Default::default() })
         p data-drive-confirm-feedback role="status" aria-live="polite" {}
     }).with_seats(modal_seats("data-drive-confirm"))
       .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-confirm-submit"), ..Default::default() },
           ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") }, Button { button_type: true, tone: Some(ButtonTone::Danger), ..Button::new("Confirm") }) });
     let unlock = Dialog::new(DialogId::new("admin-drive-unlock").expect("literal dialog id"), "Unlock backup drive", DialogSize::Small, html! {
-        (Input { label: Some("Drive passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-unlock-phrase"), ..Default::default() })
+        (Input { label: Some("Drive passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-unlock-phrase"), ..Default::default() })
         p data-drive-unlock-feedback role="status" aria-live="polite" {}
     }).with_seats(modal_seats("data-drive-unlock"))
       .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-unlock-submit"), ..Default::default() },
@@ -1108,7 +1106,7 @@ fn admin_password_dialog() -> Markup {
         row("New Admin Password", "new_password", true),
         confirm,
     ] };
-    let warning = Paragraph { text: "Changing this password updates the owner account (including SSH login and sudo when enabled) and the system encryption vault. If you lose it, recovery requires physical access with the factory access key (FAK) or root password.".into() };
+    let warning = Paragraph { text: "Changing this password updates your owner login and the system encryption vault. Keep your recovery key in a safe place in case you lose the password.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, ..Button::new("Update Password") },
@@ -1177,7 +1175,7 @@ fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
-                (hermes_matrix_intro())
+                p { "Message Hermes from Agora or any Matrix app on your home network or Tailscale. Direct messages reply automatically; rooms reply when you mention Hermes." }
                 div class="ui-inline-explain-head" {
                     div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
                     p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
@@ -1415,10 +1413,7 @@ fn memory_panel(state: &Document) -> Markup {
             }
         }
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
-    assistant_dialog.actions = Some(ActionRow {
-        seats: ActionRowSeats { confirm: vec![marker("data-memory-kanban-save")], ..Default::default() },
-        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Save") })
-    }.render());
+    assistant_dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
 
     let max_dialog = memory_max_dialog();
     let memory_max_open = Button {
@@ -1447,14 +1442,11 @@ fn memory_panel(state: &Document) -> Markup {
         },
         ..Default::default()
     };
-    let runtime_select = |label: &str, key: &str, default: &str, options: &[(&str, &str)]| html! {
-        label class="ui-select-wrapper ui-select-label" {
-            (label)
-            select class="ui-select" data-memory-setting=(key) {
-                option value="" { (default) }
-                @for (value, word) in options { option value=(*value) { (*word) } }
-            }
-        }
+    let runtime_select = |label: &str, key: &str, default: &str, options: &[(&str, &str)]| Select {
+        label: label.into(), seats: vec![data("data-memory-setting", key.into())],
+        choices: std::iter::once(SelectOption { value: String::new(), label: default.into(), ..Default::default() })
+            .chain(options.iter().map(|(value, word)| SelectOption { value: (*value).into(), label: (*word).into(), ..Default::default() })).collect(),
+        ..Default::default()
     };
     let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
     let sheet_actions = ActionRow {
@@ -1462,7 +1454,7 @@ fn memory_panel(state: &Document) -> Markup {
         ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Slot in") })
     };
     let save_id = DialogId::new("memory-save-dialog").expect("literal dialog id");
-    let save_dialog = Dialog::new(save_id, "Model details", DialogSize::Small, html! {
+    let mut save_dialog = Dialog::new(save_id, "Model details", DialogSize::Medium, html! {
         template data-memory-save-sheet {
             div {
                 (sheet)
@@ -1477,16 +1469,10 @@ fn memory_panel(state: &Document) -> Markup {
                 }
                 fieldset class="ui-detail-sheet__group ux-stack" data-memory-sheet-settings hidden {
                     legend class="ui-detail-sheet__group-label" { "Runtime settings" }
-                    label class="ui-input-wrapper ui-input-label" {
-                        "Context window (tokens)"
-                        input class="ui-input" data-memory-setting="ctx" type="number" min="1" step="1" required;
-                    }
+                    (Input { label: Some("Context window (tokens)".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), required: true, compact: true, seats: vec![data("data-memory-setting", "ctx".into())], ..Default::default() })
                     div class="ux-stack" data-memory-setting-role="brain" hidden {
                         (runtime_select("Reasoning", "reasoning", "Default", &modes))
-                        label class="ui-input-wrapper ui-input-label" {
-                            "Reasoning budget (tokens)"
-                            input class="ui-input" data-memory-setting="reasoning_budget" type="number" min="-1" step="1" placeholder="Default";
-                        }
+                        (Input { label: Some("Reasoning budget (tokens)".into()), kind: Some("number".into()), min: Some("-1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "reasoning_budget".into())], ..Default::default() })
                         (runtime_select("KV cache", "cache", "Default (f16)", &[("f16", "f16"), ("q8_0", "q8_0"), ("q4_0", "q4_0")]))
                         (runtime_select("Flash attention", "flash_attn", "Default", &modes))
                     }
@@ -1495,11 +1481,11 @@ fn memory_panel(state: &Document) -> Markup {
                     }
                 }
                 p class="ui-input-error" data-memory-sheet-feedback role="status" hidden {}
-                div class="ui-detail-sheet__actions" { (sheet_actions) }
             }
         }
         div data-memory-sheet-body {}
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
+    save_dialog.actions = Some(sheet_actions.render());
 
     let gpu = state.system.gpu.as_ref();
     let gpu_vram = state.system.gpu_vram.as_ref();
@@ -1510,26 +1496,17 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
         template data-memory-panes {
             div class="memory-panes" data-memory-panes {
-                section class="ui-pane-frame" data-pane-tone="accent" data-memory-slots data-memory-pane="on-card" aria-labelledby="memory-on-card-title" {
-                    div class="memory-pane__head ui-pane-frame__head" {
-                        span id="memory-on-card-title" { "On card" }
-                        (clear_non_brain)
-                    }
-                    (rows("Model slots", vec![]))
-                }
-                section class="ui-pane-frame" data-pane-tone="info" data-memory-shelf data-memory-pane="shelf" aria-labelledby="memory-shelf-title" {
-                    div class="memory-pane__head ui-pane-frame__head" {
-                        span id="memory-shelf-title" { "Model shelf" }
-                    }
-                    (rows("Model shelf", vec![]))
-                }
+                (PaneFrame { tone: PaneTone::Accent, title: Some("On card".into()), head_actions: Some(clear_non_brain.render()),
+                    seats: vec![marker("data-memory-slots"), data("data-memory-pane", "on-card".into())],
+                    body: html! { (rows("Model slots", vec![])) }, ..Default::default() })
+                (PaneFrame { tone: PaneTone::Info, title: Some("Model shelf".into()),
+                    seats: vec![marker("data-memory-shelf"), data("data-memory-pane", "shelf".into())],
+                    body: html! { (rows("Model shelf", vec![])) }, ..Default::default() })
             }
         }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
-        template data-memory-save-opener {
-            button type="button" data-memory-save-opener aria-haspopup="dialog" aria-controls="memory-save-dialog" {}
-        }
+        template data-memory-save-opener { (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: vec![marker("data-memory-save-opener")], ..Button::new("") }) }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
             ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
@@ -1537,7 +1514,7 @@ fn memory_panel(state: &Document) -> Markup {
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
-        div class="memory-layout" {
+        div class="memory-layout" id="pane-memory" {
             div class="memory-panes" {
                 (PaneFrame {
                     tone: PaneTone::Accent, title: Some("Assistant".into()), head_actions: Some(assistant_open.render()),
@@ -1548,10 +1525,8 @@ fn memory_panel(state: &Document) -> Markup {
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
                 })
-                section class="ui-pane-frame" data-pane-tone="info" data-memory-pane="gpu" aria-labelledby="memory-gpu-label" {
-                    div class="memory-pane__head ui-pane-frame__head" {
-                        span id="memory-gpu-label" { "GPU activity & VRAM" }
-                    }
+                (PaneFrame { tone: PaneTone::Info, title: Some("GPU activity & VRAM".into()),
+                    seats: vec![data("data-memory-pane", "gpu".into())], body: html! {
                     div class="memory-gpu-live" data-memory-gpu-live data-bind-show="system.gpu" hidden[gpu.is_none()] {
                         strong { "GPU load" }
                         meter class="memory-gpu-meter" min="0" max="100" high="85" aria-label="GPU load"
@@ -1571,24 +1546,22 @@ fn memory_panel(state: &Document) -> Markup {
                         span data-bind="system.gpu_vram.details" { (gpu_vram.and_then(|g| g.details.as_deref()).unwrap_or_default()) }
                     }
                     div data-memory-gauge-host {}
-                }
+                }, ..Default::default() })
             }
             div {
                 div data-memory-content { "Loading…" }
                 p data-memory-feedback role="status" aria-live="polite" {}
             }
-            div class="memory-panes" {
-                section class="ui-pane-frame" data-pane-tone="accent" data-memory-longterm data-memory-pane="memory-max" aria-labelledby="memory-longterm-label" hidden {
-                    div class="memory-pane__head ui-pane-frame__head" {
-                        span id="memory-longterm-label" { "Memory Max" }
-                        span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
-                        (memory_max_open)
-                    }
+            (PaneFrame { tone: PaneTone::Accent, title: Some("Memory Max".into()),
+                seats: vec![marker("data-memory-longterm"), data("data-memory-pane", "memory-max".into()), marker("data-initial-hidden")],
+                head_actions: Some(html! {
+                    span class="ui-badge ui-badge--small ui-badge--secondary" data-memory-longterm-state role="status" { "Checking…" }
+                    (memory_max_open)
+                }), body: html! {
                     p class="memory-copy" data-memory-drive-status role="status" { "Second drive: Checking…" }
                     p class="memory-copy" { "Long-term memory stored on this box's second drive, using your BRAIN and EMBED slots." }
                     p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
-                }
-            }
+                }, ..Default::default() })
         }
         // Keep #memory-max-dialog outside the refreshable memory and gauge hosts.
         (assistant_dialog)
@@ -1597,7 +1570,7 @@ fn memory_panel(state: &Document) -> Markup {
     }
 }
 fn update_status_card() -> Markup {
-    let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now (?)") };
+    let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now") };
     let secondary = |label| Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new(label) };
     let timer = Switch {
         label: "Automatic updates".into(),

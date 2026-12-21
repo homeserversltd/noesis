@@ -23,6 +23,9 @@
   function setEditable(enabled) {
     controls.forEach(control => { control.disabled = !enabled; });
   }
+  function showToast(message, kind) {
+    try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
+  }
 
   async function readExplanation(turn) {
     if (!plainDot) return;
@@ -136,6 +139,7 @@
       if (!current(turn)) return;
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         feedback.textContent = 'Matrix settings saved.';
+        showToast('Matrix settings saved.', 'success');
         await readStatus(turn, false);
       } else if (response.status === 423) {
         feedback.textContent = 'Unlock the vault before connecting.';

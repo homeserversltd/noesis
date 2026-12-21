@@ -42,10 +42,9 @@
       name.value = value.name;
       email.value = value.email;
       feedback.textContent = '';
+      disableEditing(false);
     } catch (_) {
       if (current(turn)) feedback.textContent = readFailure;
-    } finally {
-      if (current(turn)) disableEditing(false);
     }
   }
 
@@ -75,8 +74,12 @@
           headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body};
       });
       const value = await response.json();
+      const saved = accepted(response, value);
+      if (saved) {
+        try { window.showNoesisToast?.('Git identity saved.', 'success'); } catch (_) { /* Toasts are optional feedback. */ }
+      }
       if (!current(turn)) return;
-      feedback.textContent = accepted(response, value) ? 'Saved' : 'Could not save Git identity.';
+      feedback.textContent = saved ? 'Saved' : 'Could not save Git identity.';
     } catch (_) {
       if (current(turn)) feedback.textContent = 'Could not save Git identity.';
     } finally {

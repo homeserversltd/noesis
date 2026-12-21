@@ -1,5 +1,21 @@
 (() => {
   'use strict';
+  const toastStack = document.querySelector('[data-noesis-toast-stack]');
+  window.showNoesisToast = (message, kind = 'info') => {
+    const template = document.querySelector(`template[data-noesis-toast-template="${['info', 'success', 'warning', 'error'].includes(kind) ? kind : 'info'}"]`);
+    if (!toastStack || !template || !message) return;
+    const toast = template.content.firstElementChild.cloneNode(true);
+    toast.querySelector('.toast-message').textContent = message;
+    toastStack.append(toast);
+    if (toastStack.matches(':popover-open')) toastStack.hidePopover();
+    toastStack.showPopover();
+    const dismiss = () => {
+      toast.remove();
+      if (!toastStack.children.length && toastStack.matches(':popover-open')) toastStack.hidePopover();
+    };
+    toast.addEventListener('click', dismiss, {once: true});
+    setTimeout(dismiss, 5000);
+  };
   const resolve = (state, path) => path.split('.').reduce((value, key) => value?.[key], state);
   const text = value => value == null ? '—' : String(value);
   const safeURL = value => {
@@ -182,7 +198,7 @@
   let statusActionBusy = false, statusReady = false, timerEnabled = null;
   let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
   let safeMode = null, safeModeRead = null, safeModeSave = null;
-  let updateWatch = null, updateNowLabel = 'Update Now (?)';
+  let updateWatch = null, updateNowLabel = 'Update Now';
   const admin = () => app?.dataset.adminMode === 'true';
   const updatesActive = () => admin() && updateCard.closest('[data-pane-panel]').classList.contains('active') &&
     updateCard.closest('[data-tab-panel]').classList.contains('active');
@@ -440,7 +456,7 @@
         signals.append(line);
       });
     }
-    updateNowLabel = `Update Now (${waiting ?? '?'})`;
+    updateNowLabel = waiting == null ? 'Update Now' : `Update Now (${waiting})`;
     if (!updateWatch) updateNow.textContent = updateNowLabel;
     timerEnabled = updateReplyOK(service) ? [service.enabledBool, service.enabled].find(value => typeof value === 'boolean') ?? null : null;
     updateTimer.checked = timerEnabled === true;
@@ -956,14 +972,17 @@
     const attempt = adminAttempt;
     statusActionBusy = true;
     disableUpdateControls(true);
+    updateCheck.classList.add('ui-button--loading');
     updateCheck.setAttribute('aria-busy', 'true');
     updateFeedback.textContent = 'Checking for updates…';
     const receipt = await postUpdateJSON('/update/check');
     statusActionBusy = false;
     updateCheck.removeAttribute('aria-busy');
+    updateCheck.classList.remove('ui-button--loading');
     if (!admin()) return;
     if (attempt === adminAttempt) {
       updateFeedback.textContent = updateReplyOK(receipt) ? 'Update check complete.' : 'Update check could not be confirmed.';
+      window.showNoesisToast(updateFeedback.textContent, updateReplyOK(receipt) ? 'success' : 'error');
     }
     loadUpdateStatus();
   });
@@ -1012,7 +1031,11 @@
     scheduleButton.disabled = false;
     if (!admin() || attempt !== adminAttempt) return;
     if (observed === null) scheduleFeedback.textContent = 'Update schedule change could not be confirmed.';
-    else renderUpdateSchedule(observed);
+    else {
+      renderUpdateSchedule(observed);
+      scheduleFeedback.textContent = 'Schedule saved.';
+      window.showNoesisToast('Schedule saved.', 'success');
+    }
   });
   document.addEventListener('noesis:subtab', event => {
     if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
@@ -1062,8 +1085,10 @@
           if (failed) {
             const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
             (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
+            window.showNoesisToast('This update could not be changed. Please try again.', 'error');
           } else if (!updateWatch) {
             updateFeedback.textContent = confirmation;
+            window.showNoesisToast(confirmation, 'success');
           }
         }
       }
@@ -1358,6 +1383,14 @@
   const portalFields = portalForm.querySelector('[data-dialog-form-fields]');
   const portalNameError = portalForm.querySelector('[data-portal-name-error]');
   const portalError = portalForm.querySelector('[data-portal-add-error]');
+  const portalMore = portalForm.querySelector('[data-portal-more]');
+  function syncPortalKind() {
+    const type = portalForm.querySelector('input[name="type"]:checked')?.value || 'link';
+    const show = type === 'systemd' || type === 'script';
+    portalMore.hidden = !show;
+    portalMore.open = show;
+  }
+  portalForm.addEventListener('change', event => { if (event.target.name === 'type') syncPortalKind(); });
   function clearPortalErrors() {
     for (const slot of [portalNameError, portalError]) { slot.textContent = ''; slot.hidden = true; }
     portalFields.append(portalError);
@@ -1365,6 +1398,7 @@
   function resetPortalForm() {
     portalForm.reset(); clearPortalErrors();
     portalForm.querySelectorAll('details').forEach(details => { details.open = false; });
+    syncPortalKind();
   }
   function closePortalDialog() {
     if (!portalDialog.open) return;
@@ -1400,9 +1434,10 @@
       if (!response.ok || receipt.ok === false || receipt.converged === false) throw { status: response.status, receipt };
       feedback.textContent = method === 'DELETE' ? 'Portal removed.' : 'Portal saved.';
       if (method === 'POST' && current()) closePortalDialog();
+      window.showNoesisToast(feedback.textContent, 'success');
       // The collector and the single projector own the cards, never this intent.
     } catch (failure) {
-      if (method === 'DELETE') feedback.textContent = 'Your portal could not be changed. Please try again.';
+      if (method === 'DELETE') { feedback.textContent = 'Your portal could not be changed. Please try again.'; window.showNoesisToast(feedback.textContent, 'error'); }
       else {
         feedback.textContent = '';
         if (!current()) return;
@@ -1437,18 +1472,19 @@
       type, port: type === 'link' || !port ? null : Number(port), localURL, remoteURL: null });
   });
   const kindSlot = portalDialog.querySelector('[data-portal-kind-dot]');
-  const plainKindDot = kindSlot?.firstElementChild?.cloneNode(true) || null;
+  let kindDotLoaded = null;
   function openKindExplanation(opening) {
     if (!kindSlot) return;
-    if (plainKindDot) kindSlot.replaceChildren(plainKindDot.cloneNode(true));
-    fetch('/explain/portal-kind', { cache: 'no-store' })
+    kindDotLoaded ??= fetch('/explain/portal-kind', { cache: 'no-store' })
       .then(response => { if (!response.ok) throw new Error('unavailable'); return response.text(); })
       .then(markup => {
-        if (opening !== portalOpening || !portalDialog.open) return;
         const dot = new DOMParser().parseFromString(markup, 'text/html').body.firstElementChild;
-        if (dot?.matches('button[data-explain-dot], span[data-explain-disclosure]')) kindSlot.replaceChildren(dot);
+        return dot?.matches('button[data-explain-dot], span[data-explain-disclosure]') ? dot : null;
       })
-      .catch(() => {});
+      .catch(() => null);
+    kindDotLoaded.then(dot => {
+      if (dot && opening === portalOpening && portalDialog.open) kindSlot.replaceChildren(dot.cloneNode(true));
+    });
   }
   function openPortalDialog() {
     if (!admin() || portalDialog.open) return;

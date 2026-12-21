@@ -74,16 +74,33 @@
 
   const admin = () => app.dataset.adminMode === 'true';
   let pending = null;
+  let pendingButton = null;
+  function setPending(id, button = null) {
+    pending = id;
+    pendingButton = id === null ? null : button;
+  }
   const refresh = () => document.dispatchEvent(new Event('noesis:refresh'));
   function sync() {
+    modal.querySelectorAll('[data-notification-act], [data-notification-hide]').forEach(button => {
+      const loading = pending !== null && button === pendingButton;
+      button.disabled = !admin() || pending !== null;
+      button.classList.toggle('ui-button--loading', loading);
+      if (loading) button.setAttribute('aria-busy', 'true');
+      else button.removeAttribute('aria-busy');
+    });
     modal.querySelectorAll('[data-notification-accept]').forEach(form => {
-      const busy = form.closest('[data-notification]').dataset.id === pending;
       // CSS controls presentation; disabled controls and the handler also reject guest intent.
-      form.querySelectorAll('input, button').forEach(control => { control.disabled = !admin() || busy; });
+      form.querySelectorAll('input, button').forEach(control => { control.disabled = !admin() || pending !== null; });
     });
     if (pinInput) pinInput.disabled = !admin() || pending !== null;
     const confirm = updateView?.querySelector('[data-notification-pin-confirm]');
-    if (confirm) confirm.disabled = !admin() || pending !== null || updateMode === 'pair-sent';
+    if (confirm) {
+      confirm.disabled = !admin() || pending !== null || updateMode === 'pair-sent';
+      const loading = pending !== null && confirm === pendingButton;
+      confirm.classList.toggle('ui-button--loading', loading);
+      if (loading) confirm.setAttribute('aria-busy', 'true');
+      else confirm.removeAttribute('aria-busy');
+    }
   }
   function open() {
     if (modal.open) return;
@@ -148,7 +165,7 @@
     showView('update');
     pinInput.focus();
   }
-  async function pairYes(row, flash, device) {
+  async function pairYes(row, flash, device, activeButton = null) {
     if (!row || !admin() || pending !== null) return;
     const id = row.dataset.id;
     if (pairDeviceId !== id) { pairDevice = null; pairDeviceId = id; }
@@ -158,7 +175,7 @@
     const body = {};
     if (pairDevice) body.device = pairDevice;
     if (flash) body.flash = true;
-    pending = id;
+    setPending(id, activeButton || (flash ? null : row.querySelector('[data-notification-act][data-verb="pair-yes"]')));
     pauseLists(true);
     sync();
     try {
@@ -186,9 +203,9 @@
         if (generation !== updateGeneration || !modal.open || !admin()) return;
         if (typeof picked === 'string' && picked) {
           pairDevice = picked;
-          pending = null;
+          setPending(null);
           sync();
-          await pairYes(row, false, picked);
+          await pairYes(row, false, picked, activeButton);
         } else if (feedback) {
           feedback.textContent = 'Choose one of the available USB drives and try again.';
           feedback.hidden = false;
@@ -210,12 +227,12 @@
         feedback.hidden = false;
       }
     } finally {
-      pending = null;
+      setPending(null);
       if (!modal.open || !admin()) { pauseLists(false); refresh(); }
       sync();
     }
   }
-  async function confirmPair() {
+  async function confirmPair(activeButton = null) {
     if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !pinInput || !resultLine || updateView.hidden) {
       if (pinInput) pinInput.value = '';
       return;
@@ -223,7 +240,7 @@
     const id = updateId, generation = updateGeneration;
     let pin = pinInput.value;
     pinInput.value = '';
-    pending = id;
+    setPending(id, activeButton);
     sync();
     try {
       const result = await attendedPost('/exousia/verify', {pin});
@@ -234,26 +251,28 @@
       if (answer?.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
       const row = [...modal.querySelectorAll('[data-notification]')].find(item => item.dataset.id === id);
       updateMode = 'pair-sent';
-      pending = null;
-      await pairYes(row, true, pairDevice);
+      setPending(null);
+      await pairYes(row, true, pairDevice, activeButton);
     } catch (_) {
       if (generation === updateGeneration) { resultLine.hidden = false; resultLine.textContent = 'This could not be reached. Please try again.'; }
     } finally {
       pin = '';
       pinInput.value = '';
-      pending = null;
+      setPending(null);
       sync();
       if (generation === updateGeneration && updateMode === 'pair' && !updateView.hidden && admin()) pinInput.focus();
     }
   }
-  async function act(row, action) {
+  async function act(row, action, activeButton = null) {
     if (!admin() || pending !== null) return;
     const form = row.querySelector('[data-notification-accept]');
     if (action === 'accept' && !form.reportValidity()) return;
     const body = action === 'accept'
       ? { names: [...form.querySelectorAll('input[name="names"]')].map(input => input.value.trim()) } : {};
 
-    pending = row.dataset.id;
+    const actionButton = activeButton || [...row.querySelectorAll('[data-notification-act]')]
+      .find(button => button.dataset.verb === action);
+    setPending(row.dataset.id, actionButton);
     pauseLists(true);
     sync();
     const feedback = row.querySelector('[data-notification-feedback]');
@@ -276,16 +295,16 @@
     } catch (_) {
       feedback.textContent = 'This request could not be changed. Please try again.';
     } finally {
-      pending = null;
+      setPending(null);
       if (!modal.open || !admin()) { pauseLists(false); refresh(); }
       sync();
     }
   }
-  async function press(row) {
+  async function press(row, activeButton = null) {
     if (!admin() || pending !== null) return;
     const verb = row.closest('[data-notifications-hidden-list]') ? 'unhide' : 'hide';
     const wasAdmin = app.dataset.adminMode === 'true';
-    pending = row.dataset.id;
+    setPending(row.dataset.id, activeButton || row.querySelector('[data-notification-hide]'));
     let feedback = null;
     try {
       pauseLists(true);
@@ -310,16 +329,16 @@
     } catch (_) {
       if (feedback) feedback.textContent = 'This could not be changed. Please try again.';
     } finally {
-      pending = null;
+      setPending(null);
       if (!modal.open || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
       sync();
     }
   }
   // Every update-now asks the road door with attendance.
   // Only a row with data-pin true first opens the target's PIN view.
-  function updateNow(row) {
+  function updateNow(row, activeButton = null) {
     if (!row || !updateView || !resultLine || !pinInput || !admin() || pending !== null) return;
-    if (row.dataset.pin === 'false') { sendUpdateNow(row.dataset.id, false); return; }
+    if (row.dataset.pin === 'false') { sendUpdateNow(row.dataset.id, false, activeButton); return; }
     if (row.dataset.pin !== 'true') return;
     const tile = updateView.querySelector('[data-notification-update-tile]');
     const label = pinForm.querySelector('[data-notification-pin-label]');
@@ -354,13 +373,13 @@
     showView(from);
     modal.querySelector(from === 'main' ? '[data-notifications-hidden-open] button' : '[data-notifications-back] button')?.focus();
   }
-  async function sendUpdateNow(id, withPin) {
+  async function sendUpdateNow(id, withPin, activeButton = null) {
     if (!id || !admin() || pending !== null || !resultLine) return;
     if (withPin && (!updateView || updateView.hidden || !pinInput || id !== updateId)) return;
     const generation = updateGeneration;
     let pin = withPin && pinInput ? pinInput.value : undefined;
     if (pinInput) pinInput.value = '';
-    pending = id;
+    setPending(id, activeButton);
     sync();
     resultLine.hidden = false;
     resultLine.textContent = 'Updating…';
@@ -385,7 +404,7 @@
       }
     } finally {
       pin = '';
-      pending = null;
+      setPending(null);
       sync();
       if (withPin && generation === updateGeneration && modal.open && updateView && !updateView.hidden) {
         if (pinRefused && pinInput) pinInput.focus();
@@ -400,13 +419,20 @@
     if (event.target.closest('[data-notifications-hidden-open] button')) { showHidden(true); modal.querySelector('[data-notifications-back] button').focus(); return; }
     if (event.target.closest('[data-notifications-back] button')) { showHidden(false); modal.querySelector('[data-notifications-hidden-open] button').focus(); return; }
     if (event.target.closest('[data-notifications-back-update] button')) { backFromUpdate(); return; }
-    if (event.target.closest('[data-notification-pin-confirm]')) { if (updateId) { if (updateMode === 'pair') confirmPair(); else if (updateMode === 'update') sendUpdateNow(updateId, true); } return; }
+    const pinConfirm = event.target.closest('[data-notification-pin-confirm]');
+    if (pinConfirm) {
+      if (updateId) {
+        if (updateMode === 'pair') confirmPair(pinConfirm);
+        else if (updateMode === 'update') sendUpdateNow(updateId, true, pinConfirm);
+      }
+      return;
+    }
     const button = event.target.closest('[data-notification-act]');
-    if (button && button.dataset.verb === 'update-now') { updateNow(button.closest('[data-notification]')); return; }
-    if (button && button.dataset.verb === 'pair-yes') { pairYes(button.closest('[data-notification]'), false); return; }
-    if (button && button.dataset.verb === 'accept') { act(button.closest('[data-notification]'), button.dataset.verb); return; }
+    if (button && button.dataset.verb === 'update-now') { updateNow(button.closest('[data-notification]'), button); return; }
+    if (button && button.dataset.verb === 'pair-yes') { pairYes(button.closest('[data-notification]'), false, null, button); return; }
+    if (button && button.dataset.verb === 'accept') { act(button.closest('[data-notification]'), button.dataset.verb, button); return; }
     const hide = event.target.closest('[data-notification-hide]');
-    if (hide) press(hide.closest('[data-notification]'));
+    if (hide) press(hide.closest('[data-notification]'), hide);
   });
   document.addEventListener('submit', event => {
     if (event.target.closest('form[data-notification-pin]')) { event.preventDefault(); return; }
@@ -423,7 +449,11 @@
         event.target instanceof Element && event.target.matches('input[name="pin"]') &&
         event.target.closest('form[data-notification-pin]') === pinForm && updateView && !updateView.hidden) {
       event.preventDefault();
-      if (updateId) { if (updateMode === 'pair') confirmPair(); else if (updateMode === 'update') sendUpdateNow(updateId, true); }
+      const confirm = updateView.querySelector('[data-notification-pin-confirm]');
+      if (updateId) {
+        if (updateMode === 'pair') confirmPair(confirm);
+        else if (updateMode === 'update') sendUpdateNow(updateId, true, confirm);
+      }
     }
     if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.keyCode !== 229 &&
         event.target instanceof Element && event.target.matches('input[name="names"]')) {

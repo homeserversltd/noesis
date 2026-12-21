@@ -4,10 +4,21 @@
   const dialog = document.getElementById('noesis-wifi-dialog'), q = s => dialog.querySelector(s);
   const rows = q('[data-wifi-rows]'), scanList = q('[data-wifi-scan-list]'), savedList = q('[data-wifi-saved-list]');
   const feedback = q('[data-wifi-feedback]'), join = q('[data-wifi-join-form]'), password = q('[data-wifi-password]');
+  const rescanButton = q('[data-wifi-rescan]'), joinSubmit = q('[data-wifi-join-submit]');
   const admin = () => app.dataset.adminMode === 'true';
-  let epoch = 0, busy = false, ethernetConnected = false, active = null, statusKnown = false, selected = null;
+  let epoch = 0, busy = false, activeButton = null, ethernetConnected = false, active = null, statusKnown = false, selected = null;
   const current = turn => admin() && dialog.open && turn === epoch;
   const entries = value => Array.isArray(value?.result?.entries) ? value.result.entries : [];
+  function syncActionControls() {
+    const buttons = [rescanButton, joinSubmit, ...dialog.querySelectorAll('[data-wifi-net-action]')];
+    for (const button of buttons) {
+      const loading = busy && button === activeButton;
+      button.disabled = busy;
+      button.classList.toggle('ui-button--loading', loading);
+      if (loading) button.setAttribute('aria-busy', 'true');
+      else button.removeAttribute('aria-busy');
+    }
+  }
   function clearJoin() { password.value = ''; selected = null; join.hidden = true; q('[data-wifi-join-name]').textContent = ''; }
   async function request(path, payload) {
     let body = payload === undefined ? undefined : JSON.stringify(payload);
@@ -66,7 +77,7 @@
     const row = q(template).content.firstElementChild.cloneNode(true);
     row.classList.add('noesis-wifi-net-row'); row.querySelector('[data-wifi-net-name]').textContent = name;
     row.querySelector('[data-wifi-net-detail]').textContent = detail;
-    const button = row.querySelector('[data-wifi-net-action]'); button.textContent = label; button.addEventListener('click', action);
+    const button = row.querySelector('[data-wifi-net-action]'); button.textContent = label; button.addEventListener('click', () => action(button));
     return row;
   }
   function drawScan(value) {
@@ -80,40 +91,48 @@
     for (const {row} of strongest.values()) {
       const [ssid, security, signal] = row, connected = active?.name === ssid;
       const secured = typeof security === 'string' && !['', '--', 'none', 'open'].includes(security.trim().toLowerCase());
-      const item = makeRow('template[data-wifi-scan-row]', ssid, `${security || 'Open'} · ${signal ?? 'Unknown'} signal`, () => {
-        if (connected) { if (active?.device) void perform('/wifi/disconnect', {interface:active.device}, true); }
-        else if (!secured) void perform('/wifi/connect', {ssid}, false);
+      const item = makeRow('template[data-wifi-scan-row]', ssid, `${security || 'Open'} · ${signal ?? 'Unknown'} signal`, button => {
+        if (connected) { if (active?.device) void perform('/wifi/disconnect', {interface:active.device}, true, button); }
+        else if (!secured) void perform('/wifi/connect', {ssid}, false, button);
         else { clearJoin(); selected = ssid; join.hidden = false; q('[data-wifi-join-name]').textContent = `Join ${ssid}`; password.focus(); }
       }, connected ? 'Disconnect' : 'Connect');
       if (connected) item.querySelector('[data-wifi-net-name]').after(q('template[data-wifi-connected-badge]').content.cloneNode(true));
       scanList.append(item);
     }
+    syncActionControls();
   }
   function drawSaved(value) {
     savedList.replaceChildren();
     for (const entry of entries(value)) {
       if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string' || !entry[1]) continue;
       const [name, uuid, type] = entry;
-      savedList.append(makeRow('template[data-wifi-saved-row]', name, type || '', () => {
-        void perform('/wifi/forget', {uuid}, false);
+      savedList.append(makeRow('template[data-wifi-saved-row]', name, type || '', button => {
+        void perform('/wifi/forget', {uuid}, false, button);
       }, 'Forget'));
     }
+    syncActionControls();
   }
-  async function load(turn) {
+  async function load(turn, trigger = null) {
+    const ownsBusy = trigger !== null && !busy;
+    if (ownsBusy) { busy = true; activeButton = trigger; syncActionControls(); }
     try {
-      const value = await readRadio(); if (!current(turn)) return;
-      ethernetConnected = value.ethernet_connected === true; open.hidden = !value.present; drawRadios(value);
-      const status = request('/wifi/status').catch(() => null), saved = request('/wifi/saved').catch(() => null);
-      const visible = value.enabled ? request('/wifi/scan', {}).catch(() => null) : Promise.resolve(null);
-      const [s, v, n] = await Promise.all([status, saved, visible]);
-      if (!current(turn)) return;
-      drawStatus(s); drawSaved(v); drawScan(n);
-      if (value.enabled && !n) feedback.textContent = 'Networks could not be scanned.';
-    } catch (_) { if (current(turn)) { ethernetConnected = false; feedback.textContent = 'Wi-Fi is unavailable.'; } }
+      try {
+        const value = await readRadio(); if (!current(turn)) return;
+        ethernetConnected = value.ethernet_connected === true; open.hidden = !value.present; drawRadios(value);
+        const status = request('/wifi/status').catch(() => null), saved = request('/wifi/saved').catch(() => null);
+        const visible = value.enabled ? request('/wifi/scan', {}).catch(() => null) : Promise.resolve(null);
+        const [s, v, n] = await Promise.all([status, saved, visible]);
+        if (!current(turn)) return;
+        drawStatus(s); drawSaved(v); drawScan(n);
+        if (value.enabled && !n) feedback.textContent = 'Networks could not be scanned.';
+      } catch (_) { if (current(turn)) { ethernetConnected = false; feedback.textContent = 'Wi-Fi is unavailable.'; } }
+    } finally {
+      if (ownsBusy) { busy = false; activeButton = null; syncActionControls(); }
+    }
   }
-  async function perform(path, body, dangerous) {
+  async function perform(path, body, dangerous, button = null) {
     if (!admin() || !dialog.open || busy) return;
-    busy = true; const turn = epoch;
+    busy = true; activeButton = button; syncActionControls(); const turn = epoch;
     try {
       if (path === '/wifi/forget') {
         let status;
@@ -137,15 +156,15 @@
       await pending;
       if (current(turn)) { feedback.textContent = ''; await load(turn); }
     } catch (_) { if (current(turn)) feedback.textContent = 'Wi-Fi change could not be confirmed. Check the connection before retrying.'; }
-    finally { busy = false; }
+    finally { busy = false; activeButton = null; syncActionControls(); }
   }
   open.querySelector('button').addEventListener('click', () => {
     if (!admin() || dialog.open || busy) return;
-    const turn = ++epoch; feedback.textContent = ''; clearJoin(); dialog.showModal(); void load(turn);
+    const turn = ++epoch; feedback.textContent = ''; clearJoin(); dialog.showModal(); void load(turn, rescanButton);
   });
-  q('[data-wifi-rescan]').addEventListener('click', () => { if (!busy && dialog.open) void load(epoch); });
+  rescanButton.addEventListener('click', () => { if (!busy && dialog.open) void load(epoch, rescanButton); });
   q('[data-wifi-join-cancel]').addEventListener('click', clearJoin);
-  q('[data-wifi-join-submit]').addEventListener('click', () => { if (selected) void perform('/wifi/connect', {ssid:selected, password:password.value}, false); });
+  joinSubmit.addEventListener('click', () => { if (selected) void perform('/wifi/connect', {ssid:selected, password:password.value}, false, joinSubmit); });
   function close() {
     ++epoch;
     clearJoin();

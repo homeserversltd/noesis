@@ -311,7 +311,10 @@
     }
     const status = body.querySelector('[data-indicator-status]');
     const word = data[selected]?.status || 'Unavailable';
-    if (status.textContent !== word) status.textContent = word;
+    const statusWord = status.querySelector('.ui-status-mark__word');
+    if (statusWord) {
+      if (statusWord.textContent !== word) statusWord.textContent = word;
+    } else if (status.textContent !== word) status.textContent = word;
     if (selected === 'internet') {
       status.classList.toggle('connected', word === 'connected');
       status.classList.toggle('disconnected', word === 'disconnected');
