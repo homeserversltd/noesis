@@ -2,12 +2,27 @@
   'use strict';
   const list = document.querySelector('[data-admin-drives-list]');
   const status = document.querySelector('[data-admin-drives-status]');
+  const refreshButton = document.querySelector('[data-admin-drives-refresh]');
   if (!list || !status) return;
   const template = name => document.querySelector(`[data-${name}]`);
   const clone = name => template(name).content.firstElementChild.cloneNode(true);
   const text = (root, selector, value) => { const node = root.querySelector(selector); if (node) node.textContent = value == null || value === '' ? '—' : String(value); };
   const attendance = () => typeof window.noesisAttendanceHeaders === 'function' ? window.noesisAttendanceHeaders() : null;
-  let census = null, selected = null, sheet = null, child = null, timer = null, active = false, busy = false, epoch = 0, request = 0;
+  function setLoading(button, loading) {
+    if (!button) return;
+    button.disabled = loading;
+    button.classList.toggle('ui-button--loading', loading);
+    if (loading) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+  }
+  function scrubPayload(value) {
+    if (!value || typeof value !== 'object') return;
+    for (const key of Object.keys(value)) {
+      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
+      else value[key] = '';
+    }
+  }
+  let census = null, selected = null, sheet = null, child = null, timer = null, active = false, busy = false, busyAction = null, epoch = 0, request = 0;
   const path = row => `/dev/${row.name}`;
   const identity = row => `${row.name}\n${row.partition || ''}`;
   const validName = name => typeof name === 'string' && /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/.test(name);
@@ -121,10 +136,13 @@
     const options = sheet.querySelector('[data-drive-options]'), danger = sheet.querySelector('[data-drive-danger-options]');
     const foot = options.closest('.ui-explained-actions');
     const note = sheet.querySelector('[data-drive-danger-note]');
-    options.replaceChildren(); danger.replaceChildren();
-    foot.hidden = true;
-    note.hidden = !row || safeToErase(row);
-    if (!row) { result('This drive is no longer present in the latest census.'); return; }
+    if (!row) {
+      options.replaceChildren(); danger.replaceChildren(); foot.hidden = true;
+      note.hidden = true;
+      result('This drive is no longer present in the latest census.');
+      return;
+    }
+    note.hidden = safeToErase(row);
     text(sheet, '[data-drive-sheet-name]', title(row)); text(sheet, '[data-drive-sheet-subtitle]', subtitle(row));
     text(sheet, '[data-drive-sheet-role] .ui-status-mark__word', stateLabel(row));
     text(sheet, '[data-drive-location]', `Plugged into this HomeSI · ${String(row.transport || '').toLowerCase() === 'usb' ? 'USB' : 'internal'}`);
@@ -135,7 +153,19 @@
     const size = Number.isFinite(row.sizeBytes) && row.sizeBytes > 0 ? row.sizeBytes : s?.sizeBytes;
     text(sheet, '[data-drive-meta]', [row.model, size ? bytes(size) : null].filter(Boolean).join(' · '));
     text(sheet, '[data-drive-space]', s ? `${bytes(s.usedBytes)} used · ${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}` : 'Space unavailable');
-    if (busy || !active || !attendance() || !census || census.stale !== false || !validName(row.name)) return;
+    if (busy) {
+      sheet.querySelectorAll('[data-drive-action]').forEach(button => {
+        const loading = button.dataset.driveAction === busyAction;
+        button.disabled = true;
+        button.classList.toggle('ui-button--loading', loading);
+        if (loading) button.setAttribute('aria-busy', 'true');
+        else button.removeAttribute('aria-busy');
+      });
+      return;
+    }
+    options.replaceChildren(); danger.replaceChildren();
+    foot.hidden = true;
+    if (!active || !census || census.stale !== false || !validName(row.name)) return;
     addAction(danger, 'health');
     if (backupRole(row)) {
       if (!row.mountpoint) addExplainedAction(options, 'unlock', 'Unlock this backup drive', 'Unlocks and reconnects this drive so your HomeServer can save copies to it.');
@@ -159,17 +189,23 @@
       text(card, '[data-drive-card-label]', title(row)); text(card, '[data-drive-card-device]', subtitle(row)); text(card, '[data-drive-card-status]', stateLabel(row));
       const s = space(row), holder = card.querySelector('[data-drive-card-space]');
       if (s) { holder.hidden = false; holder.querySelector('meter').value = Math.min(100, s.usedBytes / s.sizeBytes * 100); text(holder, '[data-drive-card-space-text]', `${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}`); }
-      card.addEventListener('click', () => { if (!active || busy || !attendance()) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); renderHealth(row.lastHealth || null); if (census?.stale === true) timer = setTimeout(readCensus, 2500); });
+      card.addEventListener('click', () => { if (!active || busy) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); renderHealth(row.lastHealth || null); if (census?.stale === true) timer = setTimeout(readCensus, 2500); });
       list.append(card);
     }
     drawSheet();
   }
   async function readCensus() {
     clearTimeout(timer); timer = null;
-    const headers = attendance();
-    if (!active || !headers) return false;
+    if (!active) return false;
     const thisRequest = ++request;
+    setLoading(refreshButton, true);
     try {
+      let headers = attendance();
+      if (!headers && typeof window.noesisRequestAttendance === 'function') {
+        if (!await window.noesisRequestAttendance()) return false;
+        headers = attendance();
+      }
+      if (!headers || thisRequest !== request || !active) return false;
       const response = await fetch('/api/v1/storage/disk/census', {headers, cache: 'no-store'});
       const data = await response.json();
       if (thisRequest !== request || !active || !attendance()) return false;
@@ -183,22 +219,56 @@
     } catch (_) {
       if (thisRequest !== request || !active) return false;
       census = null; list.replaceChildren(); status.textContent = 'Could not read connected drives. Try again.'; if (sheet) renderHealth(null); drawSheet(); return false;
+    } finally {
+      if (thisRequest === request) setLoading(refreshButton, false);
     }
   }
   async function post(url, body) {
-    const auth = attendance();
-    if (!active || !auth) throw new Error('not attended');
-    const response = await fetch(url, {method: 'POST', headers: {'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...auth}, body: JSON.stringify(body)});
-    let data; try { data = await response.json(); } catch (_) { data = {}; }
-    return {ok: response.ok && data.ok === true && data.converged !== false, data};
+    if (!active) throw new Error('not active');
+    let requestBody = JSON.stringify(body);
+    try {
+      const response = await window.noesisFetchAttended(url, () => ({
+        method: 'POST', cache: 'no-store',
+        headers: {'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
+          ...window.noesisAttendanceHeaders()},
+        body: requestBody,
+      }));
+      let data; try { data = await response.json(); } catch (_) { data = {}; }
+      return {ok: response.ok && data.ok === true && data.converged !== false, data,
+        lapsed: window.noesisIsAttendanceLapsed?.(response.status, data) === true};
+    } finally {
+      requestBody = '';
+      scrubPayload(body);
+    }
   }
-  async function action(name, body) {
+  async function action(name, body, unlockDialog = null) {
     const row = current(); if (!row || busy || !active) return;
-    const token = epoch, startingCensus = census; busy = true; drawSheet(); result('Working…');
+    const token = epoch, startingCensus = census;
+    busy = true; busyAction = name; drawSheet(); result('Working…');
+    const unlockSubmit = unlockDialog?.querySelector('[data-drive-unlock-submit]');
+    if (unlockDialog) setLoading(unlockSubmit, true);
     let reply;
     try {
       const route = name === 'health' ? 'disk/health' : name === 'open' ? 'drive/add' : name === 'drive-eject' ? 'drive/remove' : `backup/drive/${name}`;
       reply = await post(`/api/v1/storage/${route}`, body);
+      if (token !== epoch) return;
+      if (unlockDialog) {
+        if (child !== unlockDialog || !unlockDialog.open) return;
+        const input = unlockDialog.querySelector('[data-drive-unlock-phrase]');
+        const feedback = unlockDialog.querySelector('[data-drive-unlock-feedback]');
+        const signal = reply.data.firstMissingSignal;
+        if (reply.ok) {
+          closeDialog(unlockDialog); child = null;
+          result('Request completed. Refreshing drive state.');
+        } else {
+          feedback.textContent = reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+            : signal === 'backup-drive-passphrase-wrong' ? 'That password did not unlock this drive.'
+              : signal === 'backup-drive-passphrase-required' ? 'Enter the drive passphrase.'
+                : 'The drive could not be unlocked. Try again.';
+          input.focus();
+        }
+        return;
+      }
       if (name === 'health' && reply.ok) {
         row.lastHealth = reply.data;
         if (census === startingCensus && census?.devices?.includes(row)) {
@@ -213,25 +283,48 @@
         }
         return;
       }
-      if (token !== epoch) return;
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
-      } else result(reply.ok ? 'Request completed. Refreshing drive state.' : 'The request did not complete. Check the drive and try again.');
+      } else result(reply.ok ? 'Request completed. Refreshing drive state.'
+        : reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : 'The request did not complete. Check the drive and try again.');
     } catch (_) { if (token === epoch) result('The request could not be completed.'); }
-    finally { busy = false; if (name !== 'health') await readCensus(); if (token === epoch) drawSheet(); }
+    finally {
+      busy = false; busyAction = null;
+      if (unlockDialog?.open) setLoading(unlockSubmit, false);
+      if (name !== 'health') await readCensus();
+      if (token === epoch) drawSheet();
+    }
   }
   function openUnlock() {
     if (child) closeDialog(child);
     child = openDialog('drive-unlock-dialog');
     const dialog = child;
-    dialog.querySelector('[data-drive-unlock-submit]').addEventListener('click', () => {
-      const input = dialog.querySelector('[data-drive-unlock-phrase]');
-      const phrase = input.value; input.value = '';
-      if (!phrase) { text(dialog, '[data-drive-unlock-feedback]', 'Enter the drive passphrase.'); return; }
-      const row = current(); if (!row) { closeDialog(dialog); return; }
-      closeDialog(dialog); child = null;
-      action('unlock', {device: path(row), passphrase: phrase});
+    const input = dialog.querySelector('[data-drive-unlock-phrase]');
+    const submit = dialog.querySelector('[data-drive-unlock-submit]');
+    async function unlock() {
+      if (busy) return;
+      let phrase = input.value;
+      input.value = '';
+      if (!phrase) {
+        text(dialog, '[data-drive-unlock-feedback]', 'Enter the drive passphrase.');
+        input.focus();
+        phrase = '';
+        return;
+      }
+      const row = current();
+      if (!row) { phrase = ''; closeDialog(dialog); return; }
+      text(dialog, '[data-drive-unlock-feedback]', 'Unlocking…');
+      try { await action('unlock', {device: path(row), passphrase: phrase}, dialog); }
+      finally { phrase = ''; input.value = ''; }
+    }
+    submit.addEventListener('click', unlock);
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.repeat && !event.isComposing && event.target === input) {
+        event.preventDefault(); void unlock();
+      }
     });
+    input.focus();
   }
   function confirmDanger(name) {
     const row = current(); if (!row || !safeToErase(row)) return;
@@ -239,36 +332,70 @@
     child = openDialog('drive-confirm-dialog');
     const dialog = child, selectedName = row.name, token = epoch;
     text(dialog, '[data-drive-confirm-prompt]', `Type ${selectedName} and enter the skeleton key to ${name === 'wipe' ? 'wipe this drive' : 'arm it as NAS backup'}. This erases data.`);
-    dialog.querySelector('[data-drive-confirm-submit]').addEventListener('click', async () => {
+    const submit = dialog.querySelector('[data-drive-confirm-submit]');
+    async function confirm() {
       if (busy) return;
       const typed = dialog.querySelector('[data-drive-confirm-name]').value;
       const input = dialog.querySelector('[data-drive-confirm-phrase]');
       let phrase = input.value; input.value = '';
-      if (typed !== selectedName || !phrase) { phrase = ''; text(dialog, '[data-drive-confirm-feedback]', 'Enter the exact device name and skeleton key.'); return; }
-      busy = true; drawSheet(); text(dialog, '[data-drive-confirm-feedback]', 'Checking…');
+      if (typed !== selectedName || !phrase) {
+        phrase = '';
+        text(dialog, '[data-drive-confirm-feedback]', 'Enter the exact device name and skeleton key.');
+        if (typed !== selectedName) dialog.querySelector('[data-drive-confirm-name]').focus(); else input.focus();
+        return;
+      }
+      busy = true; busyAction = name; drawSheet(); setLoading(submit, true); dialog.setAttribute('aria-busy', 'true');
+      text(dialog, '[data-drive-confirm-feedback]', 'Checking…');
       try {
         const verified = await post('/api/v1/storage/vault/skeleton/verify', {passphrase: phrase});
         if (token !== epoch || child !== dialog || !active) return;
-        if (!verified.ok || verified.data.matched !== true) { text(dialog, '[data-drive-confirm-feedback]', 'Skeleton key did not match or could not be verified.'); return; }
-        if (!await readCensus() || token !== epoch || child !== dialog || !current() || current().name !== selectedName || !safeToErase(current())) { text(dialog, '[data-drive-confirm-feedback]', 'Drive state changed or is unavailable; action cancelled.'); return; }
-        const payload = name === 'format' ? {device: `/dev/${selectedName}`, confirmErase: true, skeletonPassphrase: phrase} : {device: `/dev/${selectedName}`};
-        phrase = '';
+        if (!verified.ok || verified.data.matched !== true) {
+          text(dialog, '[data-drive-confirm-feedback]', verified.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+            : 'Skeleton key did not match or could not be verified.');
+          input.focus();
+          return;
+        }
+        if (!await readCensus() || token !== epoch || child !== dialog || !current() || current().name !== selectedName || !safeToErase(current())) {
+          text(dialog, '[data-drive-confirm-feedback]', 'Drive state changed or is unavailable; action cancelled.');
+          return;
+        }
+        const payload = name === 'format' ? {device: `/dev/${selectedName}`, confirmErase: true, skeletonPassphrase: phrase}
+          : {device: `/dev/${selectedName}`};
         const reply = await post(`/api/v1/storage/${name === 'wipe' ? 'disk/wipe' : 'backup/drive/format'}`, payload);
-        if (token === epoch) { closeDialog(dialog); child = null; result(reply.ok ? 'Request completed. Refreshing drive state.' : 'The request did not complete. Check the drive and try again.'); }
+        if (token === epoch && child === dialog && dialog.open) {
+          if (reply.ok) { closeDialog(dialog); child = null; result('Request completed. Refreshing drive state.'); }
+          else text(dialog, '[data-drive-confirm-feedback]', reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+            : 'The request did not complete. Check the drive and try again.');
+        }
       } catch (_) { if (token === epoch) text(dialog, '[data-drive-confirm-feedback]', 'The request could not be completed.'); }
-      finally { phrase = ''; busy = false; await readCensus(); if (token === epoch) drawSheet(); }
+      finally {
+        phrase = ''; input.value = '';
+        busy = false; busyAction = null;
+        setLoading(submit, false);
+        if (dialog.open) dialog.removeAttribute('aria-busy');
+        await readCensus();
+        if (token === epoch) drawSheet();
+      }
+    }
+    submit.addEventListener('click', confirm);
+    dialog.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.repeat && !event.isComposing &&
+          (event.target.matches('[data-drive-confirm-name]') || event.target.matches('[data-drive-confirm-phrase]'))) {
+        event.preventDefault(); void confirm();
+      }
     });
   }
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-drive-action]');
     if (!button || !sheet || !sheet.contains(button) || busy) return;
     const row = current(), name = button.dataset.driveAction;
-    if (!row || !active || !attendance()) return;
+    if (!row || !active) return;
     if (name === 'format' || name === 'wipe') confirmDanger(name);
     else if (name === 'health') action(name, {device: path(row)});
     else if (name === 'sync') action(name, {});
     else if (name === 'unlock' || name === 'eject' || name === 'open' || name === 'drive-eject') action(name, {device: path(row)});
   });
+  refreshButton?.addEventListener('click', () => { if (active) void readCensus(); });
   document.addEventListener('noesis:subtab', event => {
     if (event.detail?.scope !== 'admin') return;
     active = event.detail.id === 'drives';

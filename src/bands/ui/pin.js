@@ -48,9 +48,13 @@
     feedback.textContent = 'Working…';
     let failed = false;
     try {
-      const response = await fetch('/pin/required', {method:'POST', cache:'no-store',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...headers},
-        body:JSON.stringify({pin_required:requested})});
+      const requestBody = JSON.stringify({pin_required:requested});
+      const response = await window.noesisFetchAttended('/pin/required', () => {
+        const freshAttendance = window.noesisAttendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+      });
       const value = await response.json();
       failed = !response.ok || value.ok === false || value.converged === false;
     } catch (_) { failed = true; }

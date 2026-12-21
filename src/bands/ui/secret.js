@@ -6,6 +6,51 @@
   const opener = document.querySelector('[data-secrets-open] button');
   let generation = 0;
   let busy = false;
+  function setLoading(button, loading) {
+    if (!button) return;
+    if (loading) {
+      button.dataset.loadingWasDisabled = String(button.disabled);
+      button.disabled = true;
+    } else {
+      button.disabled = button.dataset.loadingWasDisabled === 'true';
+      delete button.dataset.loadingWasDisabled;
+    }
+    button.classList.toggle('ui-button--loading', loading);
+    if (loading) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+  }
+  function scrubPayload(value) {
+    if (!value || typeof value !== 'object') return;
+    for (const key of Object.keys(value)) {
+      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
+      else value[key] = '';
+    }
+  }
+  function clearPasswords(root) {
+    root?.querySelectorAll('input[type="password"], [data-keys-secret-primary], [data-keys-secret-confirm]')
+      .forEach(input => { if ('value' in input) input.value = ''; });
+  }
+  function submitButton(form) {
+    return form.querySelector('button[type="submit"], input[type="submit"], .ui-button[type="submit"], .ui-button:not([type])');
+  }
+  function attendanceLapsed(response, receipt) {
+    return window.noesisIsAttendanceLapsed?.(response.status, receipt) === true;
+  }
+  async function attendedPost(action, payload) {
+    let body = JSON.stringify(payload);
+    try {
+      const response = await window.noesisFetchAttended(action, () => ({
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
+          ...window.noesisAttendanceHeaders() },
+        body,
+      }));
+      return response;
+    } finally {
+      body = '';
+      scrubPayload(payload);
+    }
+  }
 
   function reset() {
     const root = slot.querySelector('[data-keys-modal-root]');
@@ -18,29 +63,51 @@
     if (modal.open) modal.close();
     window.CrownModalDismiss?.reset(modal);
   }
-  async function refresh(turn) {
+  function upgradeNamedAboutInputs() {
+    const template = modal.querySelector('template[data-named-key-about-input]');
+    if (!template) return;
+    slot.querySelectorAll('form[data-keys-kind="named"] input[name="about"][type="hidden"]').forEach(hidden => {
+      const field = template.content.firstElementChild.cloneNode(true);
+      const input = field.matches('input[name="about"]') ? field : field.querySelector('input[name="about"]');
+      if (!input) return;
+      input.value = hidden.value;
+      hidden.replaceWith(field);
+    });
+  }
+  async function refresh(turn, resetAfterResponse = false) {
     const response = await fetch('/secrets/body', { cache: 'no-store' });
     if (!response.ok) throw new Error('unavailable');
     const body = await response.text();
     if (turn !== generation || !window.noesisAttendanceHeaders()) return false;
-    reset();
+    if (resetAfterResponse) reset();
     slot.innerHTML = body;
+    upgradeNamedAboutInputs();
     return true;
   }
   opener.addEventListener('click', async () => {
-    if (!window.noesisAttendanceHeaders() || modal.open || busy) return;
+    if (modal.open || busy) return;
     const turn = ++generation;
     busy = true;
+    setLoading(opener, true);
     feedback.textContent = '';
     try {
+      if (!window.noesisAttendanceHeaders() && typeof window.noesisRequestAttendance === 'function' &&
+          !await window.noesisRequestAttendance()) throw new Error('attendance unavailable');
       if (await refresh(turn)) modal.showModal();
+      else if (turn === generation) {
+        feedback.textContent = 'Your Admin Mode session could not be renewed. Try again.';
+        modal.showModal();
+      }
     } catch (_) {
-      if (turn === generation && window.noesisAttendanceHeaders()) {
+      if (turn === generation) {
         slot.replaceChildren();
         feedback.textContent = 'Keys are unavailable. Please try again.';
         modal.showModal();
       }
-    } finally { busy = false; }
+    } finally {
+      busy = false;
+      setLoading(opener, false);
+    }
   });
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) close();
@@ -59,32 +126,40 @@
       const input = disable ? form.elements.namedItem('passphrase') : null;
       let passphrase = input instanceof HTMLInputElement ? input.value : '';
       if (input instanceof HTMLInputElement) input.value = '';
-      if (!modal.open || busy) return;
-      const headers = window.noesisAttendanceHeaders();
-      if (!headers) { reset(); feedback.textContent = 'Enter Admin Mode and try again.'; return; }
+      if (!modal.open || busy) { passphrase = ''; return; }
       const turn = generation;
       const body = disable ? { enabled: false, passphrase } : { enabled: true };
       passphrase = '';
       busy = true;
+      const submit = submitButton(form);
+      setLoading(submit, true);
       feedback.textContent = 'Saving…';
       try {
-        const sending = fetch(form.getAttribute('action'), { method: 'POST', cache: 'no-store',
-          headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
-          body: JSON.stringify(body) });
-        if (disable) body.passphrase = '';
-        const response = await sending;
+        const response = await attendedPost(form.getAttribute('action'), body);
         const html = await response.text();
-        if (turn !== generation || !modal.open || !window.noesisAttendanceHeaders()) return;
-        if ((response.headers.get('content-type') || '').includes('text/html')) {
-          reset(); slot.innerHTML = html; feedback.textContent = '';
+        let receipt = null;
+        if (!(response.headers.get('content-type') || '').includes('text/html')) {
+          try { receipt = JSON.parse(html); } catch (_) { receipt = null; }
+        }
+        if (turn !== generation || !modal.open) return;
+        if (!response.ok || attendanceLapsed(response, receipt)) {
+          feedback.textContent = attendanceLapsed(response, receipt)
+            ? 'Your Admin Mode session could not be renewed. Try again.'
+            : 'The auto-unlock change could not be confirmed. Please try again.';
+        } else if ((response.headers.get('content-type') || '').includes('text/html')) {
+          slot.innerHTML = html;
+          upgradeNamedAboutInputs();
+          feedback.textContent = '';
         } else {
           feedback.textContent = 'The auto-unlock change could not be confirmed. Please try again.';
         }
       } catch (_) {
         if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the auto-unlock change.';
       } finally {
-        if (disable) body.passphrase = '';
+        passphrase = '';
+        if (input instanceof HTMLInputElement) input.value = '';
         busy = false;
+        setLoading(submit, false);
         document.dispatchEvent(new Event('noesis:refresh'));
       }
       return;
@@ -96,50 +171,64 @@
     const declined = event.defaultPrevented;
     event.preventDefault();
     if (declined || !modal.open || busy) return;
-    const headers = window.noesisAttendanceHeaders();
-    if (!headers) { reset(); feedback.textContent = 'Enter Admin Mode and try again.'; return; }
     const turn = generation;
-    let body;
+    let body, secretValue = '';
     if (isDelete) {
       body = { name: form.dataset.keysDeleteName };
       if (!body.name) return;
     } else {
-      if (!window.CrownKeysModal?.syncForm(form)) { reset(); return; }
-      const value = form.querySelector('[data-keys-secret-primary]').value;
+      if (!window.CrownKeysModal?.syncForm(form)) {
+        clearPasswords(form);
+        feedback.textContent = 'Check the key values and try again.';
+        return;
+      }
+      secretValue = form.querySelector('[data-keys-secret-primary]').value;
       const kind = form.dataset.keysKind;
-      if (kind === 'builtin') body = { value };
+      if (kind === 'builtin') body = { value: secretValue };
       else if (kind === 'named' || kind === 'add') {
         const name = form.elements.namedItem('name')?.value || '';
         const about = form.elements.namedItem('about')?.value || null;
-        if (value && (name.includes(value) || (about && about.includes(value)))) {
-          reset(); feedback.textContent = 'Keep the key value out of its name and description.'; return;
+        if (secretValue && (name.includes(secretValue) || (about && about.includes(secretValue)))) {
+          clearPasswords(form);
+          secretValue = '';
+          feedback.textContent = 'Keep the key value out of its name and description.';
+          return;
         }
-        body = { name, about, value };
-      } else { reset(); return; }
+        body = { name, about, value: secretValue };
+      } else {
+        clearPasswords(form);
+        secretValue = '';
+        feedback.textContent = 'Choose a key type and try again.';
+        return;
+      }
     }
     const action = form.getAttribute('action');
-    reset();
+    clearPasswords(form);
+    const submit = submitButton(form);
     busy = true;
+    setLoading(submit, true);
     feedback.textContent = isDelete ? 'Deleting…' : 'Saving…';
     try {
-      const sending = fetch(action, { method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
-        body: JSON.stringify(body) });
-      Object.keys(body).forEach(key => { body[key] = ''; });
-      const response = await sending;
+      const response = await attendedPost(action, body);
+      secretValue = '';
       const receipt = await response.json().catch(() => null);
       if (turn !== generation || !modal.open) return;
       if (!response.ok || receipt?.ok !== true) {
-        feedback.textContent = response.status === 401 || response.status === 403
-          ? 'Enter Admin Mode and try again.' : 'The change could not be confirmed. Please try again.';
+        feedback.textContent = attendanceLapsed(response, receipt)
+          ? 'Your Admin Mode session could not be renewed. Try again.' : 'The change could not be confirmed. Please try again.';
         return;
       }
-      if (await refresh(turn) && modal.open) feedback.textContent = isDelete ? 'Key deleted.' : 'Key saved.';
+      const refreshed = await refresh(turn, true);
+      if (modal.open) feedback.textContent = refreshed ? (isDelete ? 'Key deleted.' : 'Key saved.')
+        : 'The change was saved, but the keys could not be refreshed. Try again.';
     } catch (_) {
       if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the change or refresh the keys.';
     } finally {
-      Object.keys(body).forEach(key => { body[key] = ''; });
+      secretValue = '';
+      scrubPayload(body);
+      clearPasswords(form);
       busy = false;
+      setLoading(submit, false);
       document.dispatchEvent(new Event('noesis:refresh'));
     }
   });

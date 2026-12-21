@@ -73,26 +73,28 @@
 
     const stillOpen = () => dialog.open && attendance() !== null;
     const unconfirmed = 'Could not confirm the update. Check which password works before retrying.';
+    let requestBody = '';
     try {
       setSaving(true);
       feedback.textContent = 'Updating admin password…';
-      const pending = fetch('/admin-password', {method:'POST', cache:'no-store', redirect:'error',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...headers},
-        body:JSON.stringify({old_password:old.value, new_password:next.value})});
-      clearPasswords();
-      const response = await pending;
+      requestBody = JSON.stringify({old_password:old.value, new_password:next.value});
+      const response = await window.noesisFetchAttended('/admin-password', () => {
+        const freshAttendance = attendance();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store', redirect:'error',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+      });
       const value = await response.json();
       if (!stillOpen()) return;
       if (response.ok && value?.ok === true) {
         feedback.textContent = value.changed === false ? 'Admin password was not changed.' : 'Admin password updated.';
-      } else if (value?.signal === 'noesis-admin-attendance-required') {
-        feedback.textContent = 'Exit Admin Mode and enter it again, then try again.';
       } else {
         feedback.textContent = unconfirmed;
       }
     } catch (_) {
       if (stillOpen()) feedback.textContent = unconfirmed;
     } finally {
+      requestBody = '';
       clearPasswords();
       setSaving(false);
     }

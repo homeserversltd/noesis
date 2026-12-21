@@ -10,16 +10,25 @@
   const entries = value => Array.isArray(value?.result?.entries) ? value.result.entries : [];
   function clearJoin() { password.value = ''; selected = null; join.hidden = true; q('[data-wifi-join-name]').textContent = ''; }
   async function request(path, payload) {
-    const attendance = window.noesisAttendanceHeaders();
-    if (attendance === null) throw new Error('admin ended');
-    const init = {cache:'no-store', redirect:'error', headers:{...attendance}};
-    if (payload !== undefined) {
-      init.method = 'POST'; init.headers = {'content-type':'application/json', 'x-noesis-action':'1', ...attendance};
-      init.body = JSON.stringify(payload);
-    }
-    const response = await fetch(path, init), value = await response.json();
-    if (!response.ok || value?.ok === false || value?.converged === false) throw new Error('request failed');
-    return value;
+    let body = payload === undefined ? undefined : JSON.stringify(payload);
+    const buildInit = () => {
+      const attendance = window.noesisAttendanceHeaders();
+      if (attendance === null) throw new Error('admin ended');
+      const init = {cache:'no-store', redirect:'error', headers:{...attendance}};
+      if (payload !== undefined) {
+        init.method = 'POST'; init.headers = {'content-type':'application/json', 'x-noesis-action':'1', ...attendance};
+        init.body = body;
+      }
+      return init;
+    };
+    try {
+      const response = payload === undefined
+        ? await fetch(path, buildInit())
+        : await window.noesisFetchAttended(path, buildInit);
+      const value = await response.json();
+      if (!response.ok || value?.ok === false || value?.converged === false) throw new Error('request failed');
+      return value;
+    } finally { body = undefined; }
   }
   async function readRadio() {
     const value = await request('/wifi/radio');

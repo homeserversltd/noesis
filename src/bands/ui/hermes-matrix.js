@@ -65,8 +65,9 @@
 
   function reset() {
     generation++;
+    const pendingToken = connecting ? accessToken.value : '';
     form.reset();
-    accessToken.value = '';
+    accessToken.value = pendingToken;
     status.textContent = '';
     feedback.textContent = '';
     setEditable(false);
@@ -99,23 +100,16 @@
   document.addEventListener('noesis:admin-exit', close);
   window.addEventListener('pagehide', close);
 
-  function sendConnection(headers) {
-    try {
-      const payload = {
-        homeserver: homeserver.value.trim(),
-        allowed_users: allowedUsers.value.trim(),
-        allow_all_users: allowAll.checked,
-      };
-      if (accessToken.value !== '') payload.access_token = accessToken.value;
-      return fetch(form.action, {
+  function sendConnection(requestBody) {
+    return window.noesisFetchAttended(form.action, () => {
+      const headers = window.noesisAttendanceHeaders();
+      if (headers === null) throw new Error('admin ended');
+      return {
         method: 'POST', cache: 'no-store', redirect: 'error',
         headers: { 'content-type': 'application/json', 'x-noesis-action': '1', ...headers },
-        body: JSON.stringify(payload),
-      });
-    } finally {
-      // Clear as soon as fetch owns the body, even while the gateway work is pending.
-      accessToken.value = '';
-    }
+        body: requestBody,
+      };
+    });
   }
 
   form.addEventListener('submit', async event => {
@@ -124,19 +118,25 @@
     if (!dialog.open || connecting || save.disabled || headers === null) return;
     const turn = generation;
     const unconfirmed = 'Could not confirm the Matrix connection. Reopen the dialog to check status before retrying.';
+    let payload = null, requestBody = '';
     connecting = true;
     opener.setAttribute('aria-disabled', 'true');
     setEditable(false);
     feedback.textContent = 'Connecting to Matrix…';
     try {
-      const response = await sendConnection(headers);
+      payload = {
+        homeserver: homeserver.value.trim(),
+        allowed_users: allowedUsers.value.trim(),
+        allow_all_users: allowAll.checked,
+      };
+      if (accessToken.value !== '') payload.access_token = accessToken.value;
+      requestBody = JSON.stringify(payload);
+      const response = await sendConnection(requestBody);
       const receipt = await response.json();
       if (!current(turn)) return;
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         feedback.textContent = 'Matrix settings saved.';
         await readStatus(turn, false);
-      } else if (response.status === 401 || response.status === 403) {
-        feedback.textContent = 'Exit Admin Mode and enter it again before connecting.';
       } else if (response.status === 423) {
         feedback.textContent = 'Unlock the vault before connecting.';
       } else {
@@ -145,6 +145,9 @@
     } catch (_) {
       if (current(turn)) feedback.textContent = unconfirmed;
     } finally {
+      payload = null;
+      requestBody = '';
+      accessToken.value = '';
       connecting = false;
       opener.removeAttribute('aria-disabled');
       if (current(turn)) setEditable(true);

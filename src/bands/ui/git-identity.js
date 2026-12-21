@@ -68,13 +68,15 @@
     disableEditing(true);
     feedback.textContent = 'Saving…';
     try {
-      const response = await fetch('/git-identity', {method:'POST', cache:'no-store', redirect:'error',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body});
+      const response = await window.noesisFetchAttended('/git-identity', () => {
+        const freshAttendance = attendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store', redirect:'error',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body};
+      });
       const value = await response.json();
       if (!current(turn)) return;
-      feedback.textContent = accepted(response, value) ? 'Saved'
-        : response.status === 401 || response.status === 403 ? 'Admin Mode did not authorize this save.'
-        : 'Could not save Git identity.';
+      feedback.textContent = accepted(response, value) ? 'Saved' : 'Could not save Git identity.';
     } catch (_) {
       if (current(turn)) feedback.textContent = 'Could not save Git identity.';
     } finally {

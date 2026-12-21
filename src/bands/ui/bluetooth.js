@@ -27,7 +27,12 @@
           const body = {enabled}; if (typeof radio.device === 'string' && radio.device) body.device = radio.device;
           let failed = false;
           try {
-            const response = await fetch('/bluetooth/radio', {method:'POST', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(body)});
+            const requestBody = JSON.stringify(body);
+            const response = await window.noesisFetchAttended('/bluetooth/radio', () => {
+              const freshAttendance = window.noesisAttendanceHeaders();
+              if (freshAttendance === null) throw new Error('admin ended');
+              return {method:'POST', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+            });
             const value = await response.json(); if (!response.ok || value.ok === false || value.converged === false) failed = true;
           } catch (_) { failed = true; }
           busy = false;

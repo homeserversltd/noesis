@@ -135,7 +135,7 @@
   const adminInput = adminForm.querySelector('input[name="pin"]');
   const adminFeedback = adminForm.querySelector('[data-admin-feedback]');
   const documentId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-  let attendance = null, adminAttempt = 0, adminBusy = false, attendanceRequest = null;
+  let attendance = null, attendanceGeneration = 0, adminAttempt = 0, adminBusy = false, attendanceRequest = null;
   const actionHeaders = () => ({ 'content-type': 'application/json', 'x-noesis-action': '1', ...(attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {}) });
   Object.defineProperty(window, 'noesisAttendanceHeaders', {
     value: () => !admin() ? null : attendance ? { 'x-caduceus-document': documentId, 'x-caduceus-attendance': attendance } : {},
@@ -317,15 +317,22 @@
     (value.doorSignal === undefined || value.doorSignal === 'none');
   async function readUpdateJSON(path, init) {
     try {
-      const response = await fetch(path, { cache: 'no-store', ...(init?.method ? {} : { signal: AbortSignal.timeout(5000) }), ...init });
+      const {timeoutMs, ...requestInit} = init || {};
+      const buildInit = () => ({
+        cache: 'no-store', ...(!requestInit.method ? { signal: AbortSignal.timeout(5000) } : {}), ...requestInit,
+        ...(requestInit.method ? {headers:actionHeaders(), ...(timeoutMs ? {signal:AbortSignal.timeout(timeoutMs)} : {})} : {}),
+      });
+      const response = requestInit.method
+        ? await window.noesisFetchAttended(path, buildInit)
+        : await fetch(path, buildInit());
       return response.ok ? await response.json() : null;
     } catch (_) { return null; }
   }
-  function postUpdateJSON(path, payload, signal) {
-    return readUpdateJSON(path, { method: 'POST', headers: actionHeaders(), body: JSON.stringify(payload), ...(signal ? { signal } : {}) });
+  function postUpdateJSON(path, payload, timeoutMs) {
+    return readUpdateJSON(path, { method: 'POST', body: JSON.stringify(payload), ...(timeoutMs ? {timeoutMs} : {}) });
   }
   async function readUpdateSafeModules() {
-    const receipt = await postUpdateJSON(updateModuleModePath, {}, AbortSignal.timeout(5000));
+    const receipt = await postUpdateJSON(updateModuleModePath, {}, 5000);
     return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) &&
       receipt.safe_modules.every(id => typeof id === 'string' && id) ? receipt.safe_modules : null;
   }
@@ -463,9 +470,11 @@
   }
   async function requestUpdateSchedule(payload) {
     try {
-      const response = await fetch(updateSchedulePath, {
-        method: 'POST', cache: 'no-store', ...(Object.keys(payload).length ? {} : { signal: AbortSignal.timeout(5000) }), headers: actionHeaders(), body: JSON.stringify(payload),
-      });
+      const requestBody = JSON.stringify(payload);
+      const response = await window.noesisFetchAttended(updateSchedulePath, () => ({
+        method: 'POST', cache: 'no-store', ...(Object.keys(payload).length ? {} : { signal: AbortSignal.timeout(5000) }),
+        headers: actionHeaders(), body: requestBody,
+      }));
       const receipt = response.ok ? await response.json() : null;
       if (updateReplyOK(receipt) && typeof receipt.calendar === 'string') return receipt.calendar;
     } catch (_) { /* Only the schedule is unavailable. */ }
@@ -884,7 +893,7 @@
       disableUpdateControls(true);
       let receipt = null, accepted = false, response;
       try {
-        response = await fetch('/update/now', {method:'POST', headers:actionHeaders()});
+        response = await window.noesisFetchAttended('/update/now', () => ({method:'POST', headers:actionHeaders()}));
       } catch (_) {
         watchMessage(watch, 'This page did not answer. The update may not have started.');
         return;
@@ -926,9 +935,10 @@
     statusActionBusy = true; disableUpdateControls(true);
     if (!updateWatch) updateFeedback.textContent = toggle ? 'Saving automatic updates…' : 'Requesting an update…';
     try {
-      const response = await fetch(toggle ? '/update/service/toggle' : '/update/now', {
-        method: 'POST', headers: actionHeaders(), body: toggle ? JSON.stringify({ state: requested ? 'on' : 'off' }) : undefined,
-      });
+      const requestBody = toggle ? JSON.stringify({ state: requested ? 'on' : 'off' }) : undefined;
+      const response = await window.noesisFetchAttended(toggle ? '/update/service/toggle' : '/update/now', () => ({
+        method: 'POST', headers: actionHeaders(), body: requestBody,
+      }));
       const receipt = await response.json();
       accepted = response.ok && updateReplyOK(receipt);
       if (!toggle && receipt?.state === 'busy') message = 'An update is already running.';
@@ -1033,7 +1043,9 @@
     button.replaceChildren(spinner);
     if (status) status.textContent = pendingMessage;
     try {
-      const response = await fetch(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, { method: 'POST', headers: actionHeaders(), body: '{}' });
+      const response = await window.noesisFetchAttended(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, () => ({
+        method:'POST', headers:actionHeaders(), body:'{}',
+      }));
       if (!response.ok) throw new Error('update unavailable');
       const raw = await response.text();
       try { const receipt = JSON.parse(raw); if (receipt.ok === false || receipt.converged === false) throw new Error('update unavailable'); }
@@ -1124,7 +1136,7 @@
   }
   function setAdmin(enabled) {
     if (!enabled && (attendanceRequest || adminModal.open)) adminModalOpen(false);
-    if (!enabled) { attendance = null; adminAttempt++; }
+    if (!enabled) { attendance = null; attendanceGeneration++; adminAttempt++; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
@@ -1151,25 +1163,73 @@
       }
     }
   }
-  function adminModalOpen(open) {
+  function adminModalOpen(open, bumpAttempt = true) {
     if (open) {
       if (!adminModal.open) { adminFeedback.textContent = ''; adminModal.showModal(); }
       return;
     }
-    adminAttempt++;
+    if (bumpAttempt) adminAttempt++;
     adminInput.value = '';
     adminFeedback.textContent = '';
     if (adminModal.open) adminModal.close();
     window.CrownModalDismiss?.reset(adminModal);
-    if (attendanceRequest) { const finish = attendanceRequest; attendanceRequest = null; finish(false); }
+    if (attendanceRequest) {
+      const request = attendanceRequest; attendanceRequest = null;
+      request.resolve(false);
+    }
   }
   adminModal.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) adminModalOpen(false);
   });
-  Object.defineProperty(window, 'noesisRequestAttendance', { value: () => {
-    if (!admin() || adminBusy || attendanceRequest) return Promise.resolve(false);
+  Object.defineProperty(window, 'noesisRequestAttendance', { value: (invalidate = false) => {
+    if (!admin()) return Promise.resolve(false);
+    if (attendanceRequest) return attendanceRequest.promise;
+    if (adminBusy) return Promise.resolve(false);
+    if (invalidate) { attendance = null; attendanceGeneration++; }
     if (attendance) return Promise.resolve(true);
-    return new Promise(resolve => { attendanceRequest = resolve; adminModalOpen(true); });
+    if (!invalidate) attendanceGeneration++;
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    attendanceRequest = {promise, resolve};
+    // The native PIN dialog is a new top-layer entry; the caller's dialog stays open below it.
+    adminModalOpen(true);
+    return promise;
+  } });
+  const attendanceLapseSignals = new Set([
+    'exousia-pin-required', 'caduceus-attendance-not-current', 'noesis-admin-attendance-required',
+    'link-up-admin-required', 'update-now-admin-required', 'caduceus-administrative-pin-required',
+    'caduceus-administrative-pin-invalid',
+  ]);
+  Object.defineProperty(window, 'noesisIsAttendanceLapsed', { value: (status, receipt) => {
+    if (status !== 401 && status !== 403) return false;
+    const signals = typeof receipt === 'string' ? [receipt]
+      : [receipt?.signal, receipt?.firstMissingSignal, receipt?.first_missing_signal];
+    return signals.some(signal => typeof signal === 'string' && attendanceLapseSignals.has(signal));
+  } });
+  Object.defineProperty(window, 'noesisFetchAttended', { value: async (url, buildInit) => {
+    const firstInit = buildInit();
+    const requestGeneration = attendanceGeneration;
+    const requestAttendance = new Headers(firstInit?.headers).get('x-caduceus-attendance');
+    const firstResponse = await fetch(url, firstInit);
+    const isAuthRefusal = firstResponse.status === 401 || firstResponse.status === 403;
+    const receipt = isAuthRefusal ? await firstResponse.clone().json().catch(() => null) : null;
+    const signalledLapse = window.noesisIsAttendanceLapsed(firstResponse.status, receipt);
+    const path = new URL(url, location.href).pathname;
+    const hasSignal = value => value !== undefined && value !== null && value !== '';
+    const htmlVaultRefusal = path === '/secrets/vault-auto-unlock' &&
+      isAuthRefusal &&
+      firstResponse.headers.get('content-type')?.toLowerCase().startsWith('text/html') &&
+      !hasSignal(receipt?.signal) && !hasSignal(receipt?.firstMissingSignal) && !hasSignal(receipt?.first_missing_signal);
+    if (!signalledLapse && !htmlVaultRefusal) return firstResponse;
+    // A late refusal from an older attempt must not invalidate attendance another caller just refreshed.
+    const stillCurrent = requestGeneration === attendanceGeneration && requestAttendance === attendance;
+    if (!stillCurrent) {
+      if (attendance) return fetch(url, buildInit());
+      if (!attendanceRequest || !await window.noesisRequestAttendance()) return firstResponse;
+      return fetch(url, buildInit());
+    }
+    if (!await window.noesisRequestAttendance(true)) return firstResponse;
+    return fetch(url, buildInit());
   } });
   const dismissControl = '[data-modal-dismiss]';
   // These native dialogs opt into the shared Escape path via their owner-wired corner control.
@@ -1270,7 +1330,9 @@
     event.preventDefault();
     if (inactivityHeadless || adminBusy || !adminModal.open) return;
     adminBusy = true;
-    const attempt = ++adminAttempt, body = { pin: adminInput.value };
+    const pendingAttendance = attendanceRequest;
+    const attempt = pendingAttendance ? adminAttempt : ++adminAttempt;
+    const body = { pin: adminInput.value };
     adminInput.value = '';
     try {
       const sending = fetch('/api/v1/attendance/open', { method: 'POST', cache: 'no-store',
@@ -1281,9 +1343,10 @@
       if (!response.ok) throw new Error(response.status === 401 ? 'refused' : 'unavailable');
       if (typeof receipt.attendance !== 'string' || !receipt.attendance) throw new Error('unavailable');
       attendance = receipt.attendance;
-      const finish = attendanceRequest; attendanceRequest = null;
-      adminModalOpen(false);
-      if (finish) finish(true); else setAdmin(true);
+      attendanceGeneration++;
+      const request = attendanceRequest; attendanceRequest = null;
+      adminModalOpen(false, false);
+      if (request) request.resolve(true); else setAdmin(true);
     } catch (error) { if (attempt === adminAttempt) { adminFeedback.textContent = error.message === 'refused' ? 'PIN not accepted' : 'Admin Mode is unavailable. Please try again.'; adminInput.focus(); } }
     finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
   });
@@ -1329,7 +1392,9 @@
     changing = true;
     feedback.textContent = 'Saving…';
     try {
-      const response = await fetch(method === 'DELETE' ? `/portals/${encodeURIComponent(slug)}` : '/portals', { method, headers: actionHeaders(), body: JSON.stringify(body) });
+      const path = method === 'DELETE' ? `/portals/${encodeURIComponent(slug)}` : '/portals';
+      const requestBody = JSON.stringify(body);
+      const response = await window.noesisFetchAttended(path, () => ({method, headers:actionHeaders(), body:requestBody}));
       let receipt;
       try { receipt = await response.json(); } catch (_) { throw { unreadable: true, status: response.status }; }
       if (!response.ok || receipt.ok === false || receipt.converged === false) throw { status: response.status, receipt };
@@ -1344,7 +1409,6 @@
         const receipt = failure.receipt || {};
         const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
         if (signal === 'caduceus-portals-slug-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
-        else if (failure.status === 401 || failure.status === 403) portalFailure('Admin Mode has ended. Enter your PIN again.');
         else if (failure.unreadable || !failure.status || failure.status >= 500 || ['caduceus-unreachable', 'caduceus-busy'].includes(signal)) portalFailure("Your box couldn't save it just now. Try again in a moment.");
         else portalFailure("Your box couldn't save this portal. Check the addresses and try again.");
       }

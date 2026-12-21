@@ -250,6 +250,15 @@ body:has(dialog:modal) { overflow: hidden; }
 .noesis-typed-result[data-tone="good"] > [data-box-sync-typed-glyph] { color: var(--status-up); }
 .noesis-typed-result[data-tone="stopped"] > [data-box-sync-typed-glyph] { color: var(--status-down); }
 [data-box-sync-typed-message] { flex: 1 1 12em; }
+.noesis-backups-header, .noesis-admin-drives-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--theme-spacing-sm);
+}
+.noesis-backups-header { margin-block-end: var(--theme-spacing-md); }
+.noesis-backups-header > * { margin: 0; }
 .noesis-backup-facts {
   display: grid;
   gap: var(--theme-spacing-sm);

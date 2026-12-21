@@ -221,8 +221,12 @@
     speedRunning = true; drawSpeed();
     let result;
     try {
-      const response = await fetch('/indicator-panels/speed-test', {method:'POST', cache:'no-store',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:'{}'});
+      const response = await window.noesisFetchAttended('/indicator-panels/speed-test', () => {
+        const freshAttendance = window.noesisAttendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:'{}'};
+      });
       const value = await response.json();
       if (!response.ok || !['download', 'upload', 'latency'].every(key => typeof value[key] === 'number' && Number.isFinite(value[key]))) throw new Error('unavailable');
       result = value;
@@ -343,8 +347,14 @@
     syncPowerControls(panel);
     status.textContent = resetRequested ? 'Resetting…' : 'Saving…';
     try {
-      const response = await fetch(resetRequested ? '/power/calibration/reset' : '/power/calibration', {method:'POST', cache:'no-store',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload)});
+      const requestPath = resetRequested ? '/power/calibration/reset' : '/power/calibration';
+      const requestBody = JSON.stringify(payload);
+      const response = await window.noesisFetchAttended(requestPath, () => {
+        const freshAttendance = window.noesisAttendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+      });
       const result = await response.json();
       if (!response.ok || !Number.isFinite(result?.factor) || (gpu && result.target !== 'gpu')) throw new Error('unavailable');
       powerWriteVersion++;

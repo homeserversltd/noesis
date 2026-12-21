@@ -109,8 +109,12 @@
     disableRows(true);
     feedback.textContent = 'Requesting restart…';
     try {
-      const response = await fetch(`/restart/${encodeURIComponent(name)}`, {method:'POST', cache:'no-store', redirect:'error',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:'{}'});
+      const response = await window.noesisFetchAttended(`/restart/${encodeURIComponent(name)}`, () => {
+        const freshAttendance = attendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'POST', cache:'no-store', redirect:'error',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:'{}'};
+      });
       const value = await response.json();
       if (!response.ok || value.ok !== true) {
         feedback.textContent = value.firstMissingSignal || 'Restart was not accepted.';

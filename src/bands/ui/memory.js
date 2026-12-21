@@ -802,13 +802,18 @@ ${napFilterInput.value}`;
     syncActions(); syncKanban();
   }
   async function memoryAction(path, method, payload, attendance, unavailable, accepts = value => value?.ok === true) {
+    if (attendance === null) return {error: unavailable};
     try {
-      const response = await fetch(path, {method, cache:'no-store', redirect:'error',
-        headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload)});
+      const requestBody = JSON.stringify(payload);
+      const response = await window.noesisFetchAttended(path, () => {
+        const freshAttendance = window.noesisAttendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method, cache:'no-store', redirect:'error',
+          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+      });
       const value = await response.json();
       if (response.ok && value?.ok !== false && value?.converged !== false && accepts(value)) return {value};
-      const error = response.status === 401 || response.status === 403
-        ? 'Admin Mode did not authorize this change.' : sentence(value, unavailable);
+      const error = sentence(value, unavailable);
       return {value, error, status: response.status};
     } catch (_) { return {error: unavailable}; }
   }
@@ -903,7 +908,12 @@ ${napFilterInput.value}`;
     const unavailable = 'Memory could not be changed. Please try again.';
     let message = '', invalidSettings = false;
     try {
-      const response = await fetch(path, { method:'PUT', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:JSON.stringify(payload) });
+      const requestBody = JSON.stringify(payload);
+      const response = await window.noesisFetchAttended(path, () => {
+        const freshAttendance = window.noesisAttendanceHeaders();
+        if (freshAttendance === null) throw new Error('admin ended');
+        return {method:'PUT', cache:'no-store', headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
+      });
       const text = (await response.text()).trim();
       invalidSettings = fromSheet && response.status === 422;
       try {

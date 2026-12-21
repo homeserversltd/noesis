@@ -401,18 +401,36 @@ async fn host_power(machine: &Machine, path: &'static str, headers: &HeaderMap) 
 
 async fn speed_test(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let result = async {
-        let reply = machine.client.request(Method::POST, caduceus::BANDWIDTH_MEASURE, Some(b"{}".to_vec()), &headers).await?;
-        let value = reply.json()?;
-        if value.get("ok").and_then(|v| v.as_bool()) != Some(true) { return Err("unavailable".to_owned()); }
-        let number = |key: &str| value.get(key).and_then(|v| v.as_f64()).filter(|n| n.is_finite()).ok_or_else(|| "unavailable".to_owned());
-        Ok::<_, String>(json!({"download": number("download")?, "upload": number("upload")?, "latency": number("latency")?}))
-    }.await;
-    let (status, value) = match result {
-        Ok(value) => (StatusCode::OK, value),
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, json!({"message":"Speed test could not run. Please try again."})),
+    let reply = match machine.client.request(
+        Method::POST, caduceus::BANDWIDTH_MEASURE, Some(b"{}".to_vec()), &headers,
+    ).await {
+        Ok(reply) => reply,
+        Err(_) => return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"message":"Speed test could not run. Please try again."})),
+        ).into_response(),
     };
-    (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+    if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+        return refusal(reply.status, "noesis-admin-attendance-required");
+    }
+    let result = reply.json().ok().and_then(|value| {
+        if value.get("ok").and_then(|v| v.as_bool()) != Some(true) { return None; }
+        let number = |key: &str| value.get(key).and_then(|v| v.as_f64()).filter(|n| n.is_finite());
+        Some(json!({
+            "download": number("download")?,
+            "upload": number("upload")?,
+            "latency": number("latency")?,
+        }))
+    });
+    match result {
+        Some(value) => (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response(),
+        None => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"message":"Speed test could not run. Please try again."})),
+        ).into_response(),
+    }
 }
 
 async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Query<BTreeMap<String, String>>) -> Response {
@@ -814,6 +832,8 @@ async fn backup_drive_eject(State(machine): State<Arc<Machine>>, headers: Header
         Some("backup-drive-request-invalid") => "backup-drive-request-invalid",
         Some("caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
         Some("caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+        Some("exousia-pin-required") => "exousia-pin-required",
+        Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
         _ if ok => "none",
         _ => "backup-drive-eject-unavailable",
     };
@@ -850,6 +870,8 @@ async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, headers: Heade
         Some(b"backup-drive-choice-required") => "backup-drive-choice-required",
         Some(b"caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
         Some(b"caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+        Some(b"exousia-pin-required") => "exousia-pin-required",
+        Some(b"caduceus-attendance-not-current") => "caduceus-attendance-not-current",
         _ if ok => "none",
         _ => "backup-drive-unlock-refused",
     };
@@ -1031,6 +1053,9 @@ async fn power_calibration(State(machine): State<Arc<Machine>>, headers: HeaderM
         payload["target"] = target.clone();
     }
     if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_SET, Some(payload.to_string().into_bytes()), &headers).await {
+        if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            return refusal(reply.status, "noesis-admin-attendance-required");
+        }
         if reply.status == StatusCode::BAD_REQUEST {
             return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
         }
@@ -1055,6 +1080,9 @@ async fn power_calibration_reset(State(machine): State<Arc<Machine>>, headers: H
         None => json!({}),
     };
     if let Ok(reply) = machine.client.request(Method::POST, caduceus::POWER_CALIBRATION_RESET, Some(payload.to_string().into_bytes()), &headers).await {
+        if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
+            return refusal(reply.status, "noesis-admin-attendance-required");
+        }
         if reply.status == StatusCode::BAD_REQUEST {
             return refusal(StatusCode::BAD_REQUEST, "noesis-calibration-invalid");
         }
@@ -1193,7 +1221,13 @@ async fn admin_password_write(
     // Project fixed words, not upstream diagnostics (which may echo input).
     let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.as_ref()).map(caduceus::Secret::as_ref);
     if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
-        || matches!(signal, Some(b"caduceus-administrative-pin-required" | b"caduceus-administrative-pin-invalid" | b"exousia-pin-required" | b"exousia-pin-wrong")) {
+        || matches!(signal, Some(
+            b"caduceus-administrative-pin-required"
+            | b"caduceus-administrative-pin-invalid"
+            | b"exousia-pin-required"
+            | b"exousia-pin-wrong"
+            | b"caduceus-attendance-not-current"
+        )) {
         return refuse(reply.status, "noesis-admin-attendance-required");
     }
     if reply.status == StatusCode::LOCKED { return refuse(reply.status, "face-stage-vault"); }

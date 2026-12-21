@@ -122,7 +122,6 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/theme.js" defer {}
             script src="/static/crown/explain.js" defer {}
             script src="/static/crown/choice.js" defer {}
-            script src="/static/crown/folder-picker.js" defer {}
             script src="/static/crown/schedule-modal.js" defer {}
             script src="/static/crown/modal-dismiss.js" defer {}
             script src="/static/app.js" defer {}
@@ -185,14 +184,16 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         (admin_tabs(state))
                     }
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
-                        (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
-                        (Button {
-                            button_type: true,
-                            tone: Some(ButtonTone::Secondary),
-                            size: Some(Size::Small),
-                            seats: vec![marker("data-backups-refresh")],
-                            ..Button::new("Refresh")
-                        })
+                        div class="noesis-backups-header" {
+                            (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
+                            (Button {
+                                button_type: true,
+                                tone: Some(ButtonTone::Secondary),
+                                size: Some(Size::Small),
+                                seats: vec![marker("data-backups-refresh")],
+                                ..Button::new("Refresh")
+                            })
+                        }
                         div data-backups-strip {
                             div data-backups-node="box" {
                                 span data-node-caption { "This box" }
@@ -275,6 +276,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                     li { "Press Yes here when it asks." span data-guide-mark {} }
                                 }
                                 div data-backups-asks {}
+                                template data-backups-ask-yes {
+                                    (Button { button_type: true, tone: Some(ButtonTone::Primary), size: Some(Size::Small),
+                                        seats: vec![marker("data-backups-ask-yes")], ..Button::new("Yes") })
+                                }
                                 p data-backups-feedback role="status" aria-live="polite" {}
                                 template data-backups-drive-usage {
                                     (UsageBars { label: "USB drive".into(), bars: vec![UsageBar {
@@ -504,7 +509,8 @@ fn backups_pin_dialog() -> Markup {
                 p data-backups-pin-feedback role="status" aria-live="polite" {}
             }
             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
-                ..ActionRow::new(Button::dismiss("Cancel"), Button::new("Yes")) })
+                ..ActionRow::new(Button::dismiss("Cancel"), Button { button_type: true,
+                    tone: Some(ButtonTone::Danger), ..Button::new("Format & Pair") }) })
         },
         ..Default::default()
     };
@@ -699,6 +705,10 @@ fn secrets_dialog() -> Markup {
     let mut dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
         "Your Keys", DialogSize::Large, html! {
             p data-secrets-feedback role="status" aria-live="polite" {}
+            template data-named-key-about-input {
+                (Input { label: Some("About (optional, not secret)".into()), name: Some("about".into()),
+                    autocomplete: Some("off".into()), ..Input::default() })
+            }
             div id="secrets-modal-slot" data-secrets-slot {}
         }).with_seats(seats);
     dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
@@ -1018,7 +1028,9 @@ fn admin_drives() -> Markup {
         tone: Some(if danger { ButtonTone::Danger } else { ButtonTone::Secondary }),
         seats: vec![data("data-drive-action", key.into())], ..Button::new(label) };
     html! {
-        (PaneFrame { tone: PaneTone::Success, body: html! {
+        (PaneFrame { tone: PaneTone::Success, title: Some("Connected drives".into()),
+            head_actions: Some(Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
+                seats: seat("data-admin-drives-refresh"), ..Button::new("Refresh") }.render()), body: html! {
             p data-admin-drives-status role="status" aria-live="polite" { "Select Drives to load connected drives." }
             div class="disk-list" data-admin-drives-list {}
         }, ..Default::default() })
@@ -1836,7 +1848,6 @@ const LIBRARY: &[&str] = &[
     "_ip-calendar.css",
     "_loading-spinner.css",
     "_modal.css",
-    "_folder-picker.css",
     "_schedule-modal.css",
     "_nested-button.css",
     "_pane-frame.css",

@@ -59,8 +59,12 @@
       setBusy(true);
       report('Sending power request…');
       try {
-        const response = await fetch(path, {method:'POST', cache:'no-store', redirect:'error',
-          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...attendance}, body:'{}'});
+        const response = await window.noesisFetchAttended(path, () => {
+          const freshAttendance = window.noesisAttendanceHeaders();
+          if (freshAttendance === null) throw new Error('admin ended');
+          return {method:'POST', cache:'no-store', redirect:'error',
+            headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:'{}'};
+        });
         const value = await response.json();
         accepted = response.ok && value?.ok === true;
         if (!accepted) {

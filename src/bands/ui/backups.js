@@ -9,6 +9,8 @@
   const choice = document.querySelector('[data-backups-choice]');
   const choices = choice.querySelector('[data-backups-choices]');
   const choiceButtonTemplate = choice.querySelector('template[data-backups-choice-button]');
+  const askYesTemplate = pane.querySelector('template[data-backups-ask-yes]');
+  const refreshButton = pane.querySelector('[data-backups-refresh]');
   const pinDialog = document.querySelector('[data-backups-pin]');
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
@@ -25,6 +27,7 @@
   let liveCard = null, liveVerify = null, liveAsks = null, selectedDrive = null, pollTimer = null, pollBusy = false;
   let unlockDevice = null;
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
+  let pickerResolve = null, refreshBusy = false;
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
   const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
   const boxNode = pane.querySelector('[data-backups-node="box"]');
@@ -223,13 +226,66 @@
     };
     void poll(); pollTimer = setInterval(poll, 2500);
   }
-  function headers() {
-    const attendance = window.noesisAttendanceHeaders();
-    return attendance && { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendance };
-  }
   function closeDialog(dialog) {
     if (dialog.open) dialog.close();
     window.CrownModalDismiss?.reset(dialog);
+  }
+  function finishDriveChoice(device = null) {
+    const resolve = pickerResolve;
+    pickerResolve = null;
+    choices.replaceChildren();
+    closeDialog(choice);
+    if (resolve) resolve(device);
+  }
+  function pickBackupDrive(candidates) {
+    if (!Array.isArray(candidates) || !candidates.length || pickerResolve || choice.open) return Promise.resolve(null);
+    choices.replaceChildren();
+    for (const item of candidates) {
+      if (typeof item?.device !== 'string' || !item.device) continue;
+      const button = choiceButtonTemplate.content.firstElementChild.cloneNode(true);
+      button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
+      button.addEventListener('click', () => finishDriveChoice(item.device));
+      choices.appendChild(button);
+    }
+    if (!choices.childElementCount) return Promise.resolve(null);
+    return new Promise(resolve => {
+      pickerResolve = resolve;
+      choice.showModal();
+    });
+  }
+  window.noesisPickBackupDrive = pickBackupDrive;
+  function setLoading(button, loading) {
+    if (!button) return;
+    button.disabled = loading;
+    button.classList.toggle('ui-button--loading', loading);
+    if (loading) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+  }
+  function scrubPayload(value) {
+    if (!value || typeof value !== 'object') return;
+    for (const key of Object.keys(value)) {
+      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
+      else value[key] = '';
+    }
+  }
+  function attendanceLapsed(response, receipt) {
+    return window.noesisIsAttendanceLapsed?.(response.status, receipt) === true;
+  }
+  async function attendedPost(path, payload) {
+    let body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    try {
+      const response = await window.noesisFetchAttended(path, () => ({
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
+          ...window.noesisAttendanceHeaders() },
+        body,
+      }));
+      const receipt = await response.json().catch(() => null);
+      return {response, receipt, lapsed: attendanceLapsed(response, receipt)};
+    } finally {
+      body = '';
+      if (typeof payload !== 'string') scrubPayload(payload);
+    }
   }
   function wireDismiss(dialog, close) {
     dialog.addEventListener('click', event => {
@@ -242,7 +298,7 @@
     pinInput.value = '';
     pinFeedback.textContent = '';
     closeDialog(pinDialog);
-    closeDialog(choice);
+    finishDriveChoice(null);
     activeId = null; selectedDevice = null; unlockDevice = null;
   }
   function displayAsks(state) {
@@ -268,8 +324,9 @@
       const heading = add(item, 'p', title || '');
       if (!title) line(heading, 'Your HomeServer asks to use a backup drive on this box.');
       if (body) add(item, 'p', body);
-      const button = add(item, 'button', 'Yes'); button.type = 'button';
+      const button = askYesTemplate.content.firstElementChild.cloneNode(true);
       button.addEventListener('click', () => { if (!busy && active()) { clearDialogs(); activeId = id; pairYes(false); } });
+      item.appendChild(button);
       asks.appendChild(item);
       askCount++;
     });
@@ -301,11 +358,18 @@
     return result;
   }
   async function refresh() {
-    if (!viewActive()) return;
-    drawDriveNode();
-    void boxSync.refresh();
-    document.dispatchEvent(new Event('noesis:refresh'));
-    await Promise.all([refreshDrive(), refreshAsks()]);
+    if (!viewActive() || refreshBusy) return;
+    refreshBusy = true;
+    setLoading(refreshButton, true);
+    try {
+      drawDriveNode();
+      void boxSync.refresh();
+      document.dispatchEvent(new Event('noesis:refresh'));
+      await Promise.all([refreshDrive(), refreshAsks()]);
+    } finally {
+      refreshBusy = false;
+      setLoading(refreshButton, false);
+    }
   }
   function leaveDrive() {
     driveTurn++; asksTurn++;
@@ -326,8 +390,9 @@
   const messages = {
     'backup-drive-passphrase-wrong': 'That password did not unlock this drive.',
     'backup-drive-absent': 'The backup drive is no longer available. Refresh and try again.',
-    'backup-drive-choice-required': 'Choose a backup drive and try again.',
-    'noesis-admin-attendance-required': 'Exit Admin Mode and enter it again, then try again.',
+    'backup-drive-choice-required': 'Choose one of the available USB drives and try again.',
+    'backup-pair-drive-choice-required': 'Choose one of the available USB drives and try again.',
+    'noesis-admin-attendance-required': 'Your Admin Mode session could not be renewed. Try again.',
     'backup-pair-drive-absent': 'Plug a USB drive into this box, then try again.',
     'backup-pair-ask-not-standing': 'Your HomeServer is no longer asking this box.',
     'backup-pair-already-accepted': 'This box is already paired with your HomeServer.',
@@ -335,22 +400,23 @@
     'nas-prefire-unavailable': 'The drive check is unavailable. Try again.',
     'mirror-home-unproven': 'This box cannot confirm your HomeServer.',
     'notification-absent': 'That request is no longer available.',
-    'caduceus-administrative-pin-required': 'Exit Admin Mode and enter it again, then try again.',
-    'caduceus-administrative-pin-invalid': 'Exit Admin Mode and enter it again, then try again.',
+    'caduceus-administrative-pin-required': 'Your Admin Mode session could not be renewed. Try again.',
+    'caduceus-administrative-pin-invalid': 'Your Admin Mode session could not be renewed. Try again.',
   };
   async function unlockDrive(body, withPassphrase) {
-    const h = headers();
-    if (!unlockDevice || !viewActive() || busy || !h) {
-      modalStatus.textContent = 'Enter Admin Mode and try again.'; return;
+    if (!unlockDevice || !viewActive() || busy) {
+      modalStatus.textContent = 'Select a backup drive and try again.'; return;
     }
     const turn = generation, device = unlockDevice;
     busy = true; if (liveCard) displayDrive(liveCard);
-    let receipt = null, succeeded = false;
+    let receipt = null, succeeded = false, lapsed = false;
     try {
-      const response = await fetch('/backups/drive/unlock', {method: 'POST', cache: 'no-store', headers: h, body});
-      receipt = await response.json();
-      succeeded = response.ok && receipt.ok === true && receipt.converged !== false;
+      const result = await attendedPost('/backups/drive/unlock', body);
+      receipt = result.receipt;
+      lapsed = result.lapsed;
+      succeeded = result.response.ok && receipt?.ok === true && receipt.converged !== false;
     } catch (_) { /* read the real state before reporting */ }
+    finally { body = ''; }
     const observed = await refreshDrive();
     if (turn === generation && viewActive() && driveModal.open) {
       const stands = observed.card?.present === true && observed.verify?.legit === true &&
@@ -360,30 +426,31 @@
         passphraseBox.hidden = false; passphraseInput.value = ''; passphraseInput.focus();
         modalStatus.textContent = 'Enter the backup drive password.';
       } else {
-        modalStatus.textContent = succeeded || !observed.card || !observed.verify
-          ? 'The drive state could not be confirmed. Check again.'
-          : messages[receipt?.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
+        modalStatus.textContent = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : succeeded || !observed.card || !observed.verify ? 'The drive state could not be confirmed. Check again.'
+            : messages[receipt?.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
       }
     }
     busy = false; if (liveCard) displayDrive(liveCard);
   }
   async function ejectDrive() {
-    const h = headers();
-    if (!h || !viewActive() || busy) return;
+    if (!viewActive() || busy) return;
     const turn = generation;
     busy = true; drawModal(); modalStatus.textContent = 'Ejecting…';
-    let succeeded = false;
+    let succeeded = false, lapsed = false;
     try {
-      const response = await fetch('/backups/drive/eject', {method: 'POST', cache: 'no-store', headers: h, body: '{}'});
-      const receipt = await response.json();
-      succeeded = response.ok && receipt.ok === true && receipt.converged !== false;
+      const result = await attendedPost('/backups/drive/eject', {});
+      succeeded = result.response.ok && result.receipt?.ok === true && result.receipt.converged !== false;
+      lapsed = result.lapsed;
     } catch (_) { /* read the real state before reporting */ }
     const observed = await refreshDrive();
     if (turn === generation && viewActive() && driveModal.open) {
       const stands = observed.card?.present === false && observed.verify?.checks?.unlocked === false &&
         observed.verify?.checks?.mountedRw === false;
-      modalStatus.textContent = stands ? 'Drive safely ejected.' : succeeded || !observed.card || !observed.verify
-        ? 'The drive state could not be confirmed. Check again.' : 'The drive could not be ejected. Try again.';
+      modalStatus.textContent = stands ? 'Drive safely ejected.' : lapsed
+        ? 'Your Admin Mode session could not be renewed. Try again.'
+        : succeeded || !observed.card || !observed.verify
+          ? 'The drive state could not be confirmed. Check again.' : 'The drive could not be ejected. Try again.';
     }
     busy = false; if (liveCard) displayDrive(liveCard);
   }
@@ -392,19 +459,20 @@
     if (driveModal.open) modalStatus.textContent = text;
   }
   async function pairYes(flash) {
-    const h = headers();
-    if (!activeId || !viewActive() || busy || !h) { pairFeedback('Enter Admin Mode and try again.'); return; }
+    if (!activeId || !viewActive() || busy) { pairFeedback('Choose an available backup-drive request and try again.'); return; }
     const turn = generation, id = activeId;
     const body = {}; if (selectedDevice) body.device = selectedDevice; if (flash) body.flash = true;
     busy = true;
+    let lapsed = false;
     try {
-      const response = await fetch(`/notifications/${encodeURIComponent(id)}/pair-yes`, {method: 'POST', cache: 'no-store', headers: h, body: JSON.stringify(body)});
-      const receipt = await response.json();
+      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
+      const {response, receipt} = result;
+      lapsed = result.lapsed;
       if (turn !== generation || !viewActive()) return;
-      const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
-      if (response.ok && receipt.ok === true && receipt.converged !== false) {
+      const signal = receipt && ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
+      if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         clearDialogs(); pairFeedback('Your backup drive is paired.'); await refresh();
-      } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt.candidates) && receipt.candidates.length) {
+      } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates) && receipt.candidates.length) {
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
           if (typeof item.device !== 'string') return;
@@ -418,8 +486,9 @@
         pinInput.value = ''; pinFeedback.textContent = ''; pinDialog.showModal(); pinInput.focus();
       } else {
         const observed = await refreshDrive();
-        if (turn === generation && viewActive()) pairFeedback(observed.card?.lastCopy != null && observed.verify?.legit === true
-          ? 'This drive has a copy record; pairing could not be confirmed.' : 'Pairing could not be confirmed. Check again.');
+        if (turn === generation && viewActive()) pairFeedback(lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : observed.card?.lastCopy != null && observed.verify?.legit === true
+            ? 'This drive has a copy record; pairing could not be confirmed.' : 'Pairing could not be confirmed. Check again.');
       }
     } catch (_) {
       const observed = await refreshDrive();
@@ -430,20 +499,21 @@
   }
   pinForm.addEventListener('submit', async event => {
     event.preventDefault();
-    const h = headers();
-    if (!pinDialog.open || !viewActive() || !activeId || busy || !h) { pinInput.value = ''; return; }
-    const turn = generation, pin = pinInput.value;
+    if (!pinDialog.open || !viewActive() || !activeId || busy) { pinInput.value = ''; return; }
+    const turn = generation;
+    let pin = pinInput.value;
     pinInput.value = ''; busy = true;
     try {
-      const response = await fetch('/exousia/verify', {method: 'POST', cache: 'no-store', headers: h, body: JSON.stringify({pin})});
-      const answer = await response.json();
+      const result = await attendedPost('/exousia/verify', {pin});
+      const {response, receipt: answer} = result;
       if (turn !== generation || !viewActive() || !pinDialog.open) return;
-      if (!response.ok) { pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; return; }
-      if (answer.verified !== true) { pinFeedback.textContent = 'That is not your PIN.'; return; }
+      if (!response.ok) { pinFeedback.textContent = result.lapsed
+        ? 'Your Admin Mode session could not be renewed. Try again.' : 'PIN verification is unavailable. Try again.'; return; }
+      if (answer?.verified !== true) { pinFeedback.textContent = 'That is not your PIN.'; return; }
       closeDialog(pinDialog); busy = false;
       await pairYes(true);
     } catch (_) { if (turn === generation) pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; }
-    finally { pinInput.value = ''; busy = false; }
+    finally { pin = ''; pinInput.value = ''; busy = false; }
   });
 
   function wireBoxSync() {
@@ -528,12 +598,10 @@
       addPath.disabled = pathInput.disabled || pathInput.readOnly || saving;
     }
     async function post(path, payload) {
-      const h = headers();
-      if (!h) return {ok: false, forbidden: true};
-      const response = await fetch(path, {method: 'POST', cache: 'no-store', headers: h, body: JSON.stringify(payload)});
-      const value = await response.json().catch(() => null);
+      const result = await attendedPost(path, payload);
+      const {response, receipt: value} = result;
       const signal = value?.firstMissingSignal ?? value?.signal;
-      return {value, signal, forbidden: response.status === 401 || response.status === 403,
+      return {value, signal, forbidden: result.lapsed,
         ok: response.ok && value?.ok === true && value.converged !== false};
     }
     function selected(result) {
@@ -918,10 +986,12 @@
   });
   passphraseForm.addEventListener('submit', event => {
     event.preventDefault();
-    const secret = passphraseInput.value; passphraseInput.value = '';
-    if (!driveModal.open || !unlockDevice || busy || !secret) return;
+    let secret = passphraseInput.value; passphraseInput.value = '';
+    if (!driveModal.open || !unlockDevice || busy || !secret) { secret = ''; return; }
     modalStatus.textContent = 'Unlocking…';
-    void unlockDrive(JSON.stringify({device: unlockDevice, passphrase: secret}), true);
+    const body = JSON.stringify({device: unlockDevice, passphrase: secret});
+    secret = '';
+    void unlockDrive(body, true);
   });
   ejectAction.addEventListener('click', () => { if (driveModal.open) void ejectDrive(); });
   pairAction.addEventListener('click', () => {

@@ -17,6 +17,32 @@
   let updateFrom = 'main';
   let updateMode = 'update';
   let updateGeneration = 0;
+  let pairDevice = null;
+  let pairDeviceId = null;
+
+  function scrubPayload(value) {
+    if (!value || typeof value !== 'object') return;
+    for (const key of Object.keys(value)) {
+      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
+      else value[key] = '';
+    }
+  }
+  async function attendedPost(url, payload) {
+    let body = JSON.stringify(payload);
+    try {
+      const response = await window.noesisFetchAttended(url, () => ({
+        method: 'POST', cache: 'no-store',
+        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
+          ...window.noesisAttendanceHeaders() },
+        body,
+      }));
+      const receipt = await response.json().catch(() => null);
+      return {response, receipt, lapsed: window.noesisIsAttendanceLapsed?.(response.status, receipt) === true};
+    } finally {
+      body = '';
+      scrubPayload(payload);
+    }
+  }
 
   function pauseLists(paused) {
     [list, hiddenList].forEach(node => {
@@ -36,6 +62,8 @@
     updateGeneration += 1;
     updateId = null;
     updateMode = 'update';
+    pairDevice = null;
+    pairDeviceId = null;
     if (pinInput) pinInput.value = '';
     if (resultLine) {
       resultLine.hidden = true;
@@ -77,14 +105,14 @@
     'link-up-name-taken': 'That name is already used on your network',
     'link-up-admin-required': 'The owner can accept this in Admin Mode',
     'link-up-accept-on-homeserver': 'Open Notifications on your HomeServer to accept or dismiss this request.',
-    'caduceus-administrative-pin-required': 'Exit Admin Mode and enter it again, then try again.',
-    'caduceus-administrative-pin-invalid': 'Exit Admin Mode and enter it again, then try again.',
+    'caduceus-administrative-pin-required': 'Your Admin Mode session could not be renewed. Try again.',
+    'caduceus-administrative-pin-invalid': 'Your Admin Mode session could not be renewed. Try again.',
     'notification-act-on-homeserver': 'The HomeServer keeps this list, and this body cannot change it yet.',
     'notification-gateway-unreachable': 'Your HomeServer did not answer. Please try again.',
     'notification-absent': 'That notification is already gone.',
     'notification-unavailable': 'This could not be reached. Please try again.',
     'backup-pair-drive-absent': 'Plug the backup drive into this device, then press Yes.',
-    'backup-pair-drive-choice-required': 'More than one drive is plugged in. Unplug the ones you do not want to use, then press Yes.',
+    'backup-pair-drive-choice-required': 'Choose one of the available USB drives and try again.',
     'backup-pair-drive-needs-format': 'This drive has to be formatted to use it.',
     'backup-pair-ask-not-standing': 'Your HomeServer is not asking this device any more.',
     'backup-pair-already-accepted': 'This device is already paired with your HomeServer.',
@@ -93,14 +121,16 @@
     'nas-prefire-unavailable': 'The drive check is not available right now.',
     'mirror-home-unproven': 'This device cannot confirm your HomeServer.',
     'backup-drive-ask-failed': 'Pairing did not go through. Try again.',
-    'exousia-pin-required': 'Exit Admin Mode and enter it again, then try again.',
-    'exousia-pin-wrong': 'Exit Admin Mode and enter it again, then try again.',
+    'exousia-pin-required': 'Your Admin Mode session could not be renewed. Try again.',
+    'exousia-pin-wrong': 'Your Admin Mode session could not be renewed. Try again.',
   };
-  function openPairPin(row, signal) {
+  function openPairPin(row, signal, device = pairDevice) {
     const tile = updateView?.querySelector('[data-notification-update-tile]');
     const label = pinForm?.querySelector('[data-notification-pin-label]');
     if (!tile || !label || !pinInput || !resultLine) return;
     clearUpdate();
+    pairDevice = typeof device === 'string' ? device : null;
+    pairDeviceId = row.dataset.id;
     updateMode = 'pair';
     updateId = row.dataset.id;
     updateFrom = row.closest('[data-notifications-hidden-list]') ? 'hidden' : 'main';
@@ -118,39 +148,67 @@
     showView('update');
     pinInput.focus();
   }
-  async function pairYes(row, flash) {
+  async function pairYes(row, flash, device) {
     if (!row || !admin() || pending !== null) return;
-    const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!attendanceHeaders) return;
     const id = row.dataset.id;
+    if (pairDeviceId !== id) { pairDevice = null; pairDeviceId = id; }
+    if (typeof device === 'string' && device) pairDevice = device;
     const generation = updateGeneration;
     const feedback = flash ? resultLine : row.querySelector('[data-notification-feedback]');
+    const body = {};
+    if (pairDevice) body.device = pairDevice;
+    if (flash) body.flash = true;
     pending = id;
     pauseLists(true);
     sync();
     try {
-      const response = await fetch(`/notifications/${encodeURIComponent(id)}/pair-yes`, {
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
-        body: JSON.stringify(flash ? { flash: true } : {}),
-      });
-      const receipt = await response.json();
+      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
+      const {response, receipt} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
       const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
-        .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
-      if (response.ok && receipt.ok === true && receipt.converged !== false) {
-        feedback.textContent = 'Said yes. Updating notifications…';
-        feedback.hidden = false;
+        .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
+      if (response.ok && receipt?.ok === true && receipt.converged !== false) {
+        if (flash && updateView && !updateView.hidden) {
+          const from = updateFrom;
+          clearUpdate();
+          showView(from);
+          resultLine.textContent = 'Your backup drive is paired.';
+          resultLine.hidden = false;
+        } else if (feedback) {
+          feedback.textContent = 'Said yes. Updating notifications…';
+          feedback.hidden = false;
+        }
         pauseLists(false);
         refresh();
+      } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates)) {
+        const picked = typeof window.noesisPickBackupDrive === 'function'
+          ? await window.noesisPickBackupDrive(receipt.candidates) : null;
+        if (generation !== updateGeneration || !modal.open || !admin()) return;
+        if (typeof picked === 'string' && picked) {
+          pairDevice = picked;
+          pending = null;
+          sync();
+          await pairYes(row, false, picked);
+        } else if (feedback) {
+          feedback.textContent = 'Choose one of the available USB drives and try again.';
+          feedback.hidden = false;
+        }
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
-        openPairPin(row, signal);
+        openPairPin(row, signal, pairDevice);
       } else {
-        feedback.textContent = messages[signal] || 'Pairing did not go through. Try again.';
-        feedback.hidden = false;
+        if (flash) updateMode = 'pair';
+        if (feedback) {
+          feedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+            : messages[signal] || 'Pairing did not go through. Try again.';
+          feedback.hidden = false;
+        }
       }
     } catch (_) {
-      if (generation === updateGeneration && feedback) { feedback.textContent = 'This could not be reached. Please try again.'; feedback.hidden = false; }
+      if (generation === updateGeneration && feedback) {
+        if (flash) updateMode = 'pair';
+        feedback.textContent = 'This could not be reached. Please try again.';
+        feedback.hidden = false;
+      }
     } finally {
       pending = null;
       if (!modal.open || !admin()) { pauseLists(false); refresh(); }
@@ -158,34 +216,30 @@
     }
   }
   async function confirmPair() {
-    const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !attendanceHeaders || !pinInput || !resultLine || updateView.hidden) {
+    if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !pinInput || !resultLine || updateView.hidden) {
       if (pinInput) pinInput.value = '';
       return;
     }
     const id = updateId, generation = updateGeneration;
-    const pin = pinInput.value;
+    let pin = pinInput.value;
     pinInput.value = '';
     pending = id;
     sync();
     try {
-      const response = await fetch('/exousia/verify', {
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
-        body: JSON.stringify({ pin }),
-      });
-      const answer = await response.json();
+      const result = await attendedPost('/exousia/verify', {pin});
+      const {response, receipt: answer} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
       resultLine.hidden = false;
-      if (!response.ok) { resultLine.textContent = 'This could not be reached. Please try again.'; return; }
-      if (answer.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
+      if (!response.ok) { resultLine.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.' : 'This could not be reached. Please try again.'; return; }
+      if (answer?.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
       const row = [...modal.querySelectorAll('[data-notification]')].find(item => item.dataset.id === id);
       updateMode = 'pair-sent';
       pending = null;
-      await pairYes(row, true);
+      await pairYes(row, true, pairDevice);
     } catch (_) {
       if (generation === updateGeneration) { resultLine.hidden = false; resultLine.textContent = 'This could not be reached. Please try again.'; }
     } finally {
+      pin = '';
       pinInput.value = '';
       pending = null;
       sync();
@@ -196,8 +250,6 @@
     if (!admin() || pending !== null) return;
     const form = row.querySelector('[data-notification-accept]');
     if (action === 'accept' && !form.reportValidity()) return;
-    const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!attendanceHeaders) return;
     const body = action === 'accept'
       ? { names: [...form.querySelectorAll('input[name="names"]')].map(input => input.value.trim()) } : {};
 
@@ -207,17 +259,13 @@
     const feedback = row.querySelector('[data-notification-feedback]');
     feedback.textContent = action === 'accept' ? 'Accepting…' : 'Working…';
     try {
-      const sending = fetch(`/notifications/${encodeURIComponent(pending)}/${action}`, {
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
-        body: JSON.stringify(body),
-      });
-      const response = await sending;
-      const receipt = await response.json();
-      if (!response.ok || receipt.ok !== true || receipt.converged === false) {
+      const result = await attendedPost(`/notifications/${encodeURIComponent(pending)}/${action}`, body);
+      const {response, receipt} = result;
+      if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
-          .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
-        feedback.textContent = messages[signal] || 'This request could not be changed. Please try again.';
+          .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
+        feedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : messages[signal] || 'This request could not be changed. Please try again.';
       } else {
         feedback.textContent = action === 'accept' ? 'Accepted. Updating notifications…' : 'Done. Updating notifications…';
         // A successful receipt is not a private state transition. The next
@@ -270,7 +318,7 @@
   // Every update-now asks the road door with attendance.
   // Only a row with data-pin true first opens the target's PIN view.
   function updateNow(row) {
-    if (!row || !updateView || !resultLine || !pinInput || !admin() || pending !== null || !window.noesisAttendanceHeaders()) return;
+    if (!row || !updateView || !resultLine || !pinInput || !admin() || pending !== null) return;
     if (row.dataset.pin === 'false') { sendUpdateNow(row.dataset.id, false); return; }
     if (row.dataset.pin !== 'true') return;
     const tile = updateView.querySelector('[data-notification-update-tile]');
@@ -307,11 +355,10 @@
     modal.querySelector(from === 'main' ? '[data-notifications-hidden-open] button' : '[data-notifications-back] button')?.focus();
   }
   async function sendUpdateNow(id, withPin) {
-    const attendanceHeaders = window.noesisAttendanceHeaders();
-    if (!id || !admin() || pending !== null || !attendanceHeaders || !resultLine) return;
+    if (!id || !admin() || pending !== null || !resultLine) return;
     if (withPin && (!updateView || updateView.hidden || !pinInput || id !== updateId)) return;
     const generation = updateGeneration;
-    const pin = withPin && pinInput ? pinInput.value : undefined;
+    let pin = withPin && pinInput ? pinInput.value : undefined;
     if (pinInput) pinInput.value = '';
     pending = id;
     sync();
@@ -320,17 +367,13 @@
     delete resultLine.dataset.ok;
     let pinRefused = false;
     try {
-      const response = await fetch(`/notifications/${encodeURIComponent(id)}/update-now`, {
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1', ...attendanceHeaders },
-        body: JSON.stringify(withPin ? { pin } : {}),
-      });
-      let answer;
-      try { answer = await response.json(); } catch (_) { answer = null; }
+      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/update-now`, withPin ? {pin} : {});
+      const {response, receipt: answer} = result;
       if (generation === updateGeneration && modal.open) {
         const readable = answer && typeof answer.line === 'string' && answer.line.trim();
-        resultLine.textContent = readable ? answer.line : 'Update now was refused';
-        resultLine.dataset.ok = String(!!readable && answer.ok === true);
+        resultLine.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : readable ? answer.line : 'Update now was refused';
+        resultLine.dataset.ok = String(!result.lapsed && response.ok && !!readable && answer.ok === true);
         resultLine.hidden = false;
         pinRefused = typeof answer?.signal === 'string' && answer.signal.startsWith('exousia-pin-');
       }
@@ -341,6 +384,7 @@
         resultLine.hidden = false;
       }
     } finally {
+      pin = '';
       pending = null;
       sync();
       if (withPin && generation === updateGeneration && modal.open && updateView && !updateView.hidden) {
