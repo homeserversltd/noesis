@@ -4,7 +4,7 @@
   if (!trigger) return;
   const opener = trigger.querySelector('button');
   const dialog = document.getElementById(opener.dataset.crownDialogOpen);
-  const form = dialog.closest('form');
+  const form = dialog.querySelector('form');
   const old = form.elements.namedItem('old_password');
   const next = form.elements.namedItem('new_password');
   const confirm = form.elements.namedItem('confirm_password');
@@ -42,6 +42,7 @@
   function close() {
     clearPasswords();
     if (dialog.open) dialog.close();
+    window.CrownModalDismiss?.reset(dialog);
   }
 
   trigger.addEventListener('click', () => {
@@ -49,19 +50,14 @@
     clearPasswords();
     feedback.textContent = '';
     dialog.showModal();
-    document.body.classList.add('crown-dialog-open');
     old.focus();
   });
   dismiss.forEach(button => button.addEventListener('click', close));
-  dialog.addEventListener('cancel', event => {
-    event.preventDefault();
-    if (!saving) close();
-  });
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     clearPasswords();
     feedback.textContent = '';
-    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
+    window.CrownModalDismiss?.reset(dialog);
   });
   document.addEventListener('noesis:admin-exit', close);
   window.addEventListener('pagehide', close);

@@ -79,18 +79,26 @@ pub fn vault_document() -> Markup {
             link rel="icon" type="image/svg+xml" href="/static/crown/favicon.svg";
             link rel="apple-touch-icon" sizes="180x180" href="/static/crown/apple-touch-icon.png";
             link rel="stylesheet" href="/static/crown/theme.css";
+            link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
+            link rel="stylesheet" href="/static/crown/library/_pane-frame.css";
+            link rel="stylesheet" href="/static/crown/library/_bubble-card.css";
+            link rel="stylesheet" href="/static/crown/library/_card.css";
             link rel="stylesheet" href="/static/crown/library/_input.css";
             link rel="stylesheet" href="/static/crown/library/_button.css";
+            link rel="stylesheet" href="/static/app.css";
             script src="/static/crown/theme.js" defer {}
             script src="/static/vault.js" defer {}
         }
         body { main data-face-stage="vault" {
-            form data-vault-form method="post" autocomplete="off" {
-                label for="vault-password" { "Vault password" }
-                input id="vault-password" class="ui-input" type="password" autocomplete="current-password" required;
-                button type="submit" { "Unlock Vault" }
-            }
-            p data-vault-result role="status" aria-live="polite" {}
+            (PaneFrame { tone: PaneTone::Accent, body: html! {
+                (BubbleCard { title: "Unlock Vault".into(), body: html! {
+                    (Form { method_post: true, autocomplete: Some("off".into()), seats: vec![marker("data-vault-form")], body: html! {
+                        (Input { label: Some("Vault password".into()), id: Some("vault-password".into()), kind: Some("password".into()), autocomplete: Some("current-password".into()), required: true, ..Default::default() })
+                        (Button { tone: Some(ButtonTone::Primary), seats: vec![marker("data-vault-submit")], ..Button::new("Unlock Vault") })
+                    }, ..Default::default() })
+                    p data-vault-result role="status" aria-live="polite" {}
+                }, ..Default::default() })
+            }, ..Default::default() })
         } }
     } }
 }
@@ -143,8 +151,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         (notifications_indicator(&state.notifications))
                     }
                     div class="header-right" {
-                        button type="button" class="theme-button" data-theme-button data-admin-only title="Current theme: dark. Click to switch theme." { span { "dark" } }
-                        button type="button" class="admin-button" data-admin-button data-admin-state="logged-out" { "Enter Admin Mode" }
+                        (Button { button_type: true, title: Some("Current theme: dark. Click to switch theme.".into()), seats: vec![marker("data-theme-button")], ..Button::new("dark") })
+                        (Button { button_type: true, seats: vec![marker("data-admin-button"), data("data-admin-state", "logged-out".into())], ..Button::new("Enter Admin Mode") })
                     }
                 } }
                 nav class="tab-bar hidden" aria-label="HomeSI views" role="tablist" {
@@ -260,9 +268,6 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                         }, ..DriveChiplet::default()
                                     })
                                 }
-                                template data-backups-unlock-button {
-                                    (Button { button_type: true, seats: vec![marker("data-admin-only")], ..Button::new("Unlock backup drive") })
-                                }
                                 div data-backups-drive role="status" { "Loading…" }
                                 ol data-backups-guide hidden {
                                     li { "Plug a USB drive into this box." span data-guide-mark {} ul data-guide-seen {} }
@@ -292,7 +297,6 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     (box_sync_link_dialog())
                     (backups_choice_dialog())
                     (backups_pin_dialog())
-                    (backups_unlock_dialog())
                     (backups_drive_dialog())
                     section class="pane" id="pane-headless" data-pane-panel="headless" data-view-panel="headless" role="tabpanel" aria-label="Disconnected" {
                         (HeadlessDisconnect {
@@ -384,7 +388,6 @@ fn backups_drive_dialog() -> Markup {
         action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
             action("Connect this drive again", "Unlocks and reconnects this drive so your HomeServer can save copies to it.", "Unlock drive", "data-drive-unlock-row", "data-drive-unlock"),
             action("Unplug without losing files", "Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.", "Eject safely", "data-drive-eject-row", "data-drive-eject"),
-            action("Refresh drive status", "Re-checks this drive and any pending pairing requests from your HomeServer right now.", "Check now", "data-drive-refresh-row", "data-drive-check-now"),
             action("Connect to your HomeServer", "Accepts your HomeServer's request to use this drive for backups.", "Yes, Join Pool", "data-drive-pair-row", "data-drive-pair"),
         ], ..Default::default() }), ..Default::default()
     };
@@ -508,28 +511,6 @@ fn backups_pin_dialog() -> Markup {
     Dialog::new(DialogId::new("backups-pin").expect("static dialog id"),
         "Confirm drive format", DialogSize::Small, form.render())
         .with_seats(modal_seats("data-backups-pin")).render()
-}
-
-fn backups_unlock_dialog() -> Markup {
-    let form = Form {
-        method_post: true,
-        autocomplete: Some("off".into()),
-        seats: vec![marker("data-backups-unlock-form")],
-        body: html! {
-            div data-dialog-form-fields {
-                p id="backups-unlock-intro" { "Enter the password for this backup drive. It will be saved in this device's vault so it unlocks automatically on boot." }
-                (Input { label: Some("Backup drive password".into()), name: Some("passphrase".into()), kind: Some("password".into()),
-                    autocomplete: Some("off".into()), required: true, autofocus: true,
-                    aria_describedby: Some("backups-unlock-intro".into()), ..Input::default() })
-                p data-backups-unlock-feedback role="status" aria-live="polite" {}
-            }
-            (ActionRow::new(Button::dismiss("Cancel"), Button::new("Unlock")))
-        },
-        ..Default::default()
-    };
-    Dialog::new(DialogId::new("backups-unlock").expect("static dialog id"),
-        "Unlock backup drive", DialogSize::Small, form.render())
-        .with_seats(modal_seats("data-backups-unlock-dialog")).render()
 }
 
 fn confirm_dialog() -> Markup {
@@ -656,8 +637,6 @@ fn indicator_dialog() -> Markup {
                         p class="status-text" data-indicator-status data-bind="internet.status" {}
                         p data-internet-note hidden {}
                         p data-internet-signal data-admin-only data-bind="internet.signal" data-bind-show="internet.signal" hidden {}
-                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
-                            seats: vec![marker("data-internet-refresh")], ..Button::new("Refresh") })
                     }
                     div class="speed-test-section" data-admin-only {
                         (Button { button_type: true, seats: vec![marker("data-speed-test")],
@@ -1019,21 +998,20 @@ fn admin_drives() -> Markup {
     let sheet_dialog = Dialog::new(DialogId::new("admin-drive-sheet").expect("literal dialog id"), "Drive details", DialogSize::Large, html! {
         (sheet)
         div data-drive-result hidden role="status" aria-live="polite" {}
-        details data-drive-receipt hidden { summary { "Receipt" } pre {} }
     })
-        .with_seats(DialogSeats { dialog: seat("data-drive-sheet-dialog"), ..Default::default() });
+        .with_seats(modal_seats("data-drive-sheet-dialog"));
     let confirm = Dialog::new(DialogId::new("admin-drive-confirm").expect("literal dialog id"), "Confirm destructive action", DialogSize::Small, html! {
         p data-drive-confirm-prompt {}
         (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-name"), ..Default::default() })
         (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-confirm-phrase"), ..Default::default() })
         p data-drive-confirm-feedback role="status" aria-live="polite" {}
-    }).with_seats(DialogSeats { dialog: seat("data-drive-confirm"), ..Default::default() })
+    }).with_seats(modal_seats("data-drive-confirm"))
       .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-confirm-submit"), ..Default::default() },
           ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") }, Button { button_type: true, tone: Some(ButtonTone::Danger), ..Button::new("Confirm") }) });
     let unlock = Dialog::new(DialogId::new("admin-drive-unlock").expect("literal dialog id"), "Unlock backup drive", DialogSize::Small, html! {
         (Input { label: Some("Drive passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), seats: seat("data-drive-unlock-phrase"), ..Default::default() })
         p data-drive-unlock-feedback role="status" aria-live="polite" {}
-    }).with_seats(DialogSeats { dialog: seat("data-drive-unlock"), ..Default::default() })
+    }).with_seats(modal_seats("data-drive-unlock"))
       .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-unlock-submit"), ..Default::default() },
           ..ActionRow::new(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") }, Button { button_type: true, ..Button::new("Unlock") }) });
     let action = |label: &str, key: &str, danger: bool| Button { button_type: true,
@@ -1077,7 +1055,7 @@ fn power_shutdown_dialog() -> Markup {
     Dialog::new(power_shutdown_dialog_id(), "Shut down this box?", DialogSize::Small, html! {
         (Paragraph { text: "This box and its services will be unavailable until you turn it back on.".into() })
         p data-power-shutdown-feedback role="status" aria-live="polite" {}
-    }).with_seats(DialogSeats { close: vec![marker("data-modal-close")], ..Default::default() })
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .with_action_row(actions).render()
 }
 
@@ -1094,7 +1072,7 @@ fn power_reboot_dialog() -> Markup {
     Dialog::new(power_reboot_dialog_id(), "Reboot this box?", DialogSize::Small, html! {
         (Paragraph { text: "This box and its services will be temporarily unavailable while it restarts.".into() })
         p data-power-reboot-feedback role="status" aria-live="polite" {}
-    }).with_seats(DialogSeats { close: vec![marker("data-modal-close")], ..Default::default() })
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .with_action_row(actions).render()
 }
 
@@ -1124,9 +1102,9 @@ fn admin_password_dialog() -> Markup {
         Button { disabled: true, ..Button::new("Update Password") },
     );
     actions.seats.confirm.push(marker("data-admin-password-update"));
-    let dialog = Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium,
-        html! { (warning) (rows) }).with_action_row(actions);
-    Form { method_post: true, body: dialog.render(), ..Form::default() }.render()
+    let form = Form { method_post: true, body: html! { (warning) (rows) (actions) }, ..Form::default() };
+    Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium, form.render())
+        .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 
 fn wifi_dialog_id() -> DialogId {
@@ -1170,7 +1148,7 @@ fn wifi_dialog() -> Markup {
     Dialog::new(wifi_dialog_id(), "Wi-Fi", DialogSize::Medium, html! {
         div class="noesis-wifi-dialog" { (adapter) (available) (saved)
             p data-wifi-feedback role="status" aria-live="polite" {} }
-    }).render()
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 
 fn hermes_matrix_dialog_id() -> DialogId {
@@ -1227,6 +1205,7 @@ fn hermes_matrix_dialog() -> Markup {
         ..Form::default()
     };
     Dialog::new(hermes_matrix_dialog_id(), "Matrix Connection", DialogSize::Medium, form.render())
+        .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .render()
 }
 
@@ -1357,7 +1336,8 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
-    let mut dialog = Dialog::new(id, "Memory Max", DialogSize::Medium, drill_down.render());
+    let mut dialog = Dialog::new(id, "Memory Max", DialogSize::Medium, drill_down.render())
+        .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
     dialog.actions = Some(Button::dismiss("Close").render());
     dialog
 }
@@ -1422,7 +1402,7 @@ fn memory_panel(state: &Document) -> Markup {
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}
             }
         }
-    });
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
     assistant_dialog.actions = Some(ActionRow {
         seats: ActionRowSeats { confirm: vec![marker("data-memory-kanban-save")], ..Default::default() },
         ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Save") })
@@ -1507,7 +1487,7 @@ fn memory_panel(state: &Document) -> Markup {
             }
         }
         div data-memory-sheet-body {}
-    });
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
 
     let gpu = state.system.gpu.as_ref();
     let gpu_vram = state.system.gpu_vram.as_ref();
@@ -1680,7 +1660,7 @@ fn update_modals() -> Markup {
         let mut modal = Dialog::new(DialogId::new(id).expect("static dialog id"), title, size, body)
             .with_seats(DialogSeats {
                 dialog: vec![marker(hook)],
-                close: vec![marker("data-modal-close")],
+                close: vec![marker("data-noesis-dialog-close")],
                 ..Default::default()
             });
         modal.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());

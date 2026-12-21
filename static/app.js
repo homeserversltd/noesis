@@ -544,6 +544,7 @@
   function closeUpdateModal(modal, restoreFocus = true) {
     if (modal === modulesModal) closeUpdateModal(modeDeltaDialog, false);
     if (modal.open) modal.close();
+    window.CrownModalDismiss?.reset(modal);
     const trigger = updateModalTriggers.get(modal);
     if (!updateModalTriggers.delete(modal)) return;
     if (modal === modulesModal) {
@@ -559,7 +560,6 @@
       historyFilter.length = 1;
       historyFilter.disabled = true;
     }
-    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
     if (restoreFocus && !inactivityHeadless && updatesActive()) {
       // Overview may have refreshed and replaced the exact outcome button.
       const replacement = modal === historyModal && !trigger.isConnected
@@ -579,7 +579,6 @@
     if (updateModalTriggers.has(modal)) closeUpdateModal(modal, false);
     modal.showModal();
     updateModalTriggers.set(modal, trigger);
-    document.body.classList.add('crown-dialog-open');
     return true;
   }
   for (const modal of [modulesModal, modeDeltaDialog, historyModal]) {
@@ -1138,7 +1137,6 @@
         updateWatch = null;
         updateNow.removeAttribute('aria-busy');
       }
-      document.querySelectorAll('[data-secret-form] input').forEach(input => { input.value = ''; });
       document.dispatchEvent(new Event('noesis:admin-exit'));
       resetUpdateSlot(statusSlot); resetUpdateSlot(interactablesSlot);
       lastStatus = lastHistory = lastService = lastHeadline = lastWaiting = null;
@@ -1198,7 +1196,6 @@
       dialog.querySelector(dismissControl)?.click();
       if (dialog.open) dialog.close();
     }
-    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
     backdropPress = null;
   }
   document.addEventListener('pointerdown', event => {

@@ -443,12 +443,6 @@
   });
   document.addEventListener('click', event => {
     if (event.target.closest('[data-speed-test]')) { runSpeedTest(); return; }
-    const internetRefresh = event.target.closest('[data-internet-refresh]');
-    if (internetRefresh && selected === 'internet' && !busy) {
-      internetRefresh.disabled = true;
-      refresh().finally(() => { internetRefresh.disabled = false; });
-      return;
-    }
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
     selected = chip.dataset.indicator; opener = chip; generation++;

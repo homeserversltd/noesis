@@ -131,7 +131,6 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/keyman/secret", post(named_secret))
         .route("/keyman/secret/delete", post(delete_named_secret))
         .route("/notifications/{id}/accept", post(crate::notifications::accept))
-        .route("/notifications/{id}/dismiss", post(crate::notifications::dismiss))
         .route("/notifications/{id}/hide", post(crate::notifications::hide))
         .route("/notifications/{id}/unhide", post(crate::notifications::unhide))
         .route("/notifications/{id}/update-now", post(crate::notifications::update_now))

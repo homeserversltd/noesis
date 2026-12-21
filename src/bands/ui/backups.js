@@ -13,11 +13,6 @@
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
   const pinFeedback = pinForm.querySelector('[data-backups-pin-feedback]');
-  const unlockButtonTemplate = pane.querySelector('template[data-backups-unlock-button]');
-  const unlockDialog = document.querySelector('[data-backups-unlock-dialog]');
-  const unlockForm = unlockDialog.querySelector('[data-backups-unlock-form]');
-  const unlockInput = unlockForm.querySelector('input[name="passphrase"]');
-  const unlockFeedback = unlockForm.querySelector('[data-backups-unlock-feedback]');
   const driveModal = document.querySelector('[data-backups-drive-modal]');
   const chipletTemplate = pane.querySelector('template[data-backups-drive-chiplet]');
   const modalStatus = driveModal.querySelector('[data-drive-modal-status]');
@@ -217,7 +212,6 @@
     unlockAction.disabled = busy || !known;
     unlockAction.textContent = liveVerify?.checks?.unlocked === false ? 'Re-attach' : 'Unlock drive';
     driveModal.querySelector('[data-drive-eject-row]').hidden = ready !== true; ejectAction.disabled = busy;
-    driveModal.querySelector('[data-drive-refresh-row]').hidden = false;
     driveModal.querySelector('[data-drive-pair-row]').hidden = ask !== true; pairAction.disabled = busy;
   }
   function startDrivePoll() {
@@ -247,9 +241,6 @@
     generation++;
     pinInput.value = '';
     pinFeedback.textContent = '';
-    unlockInput.value = '';
-    unlockFeedback.textContent = '';
-    closeDialog(unlockDialog);
     closeDialog(pinDialog);
     closeDialog(choice);
     activeId = null; selectedDevice = null; unlockDevice = null;
@@ -396,14 +387,6 @@
     }
     busy = false; if (liveCard) displayDrive(liveCard);
   }
-  unlockForm.addEventListener('submit', event => {
-    event.preventDefault();
-    if (!unlockDialog.open || !viewActive() || !unlockDevice || busy || !headers()) { unlockInput.value = ''; return; }
-    const body = JSON.stringify({device: unlockDevice, passphrase: unlockInput.value});
-    unlockInput.value = '';
-    unlockFeedback.textContent = '';
-    void unlockDrive(body, true);
-  });
   function pairFeedback(text) {
     feedback.textContent = text;
     if (driveModal.open) modalStatus.textContent = text;
@@ -946,7 +929,6 @@
     activeId = liveAsks[0].id; selectedDevice = selectedDrive?.device || null;
     void pairYes(false);
   });
-  driveModal.querySelector('[data-drive-check-now]').addEventListener('click', () => { void refreshDrive(); void refreshAsks(); });
   driveModal.addEventListener('close', () => {
     if (driveModal.open) return;
     clearInterval(pollTimer); pollTimer = null; passphraseInput.value = ''; passphraseBox.hidden = true;
@@ -958,10 +940,6 @@
   wireDismiss(driveModal, () => closeDialog(driveModal));
   wireDismiss(pinDialog, clearDialogs);
   wireDismiss(choice, clearDialogs);
-  wireDismiss(unlockDialog, clearDialogs);
-  unlockDialog.addEventListener('close', () => {
-    if (!unlockDialog.open) { unlockInput.value = ''; unlockFeedback.textContent = ''; }
-  });
   pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
   document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });
   new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); leaveDrive(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});

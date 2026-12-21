@@ -77,7 +77,7 @@
   function close() {
     reset();
     if (dialog.open) dialog.close();
-    if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
+    window.CrownModalDismiss?.reset(dialog);
   }
 
   opener.addEventListener('click', async () => {
@@ -86,17 +86,12 @@
     const turn = generation;
     status.textContent = 'Loading Matrix connection…';
     dialog.showModal();
-    document.body.classList.add('crown-dialog-open');
     void readExplanation(turn);
     const loaded = await readStatus(turn, true);
     if (current(turn)) setEditable(loaded);
   });
   dialog.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) close();
-  });
-  dialog.addEventListener('cancel', event => {
-    event.preventDefault();
-    close();
   });
   dialog.addEventListener('close', () => {
     if (!dialog.open) close();

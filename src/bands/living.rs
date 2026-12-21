@@ -110,12 +110,10 @@ pub struct Forge {
     pub token_present: Option<bool>,
     pub reachable: Option<bool>,
     pub summary: String,
-    pub chip_class: String,
 }
 impl Forge {
     fn unavailable() -> Self {
-        Self { token_present: None, reachable: None, summary: "HomeServer Forgejo unavailable".into(),
-            chip_class: "indicator error forge-indicator".into() }
+        Self { token_present: None, reachable: None, summary: "HomeServer Forgejo unavailable".into() }
     }
 }
 #[derive(Clone, Serialize, PartialEq)]
@@ -584,9 +582,7 @@ async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
             (false, true) => "git.home.arpa is reachable; no token saved",
             (false, false) => "No token saved; git.home.arpa is unreachable",
         };
-        let chip = if token_present && reachable { "ok" } else { "warn" };
-        Ok::<_, String>(Forge { token_present: Some(token_present), reachable: Some(reachable), summary: summary.into(),
-            chip_class: format!("indicator {chip} forge-indicator") })
+        Ok::<_, String>(Forge { token_present: Some(token_present), reachable: Some(reachable), summary: summary.into() })
     }.await;
     // A read projects posture only, never a raw response or diagnostic body.
     result.unwrap_or_else(|_| Forge::unavailable())

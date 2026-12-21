@@ -106,6 +106,7 @@
     previewRow?.(); previewRow = null;
     for (const dialog of [assistantDialog, saveDialog]) {
       if (dialog.open) dialog.close();
+      window.CrownModalDismiss?.reset(dialog);
     }
   }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
@@ -1038,7 +1039,10 @@ ${napFilterInput.value}`;
   });
   for (const [dialog, opener] of [[assistantDialog, assistantOpen], [saveDialog], [memoryMaxDialog, memoryMaxOpen]]) {
     dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) dialog.close(); });
-    if (opener) dialog.addEventListener('close', () => { if (active() && !dialog.open && !opener.closest('[hidden]')) opener.focus(); });
+    dialog.addEventListener('close', () => {
+      window.CrownModalDismiss?.reset(dialog);
+      if (opener && active() && !dialog.open && !opener.closest('[hidden]')) opener.focus();
+    });
   }
   hermesToggle.addEventListener('change', setHermesBrain);
   assistantDialog.addEventListener('close', () => {

@@ -132,16 +132,25 @@
   }
   open.querySelector('button').addEventListener('click', () => {
     if (!admin() || dialog.open || busy) return;
-    const turn = ++epoch; feedback.textContent = ''; clearJoin(); dialog.showModal();
-    document.body.classList.add('crown-dialog-open'); void load(turn);
+    const turn = ++epoch; feedback.textContent = ''; clearJoin(); dialog.showModal(); void load(turn);
   });
   q('[data-wifi-rescan]').addEventListener('click', () => { if (!busy && dialog.open) void load(epoch); });
   q('[data-wifi-join-cancel]').addEventListener('click', clearJoin);
   q('[data-wifi-join-submit]').addEventListener('click', () => { if (selected) void perform('/wifi/connect', {ssid:selected, password:password.value}, false); });
-  function close() { ++epoch; clearJoin(); if (dialog.open) dialog.close(); if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open'); }
+  function close() {
+    ++epoch;
+    clearJoin();
+    if (dialog.open) dialog.close();
+    window.CrownModalDismiss?.reset(dialog);
+  }
   dialog.addEventListener('click', event => { if (event.target.closest('[data-modal-dismiss]')) close(); });
-  dialog.addEventListener('cancel', event => { event.preventDefault(); close(); });
-  dialog.addEventListener('close', () => { if (!dialog.open) { clearJoin(); ++epoch; } });
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) {
+      clearJoin();
+      ++epoch;
+      window.CrownModalDismiss?.reset(dialog);
+    }
+  });
   document.addEventListener('noesis:admin-exit', () => { close(); open.hidden = true; ethernetConnected = false; });
   document.addEventListener('noesis:subtab', event => { if (event.detail.scope === 'admin' && event.detail.id === 'system' && admin()) void refreshVisibility(); });
   new MutationObserver(() => { if (admin()) void refreshVisibility(); else { ++epoch; open.hidden = true; ethernetConnected = false; } }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});

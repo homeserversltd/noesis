@@ -39,13 +39,15 @@
       if (!admin() || dialog.open) return;
       if (!busy) feedback.textContent = '';
       dialog.showModal();
-      document.body.classList.add('crown-dialog-open');
     });
     dialog.querySelectorAll('[data-modal-dismiss]').forEach(button => {
       button.addEventListener('click', () => { if (dialog.open) dialog.close(); });
     });
     dialog.addEventListener('close', () => {
-      if (!document.querySelector('dialog[open]')) document.body.classList.remove('crown-dialog-open');
+      epoch++;
+      setBusy(false);
+      feedback.textContent = '';
+      window.CrownModalDismiss?.reset(dialog);
     });
 
     confirm.addEventListener('click', async () => {
@@ -70,7 +72,7 @@
       } catch (_) {
         report('Could not confirm the power request. Check this box before retrying.');
       } finally {
-        if (!accepted) setBusy(false);
+        if (!accepted && turn === epoch) setBusy(false);
       }
     });
   }
@@ -78,9 +80,11 @@
   new MutationObserver(() => {
     if (admin()) return;
     epoch++;
+    setBusy(false);
     for (const {dialog, feedback} of actions) {
       if (dialog.open) dialog.close();
       feedback.textContent = '';
+      window.CrownModalDismiss?.reset(dialog);
     }
   }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
 })();

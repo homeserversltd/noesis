@@ -142,7 +142,7 @@ pub fn modal(state: &Notifications) -> Markup {
                 p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
                 @for row in &state.rows { (notification(Some(row), false)) }
             }
-            div data-notifications-hidden-open data-admin-only { (button(&state.hidden_label)) }
+            div data-notifications-hidden-open data-bind-hide="notifications.hidden_empty" hidden[state.hidden_empty] data-admin-only { (button(&state.hidden_label)) }
             span hidden data-notifications-hidden-label data-bind="notifications.hidden_label" { (&state.hidden_label) }
         }
         div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
@@ -344,10 +344,7 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
     update_answer(status, ok, &signal, &state, &line)
 }
 pub async fn accept(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
-    action(machine, id, "accept", headers, body).await
-}
-pub async fn dismiss(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
-    action(machine, id, "dismiss", headers, body).await
+    action(machine, id, headers, body).await
 }
 pub async fn hide(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
     visibility(machine, id, "hide", headers).await
@@ -378,7 +375,7 @@ async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: He
         }
     }
 }
-async fn action(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap, body: Bytes) -> Response {
+async fn action(machine: Arc<Machine>, id: String, headers: HeaderMap, body: Bytes) -> Response {
     // This is explicit face intent, not a credential. Caduceus alone admits
     // the administrative act using its existing attendance/PIN mechanism.
     if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
@@ -391,27 +388,22 @@ async fn action(machine: Arc<Machine>, id: String, action: &str, headers: Header
         Ok(value) if Value::is_object(&value) => value,
         _ => return refusal(StatusCode::BAD_REQUEST, "link-up-request-invalid"),
     };
-    let (path, payload) = if action == "accept" {
-        input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
-        ("/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id", serde_json::to_vec(&input).expect("JSON notification request"))
-    } else if action == "dismiss" {
-        ("/api/v1/appliance/household-notification-ledger/retire-one-household-notification-from-view-by-its-id", serde_json::to_vec(&json!({"id": id})).expect("JSON notification request"))
-    } else {
-        ("/api/v1/appliance/household-notification-ledger/act-on-one-pending-household-notification-by-its-id-and-verb", serde_json::to_vec(&json!({"id": id, "verb": action, "fields": input})).expect("JSON notification request"))
-    };
+    input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
+    let path = "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id";
+    let payload = serde_json::to_vec(&input).expect("JSON notification request");
     let started = std::time::Instant::now();
     let result = machine.client.request(Method::POST, path, Some(payload), &headers).await;
     match result {
         Ok(reply) => {
             let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
             // One bounded deed, no request/reply body, name, id or diagnostic.
-            eprintln!("noesis who=owner verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
+            eprintln!("noesis who=owner verb=accept target=notifications outcome={} accepted={} duration_ms={} signal={}", reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
             machine.refresh_notifications();
             // Preserve the caller-owned receipt and all additive fields on its round trip.
             (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
         }
         Err(_) => {
-            eprintln!("noesis who=owner verb={} target=notifications outcome=unavailable duration_ms={} signal=notification-unavailable", action, started.elapsed().as_millis());
+            eprintln!("noesis who=owner verb=accept target=notifications outcome=unavailable duration_ms={} signal=notification-unavailable", started.elapsed().as_millis());
             refusal(StatusCode::SERVICE_UNAVAILABLE, "link-up-unavailable")
         }
     }

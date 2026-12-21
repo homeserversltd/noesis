@@ -6,6 +6,7 @@
   if (!app || !modal || !opener) return;
   const list = modal.querySelector('[data-notifications-list]');
   const hiddenList = modal.querySelector('[data-notifications-hidden-list]');
+  const hiddenOpen = modal.querySelector('[data-notifications-hidden-open]');
   const mainView = modal.querySelector('[data-notifications-view="main"]');
   const hiddenView = modal.querySelector('[data-notifications-view="hidden"]');
   const updateView = modal.querySelector('[data-notifications-view="update"]');
@@ -394,6 +395,7 @@
   }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
   document.addEventListener('noesis:projected', () => {
     sync();
+    if (hiddenOpen?.hidden && !hiddenView.hidden) showHidden(false);
     const label = modal.querySelector('[data-notifications-hidden-label]');
     const button = modal.querySelector('[data-notifications-hidden-open] button');
     if (label && button && label.textContent) button.textContent = label.textContent;

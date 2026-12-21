@@ -2,7 +2,9 @@
   const form = document.querySelector('[data-vault-form]');
   if (!form) return;
   const field = form.querySelector('#vault-password');
-  const button = form.querySelector('button');
+  // The kit's submit button omits type; make its native default explicit for the selector.
+  form.querySelector('[data-vault-submit]').type = 'submit';
+  const button = form.querySelector('button[type="submit"]');
   const result = document.querySelector('[data-vault-result]');
   form.addEventListener('submit', async event => {
     event.preventDefault();

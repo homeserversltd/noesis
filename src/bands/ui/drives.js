@@ -63,7 +63,13 @@
     return [...g.found].some(k => g.byKey.get(k)?.partlabel === 'homeserver-backup-nas');
   }
   function scrub(dialog) { if (dialog) dialog.querySelectorAll('input').forEach(input => { input.value = ''; }); }
-  function closeDialog(dialog) { if (!dialog) return; scrub(dialog); if (dialog.open) dialog.close(); dialog.remove(); }
+  function closeDialog(dialog) {
+    if (!dialog) return;
+    scrub(dialog);
+    if (dialog.open) dialog.close();
+    window.CrownModalDismiss?.reset(dialog);
+    dialog.remove();
+  }
   function clearAll() { epoch++; clearTimeout(timer); timer = null; closeDialog(child); child = null; closeDialog(sheet); sheet = null; selected = null; }
   function openDialog(name) {
     const dialog = clone(name);
@@ -73,8 +79,13 @@
         if (dialog === sheet) clearAll(); else { closeDialog(dialog); if (child === dialog) child = null; }
       }
     });
-    dialog.addEventListener('cancel', event => { event.preventDefault(); if (dialog === sheet) clearAll(); else { closeDialog(dialog); if (child === dialog) child = null; } });
-    dialog.addEventListener('close', () => { scrub(dialog); if (dialog === sheet) { sheet = null; selected = null; epoch++; } if (dialog === child) child = null; dialog.remove(); });
+    dialog.addEventListener('close', () => {
+      scrub(dialog);
+      window.CrownModalDismiss?.reset(dialog);
+      if (dialog === sheet) { sheet = null; selected = null; epoch++; }
+      if (dialog === child) child = null;
+      dialog.remove();
+    });
     dialog.showModal();
     return dialog;
   }
