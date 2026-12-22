@@ -14,7 +14,6 @@
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const kanban = panel.querySelector('[data-memory-kanban]');
   const kanbanStatus = panel.querySelector('[data-memory-kanban-status]');
-  const kanbanDialogStatus = kanban.querySelector('[data-memory-kanban-dialog-status]');
   const kanbanFeedback = kanban.querySelector('[data-memory-kanban-feedback]');
   const kanbanChoices = [...kanban.querySelectorAll('input[name="kanban-manager"]')];
   const revision = panel.querySelector('[data-memory-revision]');
@@ -145,7 +144,7 @@
     if (typeof state.routine_enabled === 'boolean') details.push(`HomeSI automation ${state.routine_enabled ? 'on' : 'off'}`);
     const status = state.position === 'mixed' ? 'Mixed — choose a mode and Save to reconcile.'
       : `${names[state.position]}${details.length ? ` · ${details.join(' · ')}` : ''}`;
-    setText(kanbanStatus, status); setText(kanbanDialogStatus, status);
+    setText(kanbanStatus, status);
     return true;
   }
   function syncKanban() {
@@ -166,7 +165,9 @@
         kanbanPosition = null;
         kanbanChoices.forEach(choice => { choice.checked = false; });
         setText(kanbanStatus, 'Task board status is unavailable.');
-        setText(kanbanDialogStatus, 'Task board status is unavailable.');
+        setText(kanbanFeedback, 'Task board status is unavailable.');
+      } else if (kanbanFeedback.textContent === 'Task board status is unavailable.') {
+        setText(kanbanFeedback, '');
       }
       syncActions(); syncKanban();
     } finally {
@@ -306,7 +307,7 @@ ${napFilterInput.value}`;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
 
-    let status = hermesReading ? 'Checking which model your assistant uses…' : 'Assistant model status is unavailable.';
+    let status = hermesReading ? 'Checking which model your assistant uses…' : 'Assistant status is unavailable.';
     if (hermesBrain) {
       const {provider, model, brain_slot_model} = hermesBrain;
       const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' / ');

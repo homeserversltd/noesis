@@ -1376,6 +1376,7 @@ fn memory_panel(state: &Document) -> Markup {
         ..Default::default()
     };
     let hermes_brain = Switch { label: "Use local model from BRAIN slot".into(), disabled: true,
+        description: Some("Manual switch — never falls back automatically.".into()),
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
     let hermes_restart = Checkbox { label: "Restart assistant after switching".into(), checked: true, disabled: true,
         seats: vec![marker("data-memory-hermes-restart")], ..Default::default() };
@@ -1390,23 +1391,21 @@ fn memory_panel(state: &Document) -> Markup {
     };
     let mut assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
         div class="ux-stack" {
-            h3 { "Assistant model" }
-            p { "Choose whether your assistant uses your cloud provider or the local model loaded in your BRAIN slot. Switching is always manual — it never falls back automatically." }
             (hermes_brain)
             (hermes_restart)
-            p { "Applies the model change right away to active chats." }
             p data-memory-hermes-dialog-status role="status" { "Checking which model your assistant uses…" }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
             section data-memory-kanban {
-                h3 { "Task board automation" }
-                p { "Controls automation for the Kanban board in Hermes Dashboard. " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" } }
-                p data-memory-kanban-dialog-status role="status" aria-live="polite" { "Checking…" }
+                div class="memory-kanban-head" {
+                    h3 { "Task board automation" }
+                    a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" }
+                }
                 (Choice {
                     name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
                     options: vec![
-                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a task card changes, without background polling.".into(), ..Default::default() },
-                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's built-in gateway dispatcher on a periodic tick.".into(), ..Default::default() },
-                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Leaves task cards manual until you run them yourself.".into(), ..Default::default() },
+                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a card changes.".into(), ..Default::default() },
+                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's gateway dispatcher on a timer.".into(), ..Default::default() },
+                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Task cards stay manual.".into(), ..Default::default() },
                     ], ..Default::default()
                 })
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}

@@ -82,6 +82,16 @@ body:has(dialog:modal) { overflow: hidden; }
 [data-memory-hermes-dialog-feedback]:empty, [data-memory-nap-feedback]:empty,
 [data-memory-kanban-feedback]:empty { display: none; }
 #memory-assistant-dialog, #memory-max-dialog { overflow-wrap: anywhere; }
+#memory-assistant-dialog .ux-stack { gap: var(--theme-spacing-sm); }
+#memory-assistant-dialog :is(p, h3) { margin: 0; }
+#memory-assistant-dialog .memory-kanban-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--theme-spacing-sm);
+  flex-wrap: wrap;
+  margin-block-start: var(--theme-spacing-sm);
+}
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
 #memory-max-dialog:has([data-memory-nap-view="filter"]:not([hidden])) > .crown-dialog__actions { display: none; }
 #memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }
