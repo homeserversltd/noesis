@@ -1112,7 +1112,10 @@ fn admin_password_dialog() -> Markup {
         Button { disabled: true, ..Button::new("Update Password") },
     );
     actions.seats.confirm.push(marker("data-admin-password-update"));
-    let form = Form { method_post: true, body: html! { (warning) (rows) (actions) }, ..Form::default() };
+    let form = Form { method_post: true, body: html! {
+        div data-dialog-form-fields { (warning) (rows) }
+        (actions)
+    }, ..Form::default() };
     Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
