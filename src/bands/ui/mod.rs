@@ -6,6 +6,7 @@ use xenia_kit::ux::{ActionRow, ActionRowSeats, Badge, Button, ButtonTone, Checkb
 use xenia_kit::composite::{BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble, EmptyState, MarkTone, RoleMark, ScaleTone, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats, StatTiles, StatusMark, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards};
 use xenia_kit::composite::{BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, InlineControlRow, LineChart, LineChartSeats, ManagedRow, ManagedRowSeats, ManagedRows, PaneFrame, PaneTone};
 use xenia_kit::composite::{HeadlessDisconnect, HeadlessDisconnectSeats};
+use xenia_kit::composite::DangerCallout;
 use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, DriveOverviewCard, DriveOverviewCardSeats, ExplainedActionList, ExplainedActionListSeats, ExplainedActionRow, ExplainedActionRowSeats, DetailSheet, StepStrip, StepStripSeats, StepItem, StepState};
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
@@ -497,15 +498,19 @@ fn backups_pin_dialog() -> Markup {
         seats: vec![marker("data-backups-pin-form")],
         body: html! {
             div data-dialog-form-fields {
-                p id="backups-pin-intro" { "This drive will be erased and formatted for your backup. Enter your PIN to continue." }
+                (DangerCallout { title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
+                    body: "Formatting erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
+                    meta: vec![html! { p data-backups-pin-drive {} }, html! { p data-backups-pin-state {} }], ..DangerCallout::default() })
                 (Input { label: Some("PIN".into()), name: Some("pin".into()), kind: Some("password".into()), compact: true,
                     autocomplete: Some("off".into()), required: true, autofocus: true,
-                    aria_describedby: Some("backups-pin-intro".into()), ..Input::default() })
+                    aria_describedby: None, ..Input::default() })
+                (Checkbox { label: "I understand everything on this drive will be permanently erased.".into(),
+                    name: Some("confirm-erase".into()), seats: vec![marker("data-backups-pin-ack")], ..Checkbox::default() })
                 p data-backups-pin-feedback role="status" aria-live="polite" {}
             }
             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
                 ..ActionRow::new(Button::dismiss("Cancel"), Button { button_type: true,
-                    tone: Some(ButtonTone::Danger), ..Button::new("Format & Pair") }) })
+                    tone: Some(ButtonTone::Danger), disabled: true, seats: vec![marker("data-backups-pin-submit")], ..Button::new("Erase, Format & Pair") }) })
         },
         ..Default::default()
     };
@@ -1009,6 +1014,9 @@ fn admin_drives() -> Markup {
     })
         .with_seats(modal_seats("data-drive-sheet-dialog"));
     let confirm = Dialog::new(DialogId::new("admin-drive-confirm").expect("literal dialog id"), "Confirm destructive action", DialogSize::Small, html! {
+        (DangerCallout { title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
+            body: "This erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
+            meta: vec![html! { p data-drive-confirm-target {} }], ..DangerCallout::default() })
         p data-drive-confirm-prompt {}
         (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-name"), ..Default::default() })
         (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-phrase"), ..Default::default() })

@@ -15,6 +15,10 @@
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
   const pinFeedback = pinForm.querySelector('[data-backups-pin-feedback]');
+  const pinDrive = pinDialog.querySelector('[data-backups-pin-drive]');
+  const pinState = pinDialog.querySelector('[data-backups-pin-state]');
+  const pinAck = pinDialog.querySelector('[data-backups-pin-ack] input[type="checkbox"]');
+  const pinSubmit = pinDialog.querySelector('[data-backups-pin-submit]');
   const driveModal = document.querySelector('[data-backups-drive-modal]');
   const chipletTemplate = pane.querySelector('template[data-backups-drive-chiplet]');
   const modalStatus = driveModal.querySelector('[data-drive-modal-status]');
@@ -28,6 +32,8 @@
   let unlockDevice = null;
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
   let pickerResolve = null, refreshBusy = false;
+  function syncPinSubmit() { if (pinSubmit) pinSubmit.disabled = busy || !pinAck?.checked; }
+  pinAck?.addEventListener('change', syncPinSubmit);
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
   const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
   const boxNode = pane.querySelector('[data-backups-node="box"]');
@@ -297,6 +303,8 @@
     generation++;
     pinInput.value = '';
     pinFeedback.textContent = '';
+    if (pinAck) pinAck.checked = false;
+    syncPinSubmit();
     closeDialog(pinDialog);
     finishDriveChoice(null);
     activeId = null; selectedDevice = null; unlockDevice = null;
@@ -483,6 +491,15 @@
         });
         choice.showModal();
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
+        const item = (Array.isArray(liveCard?.candidates) ? liveCard.candidates : []).find(candidate => candidate.device === selectedDevice);
+        if (pinDrive) pinDrive.textContent = item ? `Drive: ${item.model || 'USB drive'} · ${item.device} · ${sizeText(item.sizeBytes)}`
+          : selectedDevice ? `Drive: ${selectedDevice}` : 'Drive: Selected USB drive';
+        if (pinState) pinState.textContent = signal === 'nas-drive-not-blank' || item?.blank === false
+          ? 'State: Has existing files — ALL files will be erased'
+          : item?.blank === true ? 'State: Blank drive — will be initialized and formatted'
+            : 'State: Will be erased and formatted for backup';
+        if (pinAck) pinAck.checked = false;
+        syncPinSubmit();
         pinInput.value = ''; pinFeedback.textContent = ''; pinDialog.showModal(); pinInput.focus();
       } else {
         const observed = await refreshDrive();
@@ -495,14 +512,19 @@
       if (turn === generation && viewActive()) pairFeedback(observed.card?.lastCopy != null && observed.verify?.legit === true
         ? 'This drive has a copy record; pairing could not be confirmed.' : 'Pairing could not be confirmed. Check again.');
     }
-    finally { busy = false; }
+    finally { busy = false; syncPinSubmit(); }
   }
   pinForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (!pinDialog.open || !viewActive() || !activeId || busy) { pinInput.value = ''; return; }
+    if (!pinAck?.checked) {
+      pinInput.value = '';
+      pinFeedback.textContent = 'Check the box to confirm you understand all data will be permanently erased.';
+      return;
+    }
     const turn = generation;
     let pin = pinInput.value;
-    pinInput.value = ''; busy = true;
+    pinInput.value = ''; busy = true; syncPinSubmit();
     try {
       const result = await attendedPost('/exousia/verify', {pin});
       const {response, receipt: answer} = result;
@@ -513,7 +535,7 @@
       closeDialog(pinDialog); busy = false;
       await pairYes(true);
     } catch (_) { if (turn === generation) pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; }
-    finally { pin = ''; pinInput.value = ''; busy = false; }
+    finally { pin = ''; pinInput.value = ''; busy = false; if (pinAck) pinAck.checked = false; syncPinSubmit(); }
   });
 
   function wireBoxSync() {
@@ -1009,6 +1031,7 @@
   });
   wireDismiss(driveModal, () => closeDialog(driveModal));
   wireDismiss(pinDialog, clearDialogs);
+  pinDialog.addEventListener('close', () => { if (!pinDialog.open) { if (pinAck) pinAck.checked = false; syncPinSubmit(); } });
   wireDismiss(choice, clearDialogs);
   pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
   document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });

@@ -4,7 +4,7 @@ use maud::{html, Markup};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
-use xenia_kit::{composite::{NotificationTile, NotificationTileSeats, NoticeTone}, fragment::DataSeat, ux::{Button, ButtonTone, Dialog, DialogId, DialogSeats, DialogSize, Size}, Render};
+use xenia_kit::{composite::{DangerCallout, DangerCalloutSeats, NotificationTile, NotificationTileSeats, NoticeTone}, fragment::DataSeat, ux::{Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize, Size}, Render};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Name { pub name: String }
@@ -178,6 +178,14 @@ fn update_tile() -> Markup {
         ..Default::default()
     };
     let fields = html! {
+        (DangerCallout { title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
+            body: "Formatting erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
+            meta: vec![html! { p data-notification-pair-drive {} }, html! { p data-notification-pair-state {} }],
+            hidden: true, seats: DangerCalloutSeats { root: vec![marker("data-notification-pair-danger")], ..Default::default() } })
+        div data-notification-pair-ack-wrap hidden {
+            (Checkbox { label: "I understand everything on this drive will be permanently erased.".into(),
+                name: Some("confirm-erase".into()), seats: vec![marker("data-notification-pair-ack")], ..Checkbox::default() })
+        }
         form data-notification-pin data-admin-only method="post" {
             label class="ui-input-label" {
                 span data-notification-pin-label {}

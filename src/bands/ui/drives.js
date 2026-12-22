@@ -331,6 +331,7 @@
     if (child) closeDialog(child);
     child = openDialog('drive-confirm-dialog');
     const dialog = child, selectedName = row.name, token = epoch;
+    text(dialog, '[data-drive-confirm-target]', `Target: /dev/${selectedName} — ${name === 'wipe' ? 'ALL data will be wiped and cannot be recovered.' : 'ALL data will be erased to prepare this drive as backup.'}`);
     text(dialog, '[data-drive-confirm-prompt]', `Type ${selectedName} and enter the skeleton key to ${name === 'wipe' ? 'wipe this drive' : 'arm it as NAS backup'}. This erases data.`);
     const submit = dialog.querySelector('[data-drive-confirm-submit]');
     async function confirm() {

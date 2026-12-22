@@ -13,6 +13,11 @@
   const resultLine = modal.querySelector('[data-notification-result]');
   const pinForm = updateView?.querySelector('form[data-notification-pin]');
   const pinInput = pinForm?.querySelector('input[name="pin"]');
+  const pairDanger = updateView?.querySelector('[data-notification-pair-danger]');
+  const pairAckWrap = updateView?.querySelector('[data-notification-pair-ack-wrap]');
+  const pairAck = updateView?.querySelector('[data-notification-pair-ack] input[type="checkbox"]');
+  const pairDrive = updateView?.querySelector('[data-notification-pair-drive]');
+  const pairState = updateView?.querySelector('[data-notification-pair-state]');
   let updateId = null;
   let updateFrom = 'main';
   let updateMode = 'update';
@@ -64,6 +69,11 @@
     updateMode = 'update';
     pairDevice = null;
     pairDeviceId = null;
+    if (pairDanger) pairDanger.hidden = true;
+    if (pairAckWrap) pairAckWrap.hidden = true;
+    if (pairAck) pairAck.checked = false;
+    if (pairDrive) pairDrive.textContent = '';
+    if (pairState) pairState.textContent = '';
     if (pinInput) pinInput.value = '';
     if (resultLine) {
       resultLine.hidden = true;
@@ -80,6 +90,11 @@
     pendingButton = id === null ? null : button;
   }
   const refresh = () => document.dispatchEvent(new Event('noesis:refresh'));
+  function syncPairConfirm() {
+    const confirm = updateView?.querySelector('[data-notification-pin-confirm]');
+    if (confirm && updateMode === 'pair') confirm.disabled = !admin() || pending !== null || !pairAck?.checked;
+  }
+  pairAck?.addEventListener('change', syncPairConfirm);
   function sync() {
     modal.querySelectorAll('[data-notification-act], [data-notification-hide]').forEach(button => {
       const loading = pending !== null && button === pendingButton;
@@ -101,6 +116,7 @@
       if (loading) confirm.setAttribute('aria-busy', 'true');
       else confirm.removeAttribute('aria-busy');
     }
+    syncPairConfirm();
   }
   function open() {
     if (modal.open) return;
@@ -161,7 +177,14 @@
       : 'This drive will be formatted for your backup. Type your PIN to go on.';
     label.textContent = 'PIN';
     const confirm = tile.querySelector('[data-notification-pin-confirm]');
-    if (confirm) { confirm.textContent = 'Yes'; confirm.setAttribute('aria-label', 'Yes'); }
+    if (pairDanger) pairDanger.hidden = false;
+    if (pairAckWrap) pairAckWrap.hidden = false;
+    if (pairAck) pairAck.checked = false;
+    if (pairDrive) pairDrive.textContent = `Drive: ${device || 'Selected USB drive'}`;
+    if (pairState) pairState.textContent = signal === 'nas-drive-not-blank'
+      ? 'State: Has existing files — ALL files will be erased' : 'State: Will be erased and formatted for backup';
+    if (confirm) { confirm.textContent = 'Erase, Format & Pair'; confirm.setAttribute('aria-label', 'Erase, Format & Pair'); }
+    syncPairConfirm();
     showView('update');
     pinInput.focus();
   }
@@ -235,6 +258,12 @@
   async function confirmPair(activeButton = null) {
     if (!updateId || updateMode !== 'pair' || !admin() || pending !== null || !pinInput || !resultLine || updateView.hidden) {
       if (pinInput) pinInput.value = '';
+      return;
+    }
+    if (!pairAck?.checked) {
+      pinInput.value = '';
+      resultLine.textContent = 'Check the box to confirm you understand all data will be permanently erased.';
+      resultLine.hidden = false;
       return;
     }
     const id = updateId, generation = updateGeneration;
@@ -346,6 +375,7 @@
     clearUpdate();
     const confirm = tile.querySelector('[data-notification-pin-confirm]');
     if (confirm) confirm.textContent = 'Update now';
+    sync();
     updateId = row.dataset.id;
     updateFrom = row.closest('[data-notifications-hidden-list]') ? 'hidden' : 'main';
     ['tag', 'title', 'body'].forEach(name => {
