@@ -193,6 +193,9 @@
   const breakerSummary = breakerFrame.querySelector('.ui-update-safe-breaker__summary');
   breakerSummary.setAttribute('aria-live', 'polite');
   const modeDeltaDialog = document.querySelector('[data-update-mode-delta-dialog]');
+  const modeGuideWrap = modeDeltaDialog.querySelector('[data-update-mode-guide-wrap]');
+  const modeGuideLink = modeDeltaDialog.querySelector('[data-update-mode-guide-link]');
+  let modeGuideTurn = 0;
   let updatesGeneration = 0;
   let lastStatus = null, lastHistory = null, lastService = null, lastHeadline = null, lastWaiting = null;
   let statusActionBusy = false, statusReady = false, timerEnabled = null;
@@ -568,8 +571,29 @@
   const updateModalTriggers = new Map();
   let modulesTurn = 0, modulesLoading = false, moduleSaving = false, historyView = null;
   const updateModalActive = modal => modal.open && updatesActive();
+  function resetModeGuide() {
+    modeGuideTurn++;
+    modeGuideWrap.hidden = true;
+    modeGuideLink.setAttribute('href', '#');
+  }
+  async function loadModeGuide() {
+    resetModeGuide();
+    const turn = modeGuideTurn;
+    try {
+      const response = await fetch('/api/update/mode-guide', { cache: 'no-store', redirect: 'error' });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (turn !== modeGuideTurn || !modeDeltaDialog.open || !updatesActive()) return;
+      if (typeof data?.url !== 'string' || !/^(?:\/|https?:\/\/)/.test(data.url)) return;
+      modeGuideLink.setAttribute('href', data.url);
+      modeGuideWrap.hidden = false;
+    } catch (_) {
+      // Leave the guide hidden when its address is unavailable.
+    }
+  }
   function closeUpdateModal(modal, restoreFocus = true) {
     if (modal === modulesModal) closeUpdateModal(modeDeltaDialog, false);
+    if (modal === modeDeltaDialog) resetModeGuide();
     if (modal.open) modal.close();
     window.CrownModalDismiss?.reset(modal);
     const trigger = updateModalTriggers.get(modal);
@@ -622,7 +646,9 @@
     opener.setAttribute('aria-haspopup', 'dialog');
     opener.setAttribute('aria-controls', modal.id);
   }
-  modulesInfo.addEventListener('click', () => openUpdateModal(modeDeltaDialog, modulesInfo));
+  modulesInfo.addEventListener('click', () => {
+    if (openUpdateModal(modeDeltaDialog, modulesInfo)) loadModeGuide();
+  });
   function closeUpdateDialogs() {
     closeUpdateModal(modulesModal, false);
     closeUpdateModal(historyModal, false);

@@ -13,6 +13,7 @@ use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, P
 use xenia_kit::present::Paragraph;
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
+use xenia_kit::composite::{UpdateModeDelta, UpdateModeDeltaSeats};
 use xenia_kit::Render;
 use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 
@@ -1670,25 +1671,15 @@ fn update_modals() -> Markup {
             p data-update-modules-feedback role="status" {}
         }
     });
-    let delta = dialog("update-mode-delta", "Safe mode vs Developer mode", DialogSize::Small, "data-update-mode-delta-dialog", html! {
-        div class="update-mode-delta__comparison" {
-            section {
-                h3 { "Safe mode" }
-                ul {
-                    li { "Core updates follow the signed Fire Seal, an approved set of releases." }
-                    li { "Failed updates roll back automatically." }
-                    li { "External packages wait 7 days after release." }
-                }
-            }
-            section {
-                h3 { "Developer mode" }
-                ul {
-                    li { "Modules take their newest release right away." }
-                    li { "Failed updates do not roll back automatically." }
-                    li { "External packages update immediately." }
-                }
-            }
-        }
+    let delta = dialog("update-mode-delta", "Safe mode vs Developer mode", DialogSize::Medium, "data-update-mode-delta-dialog", html! {
+        (UpdateModeDelta {
+            manual_url: None,
+            seats: UpdateModeDeltaSeats {
+                guide_wrap: vec![marker("data-update-mode-guide-wrap")],
+                guide_link: vec![marker("data-update-mode-guide-link")],
+                ..UpdateModeDeltaSeats::default()
+            },
+        })
     });
     let filter = Select {
         label: "Filter by module".into(),

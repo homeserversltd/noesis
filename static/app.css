@@ -21,21 +21,6 @@ body:has(dialog:modal) { overflow: hidden; }
 .update-modules-content { display: grid; align-content: start; gap: var(--theme-spacing-md); }
 .update-modules-content > p { margin: 0; }
 .update-modules-content > p:empty { display: none; }
-.update-mode-delta__comparison {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-  gap: var(--theme-spacing-sm);
-}
-.update-mode-delta__comparison > section {
-  border: var(--theme-border-width) solid var(--border);
-  border-radius: var(--border-radius);
-  padding: var(--theme-spacing-md);
-  min-width: 0;
-  background: var(--surface-soft);
-}
-.update-mode-delta__comparison h3 { margin: 0 0 var(--theme-spacing-sm); }
-.update-mode-delta__comparison ul { margin: 0; padding-inline-start: 1.25em; }
-.update-mode-delta__comparison li + li { margin-block-start: var(--theme-spacing-xs); }
 .noesis-connection { padding: var(--theme-spacing-sm) var(--theme-content-padding); color: var(--text-muted); font-size: var(--font-size-sm); }
 .memory-layout { display: grid; gap: var(--theme-spacing-md); }
 .memory-control-row, .memory-gpu-live, .memory-dream-links { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }

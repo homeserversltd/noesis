@@ -74,6 +74,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/status", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_STATUS).await
         }))
+        .route("/api/update/mode-guide", get(update_mode_guide))
         .route("/update/history", get(|State(machine): State<Arc<Machine>>| async move {
             update_read(&machine, caduceus::UPDATE_HISTORY).await
         }))
@@ -1282,6 +1283,11 @@ async fn hermes_matrix_explain(State(machine): State<Arc<Machine>>) -> Response 
 
 async fn nap_guide(State(machine): State<Arc<Machine>>) -> Response {
     let url = manual_page_url(&machine, "homesi/nap-and-dream.md").await;
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"url": url}))).into_response()
+}
+
+async fn update_mode_guide(State(machine): State<Arc<Machine>>) -> Response {
+    let url = manual_page_url(&machine, "how/update-modes.md").await;
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({"url": url}))).into_response()
 }
 

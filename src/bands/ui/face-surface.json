@@ -216,6 +216,6 @@
     ]
   },
   "manual": {
-    "pages": ["admin/portals.md", "homesi/matrix.md", "homesi/nap-and-dream.md"]
+    "pages": ["admin/portals.md", "homesi/matrix.md", "homesi/nap-and-dream.md", "how/update-modes.md"]
   }
 }
