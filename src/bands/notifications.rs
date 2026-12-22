@@ -134,7 +134,7 @@ pub fn modal(state: &Notifications) -> Markup {
     let button = |text: &str| Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new(text) };
     let marker = |name: &str| DataSeat::new(name, None).expect("static notification seat");
     let mut dialog = Dialog::new(DialogId::new("notifications-modal").expect("static dialog id"),
-        "Notifications", DialogSize::Medium, html! {
+        "Notifications", DialogSize::Small, html! {
         p class="notifications-result" data-notification-result role="status" hidden {}
         div class="ui-notification-tiles" data-notifications-view="main" {
             div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
@@ -199,7 +199,7 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         word: vec![data("data-bind", "word")],
         title: vec![data("data-bind", "title")],
         body: vec![data("data-bind", "body"), data("data-bind-show", "has_body")],
-        fields: vec![data("data-bind-show", "has_act"), marker("data-admin-only")],
+        fields: vec![data("data-bind-show", "has_names"), marker("data-admin-only")],
         foot: vec![marker("data-notification-foot"), marker("data-admin-only")],
         act: vec![marker("data-notification-act"), data("data-bind", "act_label"), data("data-bind-attr", "data-verb:act_verb,aria-label:act_name"), data("data-bind-show", "has_act"), marker("data-admin-only")],
         hide: vec![marker("data-notification-hide"), data("data-bind-attr", if hidden { "aria-label:unhide_name" } else { "aria-label:hide_name" }), marker("data-admin-only")],
@@ -211,7 +211,8 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         seats.act.push(data("data-verb", &row.act_verb));
         if !row.has_mark { seats.mark.push(marker("data-initial-hidden")); }
         if !row.has_body { seats.body.push(marker("data-initial-hidden")); }
-        if !row.has_act { seats.fields.push(marker("data-initial-hidden")); seats.act.push(marker("data-initial-hidden")); }
+        if !row.has_names { seats.fields.push(marker("data-initial-hidden")); }
+        if !row.has_act { seats.act.push(marker("data-initial-hidden")); }
     }
     let fields = html! {
         form data-admin-only data-notification-accept data-bind-show="has_names" hidden[value.is_some_and(|row| !row.has_names)] {

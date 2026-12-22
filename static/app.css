@@ -6,7 +6,8 @@
 
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],
-.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only] { display: flex; }
+.app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__fields[data-admin-only]:has(> :not([hidden])) { display: flex; }
+#notifications-modal > .crown-dialog__actions { padding-top: 0.75rem; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-admin-pane="controls"][data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] [data-notification-hide][data-admin-only] { display: inline-flex; }
 body:has(dialog:modal) { overflow: hidden; }
