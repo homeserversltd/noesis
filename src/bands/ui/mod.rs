@@ -1711,6 +1711,10 @@ fn update_history_templates() -> Markup {
         ..Default::default()
     };
     let failure = UpdateHistoryFailure {
+        module_seats: Some(&[marker("data-update-failure-module")]),
+        summary_seats: Some(&[marker("data-update-failure-summary")]),
+        details_container_seats: Some(&[marker("data-update-failure-details")]),
+        detail_seats: Some(&[marker("data-update-failure-detail")]),
         signal_seats: vec![marker("data-update-failure-signal")],
         copy_seats: vec![marker("data-update-copy")],
         ..Default::default()

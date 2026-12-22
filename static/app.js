@@ -451,8 +451,10 @@
       };
       if (!latest.failures.length) signals.textContent = 'No failure signal was returned.';
       latest.failures.slice(0, 3).forEach(failure => {
-        const line = document.createElement('p');
-        line.textContent = `${clip(failure.module, 64, 'Unknown module')}: ${clip(failure.signal, 180, 'No signal returned')}`;
+        const line = renderUpdateFailure(latest.finished_at, failure);
+        line.querySelector('[data-update-failure-module]').textContent = clip(failure.module, 64, 'Unknown module');
+        line.querySelector('[data-update-failure-summary]').textContent = failure.summary
+          ? clip(failure.summary, 240, 'No signal returned') : clip(failure.signal, 180, 'No signal returned');
         signals.append(line);
       });
     }
@@ -632,6 +634,15 @@
       catch (_) { button.textContent = 'Copy unavailable'; }
     });
   }
+  function formatUpdateFailureCopyText(finishedAt, failure) {
+    return [
+      finishedAt ? `Finished at: ${finishedAt}` : null,
+      `Module: ${failure.module ?? ''}`,
+      failure.summary ? `Summary: ${failure.summary}` : null,
+      failure.detail ? `Detail: ${failure.detail}` : null,
+      `Signal: ${failure.signal ?? ''}`,
+    ].filter(line => line !== null).join('\n');
+  }
   async function readUpdateModules() {
     const receipt = await readUpdateJSON('/update/modules');
     return updateReplyOK(receipt) && Array.isArray(receipt.modules) && receipt.modules.every(row =>
@@ -715,6 +726,16 @@
   });
   const historyViewActive = view => historyView === view && updateModalActive(historyModal);
   const cloneHistoryTemplate = seat => historyModal.querySelector(`template[${seat}]`).content.firstElementChild.cloneNode(true);
+  function renderUpdateFailure(finishedAt, failure) {
+    const line = cloneHistoryTemplate('data-update-failure-item');
+    line.querySelector('[data-update-failure-module]').textContent = failure.module ?? '';
+    line.querySelector('[data-update-failure-summary]').textContent = failure.summary || failure.signal || '';
+    line.querySelector('[data-update-failure-detail]').textContent = failure.detail || '';
+    line.querySelector('[data-update-failure-signal]').textContent = failure.signal || '';
+    line.querySelector('[data-update-failure-details]').hidden = !(failure.summary || failure.detail);
+    bindUpdateCopy(line.querySelector('[data-update-copy]'), formatUpdateFailureCopyText(finishedAt, failure));
+    return line;
+  }
   function renderHistoryRuns(view) {
     if (!historyViewActive(view) || !view.runs) return;
     const module = historyFilter.value;
@@ -742,13 +763,12 @@
       const more = run.updated_more > 0 ? ` (+${run.updated_more} more)` : '';
       row.querySelector('[data-update-run-meta]').textContent = `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${changed}${more} · Changed count: ${text(run.updated_count)}`;
       const failures = row.querySelector('[data-update-run-failures]');
-      if (!run.failures.length) failures.remove();
+      if (!run.failures.length) {
+        if (run.outcome === 'failed') failures.textContent = 'No failure signal was returned.';
+        else failures.remove();
+      }
       for (const failure of run.failures) {
-        const signal = `${failure.module}: ${failure.signal}`;
-        const line = cloneHistoryTemplate('data-update-failure-item');
-        line.querySelector('[data-update-failure-signal]').textContent = signal;
-        bindUpdateCopy(line.querySelector('[data-update-copy]'), signal);
-        failures.append(line);
+        failures.append(renderUpdateFailure(run.finished_at, failure));
       }
       list.append(row);
     }
@@ -871,7 +891,9 @@
       const run = history.runs.find(row => !watch.ids.has(row.run_id) && (row.outcome === 'ok' || row.outcome === 'failed'));
       if (!run) continue;
       const count = typeof run.updated_count === 'number' && Number.isFinite(run.updated_count) ? ` ${run.updated_count} updated.` : '';
-      watchMessage(watch, run.outcome === 'ok' ? `The update finished.${count}` : 'The update failed.');
+      const first = run.failures[0];
+      watchMessage(watch, run.outcome === 'ok' ? `The update finished.${count}` :
+        first ? `Update failed: ${first.module}: ${first.summary || first.signal}` : 'The update failed.');
       await loadUpdateStatus().status;
       return;
     }
