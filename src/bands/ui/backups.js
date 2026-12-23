@@ -514,7 +514,8 @@
           choices.appendChild(button);
         });
         syncChoiceState();
-        choice.showModal();
+        if (choices.childElementCount) choice.showModal();
+        else pairFeedback('The backup drive is unavailable. Try again.');
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
         const item = (Array.isArray(liveCard?.candidates) ? liveCard.candidates : []).find(candidate => candidate.device === selectedDevice);
         if (pinDrive) pinDrive.textContent = item ? `Drive: ${item.model || 'USB drive'} · ${item.device} · ${sizeText(item.sizeBytes)}`
