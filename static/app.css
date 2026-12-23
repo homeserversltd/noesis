@@ -78,6 +78,12 @@ body:has(dialog:modal) { overflow: hidden; }
   flex-wrap: wrap;
   margin-block-start: var(--theme-spacing-sm);
 }
+#memory-assistant-dialog .memory-kanban-links { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); }
+#memory-assistant-dialog .memory-kanban-links a { color: var(--text); font-weight: 600; text-decoration: underline; }
+#memory-assistant-dialog .memory-kanban-intro { margin-block: var(--theme-spacing-xs); }
+#memory-assistant-dialog .ui-choice__list { padding-block: var(--theme-spacing-xs); }
+.services-status-modal .services-status-intro { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.services-status-modal .service-subtitle { color: var(--text-secondary); font-size: var(--font-size-sm); }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }
 #memory-max-dialog:has([data-memory-nap-view="filter"]:not([hidden])) > .crown-dialog__actions { display: none; }
 #memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }

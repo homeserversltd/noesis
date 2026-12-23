@@ -236,9 +236,9 @@
     drawSpeed();
   }
   const boxServices = new Map([
-    ['face', ['Web interface', 'Noesis']],
-    ['manual', ['Documentation', 'Manual']],
-    ['hermes', ['Agent dashboard', 'Hermes']],
+    ['face', {title: 'Control panel', subtitle: "The page you're using right now.", right: 'Noesis', path: '/'}],
+    ['manual', {title: "Owner's manual", subtitle: 'Step-by-step help for your HomeSI.', right: 'Manual', path: '/manual/'}],
+    ['hermes', {title: 'Assistant dashboard', subtitle: "Your assistant's own control room, including the task board.", right: 'Hermes', path: '/dashboard/'}],
   ]);
   function formatServiceRow(row) {
     const text = value => typeof value === 'string' ? value : '';
@@ -246,6 +246,7 @@
     if (text(row.model)) {
       return {
         primary: row.model,
+        subtitle: text(row.slot) || text(row.name) ? `AI model loaded on your graphics card (${text(row.slot) || text(row.name)} slot)` : 'AI model loaded on your graphics card.',
         pills: [
           ...(port ? [{text: port, modifier: 'mono'}] : []),
           ...(text(row.role) ? [{text: row.role}] : []),
@@ -255,11 +256,16 @@
       };
     }
     const path = text(row.path);
-    const endpoint = port + (port && path !== '/' ? path : '');
     const box = boxServices.get(row.name);
-    const right = box ? box[1] : row.name;
-    let label = box ? box[0] : text(row.description);
-    if (!box && label && right) {
+    if (box) {
+      const safePath = path.startsWith('/') && !path.startsWith('//') && !/[\u0000-\u0020\\]/.test(path) ? path : '';
+      return { primary: box.title, subtitle: box.subtitle, pills: [], right: box.right,
+        href: row.name === 'face' ? '/' : (safePath && safePath !== '/' ? safePath : box.path) };
+    }
+    const endpoint = port + (port && path !== '/' ? path : '');
+    const right = row.name;
+    let label = text(row.description);
+    if (label && right) {
       const name = right.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const repeatedName = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}])${name}(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
       const distinct = label.replace(repeatedName, '');
@@ -276,12 +282,15 @@
     for (const row of rows) {
       const item = template.content.firstElementChild.cloneNode(true);
       const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
-      const { primary, pills, right } = formatServiceRow(row);
+      const { primary, subtitle, pills, right, href } = formatServiceRow(row);
       item.classList.add(state);
-      item.setAttribute('aria-label', `${[right, primary, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}`);
+      item.setAttribute('aria-label', `${[right, primary, subtitle, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}`);
       const description = item.querySelector('[data-service-description]');
       description.hidden = !primary;
       description.textContent = primary;
+      const subtitleNode = item.querySelector('[data-service-subtitle]');
+      subtitleNode.hidden = !subtitle;
+      subtitleNode.textContent = subtitle || '';
       const pillsContainer = item.querySelector('[data-service-pills]');
       pillsContainer.hidden = pills.length === 0;
       for (const pill of pills) {
@@ -292,6 +301,12 @@
         pillsContainer.append(chip);
       }
       item.querySelector('[data-service-name]').textContent = right;
+      const link = item.querySelector('[data-service-open]');
+      link.hidden = !href;
+      if (href) {
+        link.setAttribute('href', href);
+        link.setAttribute('aria-label', `Open ${primary} in a new tab`);
+      }
       list.append(item);
     }
   }

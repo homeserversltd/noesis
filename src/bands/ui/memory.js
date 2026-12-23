@@ -135,16 +135,11 @@
       .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim())?.slice(0, 160);
   }
   function renderKanban(state) {
-    const names = {ours: 'HomeSI Orchestrator', theirs: 'Hermes Built-in', none: 'Off'};
+    const names = {ours: 'HomeSI Orchestrator, one card at a time', theirs: 'Hermes Built-in, on a timer', none: 'off, cards wait for you', mixed: "Task board settings don't match. Pick a mode to fix it."};
     if (!['ours', 'theirs', 'none', 'mixed'].includes(state.position)) return false;
     kanbanPosition = state.position;
     kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });
-    const details = [];
-    if (typeof state.dispatch_in_gateway === 'boolean') details.push(`Hermes dispatcher ${state.dispatch_in_gateway ? 'on' : 'off'}`);
-    if (typeof state.routine_enabled === 'boolean') details.push(`HomeSI automation ${state.routine_enabled ? 'on' : 'off'}`);
-    const status = state.position === 'mixed' ? 'Mixed — choose a mode and Save to reconcile.'
-      : `${names[state.position]}${details.length ? ` · ${details.join(' · ')}` : ''}`;
-    setText(kanbanStatus, status);
+    setText(kanbanStatus, names[state.position]);
     return true;
   }
   function syncKanban() {
@@ -301,18 +296,18 @@ ${napFilterInput.value}`;
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
     let hint = '';
-    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a model into the BRAIN slot before switching.';
-    if (local && hermesBrain.saved_config_present !== true) hint = 'There is no saved cloud model to switch back to.';
+    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a model into the BRAIN slot first, then turn this on.';
+    if (local && hermesBrain.saved_config_present !== true) hint = "There's no cloud AI saved to switch back to.";
     hermesToggle.checked = local;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
 
-    let status = hermesReading ? 'Checking which model your assistant uses…' : 'Assistant status is unavailable.';
+    let status = hermesReading ? 'Checking where your assistant is thinking…' : 'Assistant status is unavailable.';
     if (hermesBrain) {
       const {provider, model, brain_slot_model} = hermesBrain;
-      const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' / ');
-      status = local ? ['Using local BRAIN slot', model || name(brain_slot_model)].filter(Boolean).join(' · ')
-        : ['Using cloud provider', configured].filter(Boolean).join(' · ');
+      const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' · ');
+      status = local ? ['Thinking privately on this box', model || name(brain_slot_model)].filter(Boolean).join(' · ')
+        : ['Thinking in the cloud', configured].filter(Boolean).join(' · ');
     }
     if (!hermesReading || hermesBrain) setText(hermesStatus, status);
     setText(hermesDialogStatus, hint ? `${status} — ${hint}` : status);

@@ -657,6 +657,7 @@ fn indicator_dialog() -> Markup {
             }
             template data-indicator-template="services" {
                 div class="services-status-modal" data-indicator-body="services" {
+                    p class="services-status-intro" { "Everything your HomeSI is running right now. Green means working, red means stopped, yellow means partly up, and grey means it couldn't be checked." }
                     p data-services-empty hidden { "No services on this box." }
                     ul class="service-status-list" data-services-list hidden {}
                 }
@@ -666,10 +667,12 @@ fn indicator_dialog() -> Markup {
                     div class="service-item-content" {
                         div class="service-item-info" {
                             span class="service-description" data-service-description {}
+                            span class="service-subtitle" data-service-subtitle hidden {}
                             div class="service-meta-pills" data-service-pills hidden {}
                         }
                         div class="service-item-anchor" {
                             span class="service-name" data-service-name {}
+                            (LinkButton { href: "/".into(), text: "Open ↗".into(), size: Some(Size::Small), target: Some("_blank".into()), rel: Some("noopener noreferrer".into()), seats: vec![marker("data-service-open")], ..LinkButton::default() })
                         }
                     }
                 }
@@ -1387,10 +1390,10 @@ fn memory_panel(state: &Document) -> Markup {
         seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
         ..Default::default()
     };
-    let hermes_brain = Switch { label: "Use local model from BRAIN slot".into(), disabled: true,
-        description: Some("Manual switch — never falls back automatically.".into()),
+    let hermes_brain = Switch { label: "Use the private AI on this box".into(), disabled: true,
+        description: Some("On uses the model in your BRAIN slot. Off uses your cloud AI service. It never switches on its own, so local prompts never slip out to the cloud.".into()),
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
-    let hermes_restart = Checkbox { label: "Restart assistant after switching".into(), checked: true, disabled: true,
+    let hermes_restart = Checkbox { label: "Restart the assistant so the switch applies right away".into(), checked: true, disabled: true,
         seats: vec![marker("data-memory-hermes-restart")], ..Default::default() };
     let clear_non_brain = Button {
         button_type: true, disabled: true, size: Some(Size::Small),
@@ -1405,19 +1408,23 @@ fn memory_panel(state: &Document) -> Markup {
         div class="ux-stack" {
             (hermes_brain)
             (hermes_restart)
-            p data-memory-hermes-dialog-status role="status" { "Checking which model your assistant uses…" }
+            p data-memory-hermes-dialog-status role="status" { "Checking where your assistant is thinking…" }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
             section data-memory-kanban {
                 div class="memory-kanban-head" {
                     h3 { "Task board automation" }
-                    a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" }
+                    div class="memory-kanban-links" {
+                        a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" }
+                        a href="/manual/homesi/kanban/" target="_blank" rel="noopener noreferrer" { "How this works ↗" }
+                    }
                 }
+                p class="memory-kanban-intro" { "Choose what works through the cards on your task board. Not sure? Keep HomeSI Orchestrator." }
                 (Choice {
                     name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
                     options: vec![
-                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "Runs automatically when a card changes.".into(), ..Default::default() },
-                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Uses Hermes's gateway dispatcher on a timer.".into(), ..Default::default() },
-                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Task cards stay manual.".into(), ..Default::default() },
+                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator (recommended)".into(), line: "When you add or change a card, a small helper wakes up and hands your assistant one card at a time, in order. Nothing piles up, and your box never gets swamped.".into(), ..Default::default() },
+                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in (advanced)".into(), line: "The Hermes team's own runner, built for a different way of working. It sweeps the whole board on a timer and sends cards to several specialist assistants at once, each with its own memory and workspace. Best if you're building your own team of specialists.".into(), ..Default::default() },
+                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Nothing runs on its own. Your board stays a plain checklist until you start a card yourself.".into(), ..Default::default() },
                     ], ..Default::default()
                 })
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}
@@ -1532,7 +1539,7 @@ fn memory_panel(state: &Document) -> Markup {
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
                         p { strong { "Model: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
-                        p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open Hermes Kanban ↗" } }
+                        p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
                 })
