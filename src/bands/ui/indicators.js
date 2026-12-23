@@ -284,10 +284,10 @@
       const state = ['up', 'down', 'partial', 'unknown'].includes(row.status) ? row.status : 'unknown';
       const { primary, subtitle, pills, right, href } = formatServiceRow(row);
       item.classList.add(state);
-      item.setAttribute('aria-label', `${[right, primary, subtitle, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}`);
       const description = item.querySelector('[data-service-description]');
-      description.hidden = !primary;
-      description.textContent = primary;
+      const mark = description.querySelector('.ui-status-mark');
+      mark.querySelector('.ui-status-mark__word').textContent = primary || '';
+      mark.dataset.tone = ({up: 'good', down: 'stopped', partial: 'moving', unknown: 'idle'})[state];
       const subtitleNode = item.querySelector('[data-service-subtitle]');
       subtitleNode.hidden = !subtitle;
       subtitleNode.textContent = subtitle || '';
@@ -301,12 +301,38 @@
         pillsContainer.append(chip);
       }
       item.querySelector('[data-service-name]').textContent = right;
-      const link = item.querySelector('[data-service-open]');
-      link.hidden = !href;
-      if (href) {
-        link.setAttribute('href', href);
-        link.setAttribute('aria-label', `Open ${primary} in a new tab`);
+      const adminEnabled = document.querySelector('.app')?.dataset.adminMode === 'true' && typeof row.enabled === 'boolean';
+      if (adminEnabled) {
+        item.dataset.enabled = String(row.enabled);
+        const badge = document.createElement('span');
+        badge.className = 'service-ed-badge';
+        badge.dataset.enabled = String(row.enabled);
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = row.enabled ? 'E' : 'D';
+        item.querySelector('.service-item-info').prepend(badge);
       }
+      const safeHref = typeof href === 'string' && !/[\u0000-\u0020\\]/.test(href) &&
+        ((href.startsWith('/') && !href.startsWith('//')) || /^https?:\/\//i.test(href));
+      let card = item.querySelector('.service-item-content');
+      const label = `${[right, primary, subtitle, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}` +
+        (adminEnabled ? (row.enabled ? ', starts with the server' : ", doesn't start on its own") : '');
+      if (safeHref) {
+        const link = document.createElement('a');
+        link.className = 'service-item-content';
+        link.setAttribute('href', href);
+        link.setAttribute('target', '_blank');
+        link.setAttribute('rel', 'noopener noreferrer');
+        link.append(...card.childNodes);
+        card.replaceWith(link);
+        card = link;
+        const arrow = document.createElement('span');
+        arrow.className = 'service-link-arrow';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.textContent = '↗';
+        card.querySelector('.service-item-anchor').append(arrow);
+      }
+      card.title = label;
+      card.setAttribute('aria-label', label + (safeHref ? ', opens in a new tab' : ''));
       list.append(item);
     }
   }

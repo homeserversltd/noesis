@@ -668,13 +668,12 @@ fn indicator_dialog() -> Markup {
                 li class="service-status-item" {
                     div class="service-item-content" {
                         div class="service-item-info" {
-                            span class="service-description" data-service-description {}
+                            span class="service-description" data-service-description { (StatusMark::new(MarkTone::Idle, "Unknown")) }
                             span class="service-subtitle" data-service-subtitle hidden {}
                             div class="service-meta-pills" data-service-pills hidden {}
                         }
                         div class="service-item-anchor" {
                             span class="service-name" data-service-name {}
-                            (LinkButton { href: "/".into(), text: "Open ↗".into(), size: Some(Size::Small), target: Some("_blank".into()), rel: Some("noopener noreferrer".into()), seats: vec![marker("data-service-open")], ..LinkButton::default() })
                         }
                     }
                 }
