@@ -46,6 +46,7 @@ body:has(dialog:modal) { overflow: hidden; }
 .memory-gpu-meter { flex: 1 1 8rem; max-inline-size: 16rem; }
 .memory-gpu-live span:empty, [data-memory-gauge-host]:empty { display: none; }
 .memory-gauge-frame [data-memory-preview] { display: block; min-block-size: 1lh; }
+#pane-si .ui-role-mark { text-transform: none; }
 .memory-panes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

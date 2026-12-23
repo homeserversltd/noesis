@@ -289,19 +289,19 @@ impl Memory {
                 if local {
                     let slot = model["brain_slot_model"].as_str().unwrap_or("").trim_end_matches(".gguf");
                     let name = if name.is_empty() { slot } else { name };
-                    if name.is_empty() { "Using local BRAIN slot".into() } else { format!("Using local BRAIN slot · {name}") }
+                    if name.is_empty() { "This box (Text-to-Text)".into() } else { format!("This box (Text-to-Text) · {name}") }
                 } else {
-                    let configured = [provider, name].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
-                    if configured.is_empty() { "Using cloud provider".into() } else { format!("Using cloud provider · {configured}") }
+                    let configured = [provider, name].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+                    if configured.is_empty() { "Cloud service".into() } else { format!("Cloud service · {configured}") }
                 }
             })
-        } else if model.is_object() { Some("Assistant model status is unavailable.".into()) } else { None };
+        } else if model.is_object() { Some("Can't read the assistant's status right now.".into()) } else { None };
         let assistant_kanban = if kanban["ok"].as_bool() == Some(true) {
             kanban["position"].as_str().and_then(|position| match position {
-                "ours" => Some("HomeSI Orchestrator"), "theirs" => Some("Hermes Built-in"),
-                "none" => Some("Off"), "mixed" => Some("Mixed — choose a mode and Save to reconcile."), _ => None,
+                "ours" => Some("HomeSI Orchestrator · starts as soon as a card changes"), "theirs" => Some("Hermes Built-in · checks the board on a schedule"),
+                "none" => Some("Off · you move cards yourself"), "mixed" => Some("These settings disagree. Open Settings, choose one mode, and save to fix it."), _ => None,
             }).map(str::to_owned)
-        } else if kanban.is_object() { Some("Task board status is unavailable.".into()) } else { None };
+        } else if kanban.is_object() { Some("Can't read task board status right now.".into()) } else { None };
         Self {
             rev: library.get("rev").and_then(Value::as_u64),
             refreshing: library.get("refreshing").and_then(Value::as_bool).unwrap_or(false),

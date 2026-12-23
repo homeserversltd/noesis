@@ -1243,16 +1243,16 @@ fn memory_max_dialog() -> Dialog {
         button_type: true, tone, disabled: true, size: Some(Size::Small), ..Button::new(label)
     };
     let nap_toggle = Checkbox {
-        label: "Automatic local cleanup (Nap)".into(), name: Some("memory-nap-toggle".into()),
+        label: "Run Nap automatically".into(), name: Some("memory-nap-toggle".into()),
         disabled: true, ..Default::default()
     };
-    let nap_run = button("Nap now", None);
+    let nap_run = button("Run Nap now", None);
     // The kit renders DrillDownRows through DrillDown. Keep this row in the Nap card;
     // its target is a sibling of the outer overview, not another nested view.
     let filter_row = DrillDown {
         rows_label: "Nap settings".into(),
         rows: vec![DrillDownRow {
-            label: "Filter rules (JSON)".into(),
+            label: "Filter rules · what Nap hides".into(),
             seats: DrillDownRowSeats { button: seats("data-memory-nap-filter-open"), ..Default::default() },
             ..Default::default()
         }],
@@ -1262,19 +1262,19 @@ fn memory_max_dialog() -> Dialog {
         title: "Built in · Second drive: Checking…".into(),
         title_id: Some("memory-max-drive-label".into()),
         body: html! {
-            p { "Memory Max stores long-term memories on this box’s second drive. BRAIN picks out facts to save. EMBED helps find relevant memories when you need them." }
+            p { "Memory Max is your assistant's long-term memory. It keeps what it learns on this box's second drive. The Text-to-Text model decides which facts are worth saving, and the Search model pulls up the right ones when they matter." }
             p data-memory-drive-notice role="status" hidden {}
         },
         ..Default::default()
     };
     let nap = BubbleCard {
-        title: "Nap · Free local cleanup".into(),
+        title: "Nap · Free tidy-up on this box".into(),
         title_id: Some("memory-nap-label".into()),
         badge: Some("Local".into()),
         badge_tone: Some(Tone::Success),
         seats: seats("data-memory-nap"),
         body: html! {
-            p id="memory-nap-copy" { "Nap is a lightweight local filter and cleanup pass. It marks matching noise, duplicates, and outdated facts so they stop showing up in searches, without deleting them. You can run Nap alongside Dream." }
+            p id="memory-nap-copy" { "Memory piles up clutter over time: repeats, out-of-date facts, and anything your filter rules call noise. Nap is a free cleanup that runs here on this box and marks that clutter so searches skip it. Nothing gets deleted. Nap and Dream can run together." }
             (nap_toggle)
             div class="memory-control-row" data-memory-nap-controls hidden {
                 p data-memory-nap-status role="status" { "Checking Nap status…" }
@@ -1287,33 +1287,33 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let dream = BubbleCard {
-        title: "Dream · Paid cloud service by Mem0".into(),
+        title: "Dream · Paid cloud cleanup from Mem0".into(),
         title_id: Some("memory-dream-label".into()),
         badge: Some("Cloud".into()),
         badge_tone: Some(Tone::Secondary),
         body: html! {
-            p { "Mem0 builds and hosts Dream in its cloud. Supersede and Merge are on all Mem0 plans: they replace outdated facts and combine duplicates. Pro and higher plans also offer scheduled Synthesis, which finds broader patterns across memories." }
-            p { "Dream can work alongside Nap. If you pay for Dream, you can pause automatic Nap or keep its local filter small." }
+            p { "Dream is a deeper cleanup that Mem0, an outside company, runs in its own cloud. Every Mem0 plan can replace out-of-date facts (Supersede) and combine repeats (Merge). Pro plans and up add scheduled Synthesis, which spots bigger patterns across your memories." }
+            p { "Dream and Nap can work side by side. If you pay for Dream, you can pause automatic Nap or keep its filter rules short. To do its work, Dream sends your memories to Mem0's servers." }
             div class="memory-dream-links" {
-                a href="https://docs.mem0.ai/platform/features/dream" target="_blank" rel="noopener noreferrer" { "Learn about Mem0 Dream ↗" }
+                a href="https://docs.mem0.ai/platform/features/dream" target="_blank" rel="noopener noreferrer" { "How Mem0 Dream works ↗" }
                 a href="https://mem0.ai/pricing" target="_blank" rel="noopener noreferrer" { "Mem0 pricing ↗" }
             }
         },
         ..Default::default()
     };
-    let copy_prompt = button("Copy prompt for assistant", Some(ButtonTone::Secondary));
+    let copy_prompt = button("Copy prompt for your assistant", Some(ButtonTone::Secondary));
     let preview = CollapsibleBubble {
-        title: "Preview assistant prompt".into(),
+        title: "Show the prompt".into(),
         body: html! { pre class="memory-prompt-preview" data-memory-nap-prompt-preview {} },
         ..Default::default()
     };
     let editor = EditableTextBox {
-        title: Some("Filter rules (JSON)".into()),
-        aria_label: Some("Filter rules (JSON)".into()),
+        title: Some("Filter rules".into()),
+        aria_label: Some("Filter rules".into()),
         rows: Some(10),
         placeholder: Some("{\n  \"keep_patterns\": [],\n  \"drop_sources\": [],\n  \"drop_patterns\": [],\n  \"max_batch\": 256\n}".into()),
         textarea_seats: seats("data-memory-nap-filter-input"),
-        copy_label: Some("Copy JSON".into()),
+        copy_label: Some("Copy rules".into()),
         copy_seats: seats("data-memory-nap-copy-json"),
         ..Default::default()
     };
@@ -1323,8 +1323,8 @@ fn memory_max_dialog() -> Dialog {
             ..Default::default()
         },
         ..ActionRow::new(
-            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Reset to empty") },
-            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Save filter") },
+            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Secondary), ..Button::new("Clear all rules") },
+            Button { button_type: true, disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Save rules") },
         )
     };
     let filter = DrillDownView {
@@ -1333,14 +1333,14 @@ fn memory_max_dialog() -> Dialog {
         seats: DrillDownViewSeats { section: view_seats("filter"), back: seats("data-memory-nap-filter-back") },
         body: html! {
             div class="memory-nap-filter" {
-                p { "These optional rules decide what Nap skips or marks as noise. Text patterns match part of a memory without regard to case." }
+                p { "These rules are optional. They tell Nap what to leave alone and what to treat as noise. Text can match anywhere inside a memory, and capital letters don't matter." }
                 ul class="memory-filter-keys" {
-                    li { code { "keep_patterns" } ": protect matching text from the drop rules." }
-                    li { code { "drop_sources" } ": mark memories from the listed sources or channels as noise." }
-                    li { code { "drop_patterns" } ": mark memories with matching text as noise." }
-                    li { code { "max_batch" } ": limit how many unchecked memories one pass can review." }
+                    li { code { "keep_patterns" } ": words or phrases to protect. The drop rules never mark a memory that contains one." }
+                    li { code { "drop_sources" } ": sources or channels to ignore. Memories that came from them are marked as noise." }
+                    li { code { "drop_patterns" } ": words or phrases that mean noise. A memory that contains one is marked as noise." }
+                    li { code { "max_batch" } ": the most not-yet-checked memories one Nap run will look at. A smaller number keeps each run short." }
                 }
-                p class="memory-copy" { "Copy the prompt into ChatGPT or your local assistant, tell it what to keep or drop, then paste its JSON below. Check the rules for private words before pasting into a cloud assistant." }
+                p class="memory-copy" { "Not sure how to write these? Copy the prompt into ChatGPT or your local assistant, tell it in your own words what to keep and what to hide, then paste the rules it writes into the box. Before pasting into a cloud assistant, check the rules for anything private." }
                 div data-memory-nap-copy-prompt { (copy_prompt) }
                 (preview)
                 (editor)
@@ -1392,15 +1392,23 @@ fn memory_panel(state: &Document) -> Markup {
         seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
         ..Default::default()
     };
-    let hermes_brain = Switch { label: "Use the private AI on this box".into(), disabled: true,
-        description: Some("On uses the model in your BRAIN slot. Off uses your cloud AI service. It never switches on its own, so local prompts never slip out to the cloud.".into()),
+    let hermes_brain = Switch { label: "Think with the model on this box".into(), disabled: true,
+        description: Some("On uses the Text-to-Text model loaded here. Off uses your saved cloud service. It only changes when you flip it, and never jumps between the two on its own.".into()),
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
-    let hermes_restart = Checkbox { label: "Restart the assistant so the switch applies right away".into(), checked: true, disabled: true,
+    let hermes_restart = Checkbox { label: "Restart the assistant after switching".into(), checked: true, disabled: true,
         seats: vec![marker("data-memory-hermes-restart")], ..Default::default() };
     let clear_non_brain = Button {
         button_type: true, disabled: true, size: Some(Size::Small),
-        seats: vec![marker("data-memory-clear-non-brain")], ..Button::new("Clear non-brain slots")
+        seats: vec![marker("data-memory-clear-non-brain")], ..Button::new("Unload all but Text-to-Text")
     };
+    let roles_open = Button { button_type: true, size: Some(Size::Small),
+        seats: vec![data("data-explain-cards-open", "model-roles".into())], ..Button::new("Explain") };
+    let roles_explain = xenia_kit::composite::ExplainCards { name: "model-roles".into(), cards: vec![
+        xenia_kit::explain_card!("memory-card", "How the memory card works", "Your graphics card has a fixed amount of fast memory, drawn here as blocks.", Does, "Bigger models fill more blocks. Models on card answer right away; models on the shelf wait on disk until you load one."),
+        xenia_kit::explain_card!("text-voice", "Text-to-Text & Voice-to-Text", "Your assistant can read, think, and write replies with the Text-to-Text model.", Does, "Voice-to-Text listens to speech and turns it into written words. Memory Max also uses Text-to-Text to pick out facts worth saving."),
+        xenia_kit::explain_card!("search-ranking", "Memory Search & Result Ranking", "The Search model turns each memory into a meaning fingerprint, so it can find related notes even when the wording differs.", Does, "The Ranking model reads the top matches and puts the most useful first. Memory Max relies on Search."),
+        xenia_kit::explain_card!("image-speech", "Image-to-Text & Text-to-Voice", "A picture goes in and a written description comes out with Image-to-Text.", Does, "Text-to-Voice does the reverse of Voice-to-Text and speaks words aloud. Each one takes up blocks, so load them only when you need them."),
+    ] };
     let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
     let assistant_open = Button {
         size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
@@ -1408,25 +1416,26 @@ fn memory_panel(state: &Document) -> Markup {
     };
     let mut assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
         div class="ux-stack" {
+            (xenia_kit::explain_line!("Assistant settings", "Choose where your assistant does its thinking.", Does, "You can also pick whether it works on task board cards by itself."))
             (hermes_brain)
             (hermes_restart)
             p data-memory-hermes-dialog-status role="status" { "Checking where your assistant is thinking…" }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
             section data-memory-kanban {
                 div class="memory-kanban-head" {
-                    h3 { "Task board automation" }
+                    h3 { "Task board" }
                     div class="memory-kanban-links" {
                         a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" }
                         a href="/manual/homesi/kanban/" target="_blank" rel="noopener noreferrer" { "How this works ↗" }
                     }
                 }
-                p class="memory-kanban-intro" { "Choose what works through the cards on your task board. Not sure? Keep HomeSI Orchestrator." }
+                (xenia_kit::explain_line!("Task board", "Your task board holds cards for jobs the assistant can take on.", Does, "Choose whether it picks them up by itself, and how."))
                 (Choice {
                     name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
                     options: vec![
-                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator (recommended)".into(), line: "When you add or change a card, a small helper wakes up and hands your assistant one card at a time, in order. Nothing piles up, and your box never gets swamped.".into(), ..Default::default() },
-                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in (advanced)".into(), line: "The Hermes team's own runner, built for a different way of working. It sweeps the whole board on a timer and sends cards to several specialist assistants at once, each with its own memory and workspace. Best if you're building your own team of specialists.".into(), ..Default::default() },
-                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Nothing runs on its own. Your board stays a plain checklist until you start a card yourself.".into(), ..Default::default() },
+                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "This box starts work as soon as a card changes.".into(), ..Default::default() },
+                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Hermes checks the board on a set schedule and picks up waiting cards.".into(), ..Default::default() },
+                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Nothing runs on its own. Cards move only when you move them.".into(), ..Default::default() },
                     ], ..Default::default()
                 })
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}
@@ -1513,12 +1522,12 @@ fn memory_panel(state: &Document) -> Markup {
         input type="hidden" data-memory-revision data-bind-attr="value:memory.rev" value=[state.memory.rev.map(|rev| rev.to_string())];
         input type="hidden" data-assistant-revision data-bind-attr="value:memory.assistant_rev" value=[state.memory.assistant_rev.map(|rev| rev.to_string())];
         template data-memory-empty { (empty_gpu) }
-        template data-memory-card { div class="memory-gauge-frame" { (gauge) } }
+        template data-memory-card { div class="memory-gauge-frame" data-explain-part="memory-card" { (gauge) } }
         template data-memory-panes {
             div class="memory-panes" data-memory-panes {
-                (PaneFrame { tone: PaneTone::Accent, title: Some("On card".into()), head_actions: Some(clear_non_brain.render()),
+                (PaneFrame { tone: PaneTone::Accent, title: Some("On card".into()), head_actions: Some(html! { (roles_open) (clear_non_brain) }),
                     seats: vec![marker("data-memory-slots"), data("data-memory-pane", "on-card".into())],
-                    body: html! { (rows("Model slots", vec![])) }, ..Default::default() })
+                    body: html! { (xenia_kit::explain_line!("Model roles", "Each slot runs one job: Text-to-Text writes, Voice-to-Text listens, and Search finds memories.", Limit, "They share GPU blocks, so unload what you aren't using.")) (rows("Model slots", vec![])) }, ..Default::default() })
                 (PaneFrame { tone: PaneTone::Info, title: Some("Model shelf".into()),
                     seats: vec![marker("data-memory-shelf"), data("data-memory-pane", "shelf".into())],
                     body: html! { (rows("Model shelf", vec![])) }, ..Default::default() })
@@ -1528,9 +1537,9 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
         template data-memory-save-opener { (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: vec![marker("data-memory-save-opener")], ..Button::new("") }) }
         @for (slot, tone, word) in [
-            ("brain", ScaleTone::Accent, "BRAIN"), ("embed", ScaleTone::Warning, "EMBED"),
-            ("ear", ScaleTone::Success, "EAR"), ("rerank", ScaleTone::Muted, "RERANK"),
-            ("eye", ScaleTone::Success, "EYE"), ("mouth", ScaleTone::Warning, "MOUTH"),
+            ("brain", ScaleTone::Accent, "Text-to-Text"), ("embed", ScaleTone::Warning, "Search"),
+            ("ear", ScaleTone::Success, "Voice-to-Text"), ("rerank", ScaleTone::Muted, "Ranking"),
+            ("eye", ScaleTone::Success, "Image-to-Text"), ("mouth", ScaleTone::Warning, "Text-to-Voice"),
         ] {
             template data-memory-role=(slot) { (RoleMark::new(tone, word)) }
         }
@@ -1540,7 +1549,8 @@ fn memory_panel(state: &Document) -> Markup {
                     tone: PaneTone::Accent, title: Some("Assistant".into()), head_actions: Some(assistant_open.render()),
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
-                        p { strong { "Model: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
+                        (xenia_kit::explain_line!("Assistant", "The assistant is the helper you chat with.", Does, "Choose if it thinks on this box or in the cloud, and whether it picks up task board cards on its own."))
+                        p { strong { "Thinks with: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
                         p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
@@ -1579,7 +1589,7 @@ fn memory_panel(state: &Document) -> Markup {
                     (memory_max_open)
                 }), body: html! {
                     p class="memory-copy" data-memory-drive-status role="status" { "Second drive: Checking…" }
-                    p class="memory-copy" { "Long-term memory stored on this box's second drive, using your BRAIN and EMBED slots." }
+                    p class="memory-copy" { "Your assistant's long-term memory. It lives on this box's second drive and uses the Text-to-Text and Search models to save and find things." }
                     p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
                 }, ..Default::default() })
         }
@@ -1587,6 +1597,7 @@ fn memory_panel(state: &Document) -> Markup {
         (assistant_dialog)
         (max_dialog)
         (save_dialog)
+        (roles_explain)
     }
 }
 fn update_status_card() -> Markup {

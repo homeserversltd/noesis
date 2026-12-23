@@ -51,6 +51,8 @@
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank', 'vision': 'eye', 'text-to-speech': 'mouth' };
+  const slotLabels = {brain: 'Text-to-Text', ear: 'Voice-to-Text', embed: 'Search', rerank: 'Ranking', eye: 'Image-to-Text', mouth: 'Text-to-Voice'};
+  const slotLabel = slot => slotLabels[slot] ?? slot;
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
     .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
   const gib = 1073741824;
@@ -135,11 +137,15 @@
       .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim())?.slice(0, 160);
   }
   function renderKanban(state) {
-    const names = {ours: 'HomeSI Orchestrator, one card at a time', theirs: 'Hermes Built-in, on a timer', none: 'off, cards wait for you', mixed: "Task board settings don't match. Pick a mode to fix it."};
+    const names = {ours: 'HomeSI Orchestrator · starts as soon as a card changes', theirs: 'Hermes Built-in · checks the board on a schedule', none: 'Off · you move cards yourself', mixed: 'These settings disagree. Open Settings, choose one mode, and save to fix it.'};
     if (!['ours', 'theirs', 'none', 'mixed'].includes(state.position)) return false;
     kanbanPosition = state.position;
     kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });
     setText(kanbanStatus, names[state.position]);
+    const details = [];
+    if (typeof state.dispatch_in_gateway === 'boolean') details.push(`Hermes dispatcher ${state.dispatch_in_gateway ? 'on' : 'off'}`);
+    if (typeof state.routine_enabled === 'boolean') details.push(`HomeSI automation ${state.routine_enabled ? 'on' : 'off'}`);
+    kanbanStatus.title = details.join(' · ');
     return true;
   }
   function syncKanban() {
@@ -159,9 +165,10 @@
       if (!result?.ok || result.value.kanban?.ok !== true || !renderKanban(result.value.kanban)) {
         kanbanPosition = null;
         kanbanChoices.forEach(choice => { choice.checked = false; });
-        setText(kanbanStatus, 'Task board status is unavailable.');
-        setText(kanbanFeedback, 'Task board status is unavailable.');
-      } else if (kanbanFeedback.textContent === 'Task board status is unavailable.') {
+        kanbanStatus.removeAttribute('title');
+        setText(kanbanStatus, "Can't read task board status right now.");
+        setText(kanbanFeedback, "Can't read task board status right now.");
+      } else if (kanbanFeedback.textContent === "Can't read task board status right now.") {
         setText(kanbanFeedback, '');
       }
       syncActions(); syncKanban();
@@ -176,18 +183,18 @@
   function renderNap(value) {
     const registration = value?.registration;
     napToggle.checked = napEnabled = registration?.enabled === true;
-    let summary = 'Nap: Status unavailable', status = 'Nap status is unavailable.';
+    let summary = "Nap: Can't read status right now", status = "Can't read Nap's status right now.";
     if (napEnabled) {
-      summary = 'Nap: Automatic cleanup on';
+      summary = 'Nap: Tidying up automatically';
       const line = Array.isArray(value.lines) ? value.lines.find(row => row?.line === 'nap-rested') : null;
-      status = line?.state === 'Done' ? 'Last automatic cleanup finished.'
-        : line?.state === 'Held' ? 'Automatic cleanup is waiting to run.' : 'Automatic cleanup is on.';
+      status = line?.state === 'Done' ? 'Last automatic Nap finished.'
+        : line?.state === 'Held' ? 'Nap is on and waiting for its next run.' : 'Nap runs automatically.';
     } else if (registration?.enabled === false) {
       summary = 'Nap: Paused';
-      status = 'Automatic cleanup is paused.';
+      status = 'Automatic Nap is paused. You can still run it by hand.';
     } else if (registration === null) {
       summary = 'Nap: Paused';
-      status = 'Automatic cleanup is not set up.';
+      status = "Automatic Nap isn't set up on this box.";
     }
     setText(napSummary, summary);
     setText(napStatus, status);
@@ -283,7 +290,7 @@ ${napFilterInput.value}`;
   function filledNonBrain() {
     if (!current?.card?.ok) return [];
     const {card, config} = current;
-    return ['ear', 'embed', 'rerank'].filter(slot => slotModel(card.value, config.value, slot));
+    return ['embed', 'ear', 'rerank', 'eye', 'mouth'].filter(slot => slotModel(card.value, config.value, slot));
   }
 
   function setText(node, text) {
@@ -296,18 +303,18 @@ ${napFilterInput.value}`;
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
     let hint = '';
-    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a model into the BRAIN slot first, then turn this on.';
-    if (local && hermesBrain.saved_config_present !== true) hint = "There's no cloud AI saved to switch back to.";
+    if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a Text-to-Text model first, then switch.';
+    if (local && hermesBrain.saved_config_present !== true) hint = "No cloud model is saved yet, so there's nothing to switch back to.";
     hermesToggle.checked = local;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
 
-    let status = hermesReading ? 'Checking where your assistant is thinking…' : 'Assistant status is unavailable.';
+    let status = hermesReading ? 'Checking where your assistant is thinking…' : "Can't read the assistant's status right now.";
     if (hermesBrain) {
       const {provider, model, brain_slot_model} = hermesBrain;
       const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' · ');
-      status = local ? ['Thinking privately on this box', model || name(brain_slot_model)].filter(Boolean).join(' · ')
-        : ['Thinking in the cloud', configured].filter(Boolean).join(' · ');
+      status = local ? ['This box (Text-to-Text)', model || name(brain_slot_model)].filter(Boolean).join(' · ')
+        : ['Cloud service', configured].filter(Boolean).join(' · ');
     }
     if (!hermesReading || hermesBrain) setText(hermesStatus, status);
     setText(hermesDialogStatus, hint ? `${status} — ${hint}` : status);
@@ -331,7 +338,7 @@ ${napFilterInput.value}`;
     memoryMaxPane.removeAttribute('data-initial-hidden');
     memoryMaxPane.hidden = !builtIn;
     const on = editionOn();
-    const reason = builtIn && !on ? 'Memory Max is built in, but its second drive is missing. Reconnect the second drive to resume long-term memory and Nap.' : '';
+    const reason = builtIn && !on ? "Memory Max can't find its second drive, so it isn't saving or recalling memories right now. Reconnect the drive and memory and Nap pick up where they left off." : '';
     driveNotice.hidden = !reason;
     setText(driveNotice, reason);
 
@@ -342,15 +349,15 @@ ${napFilterInput.value}`;
       napRead++;
       napToggle.checked = napEnabled = false;
       setText(napStatus, 'Checking Nap status…');
-      setText(napSummary, builtIn ? 'Nap: Paused (second drive missing)' : 'Nap: Checking…');
+      setText(napSummary, builtIn ? 'Nap: Paused until the second drive is back' : 'Nap: Checking…');
       setText(napFeedback, '');
     } else if (!wasOn) {
       setText(napSummary, 'Nap: Checking…');
     }
     if (builtIn) {
       setText(editionState, on ? 'Built in' : 'Drive missing');
-      setText(driveStatus, on ? 'Second drive: Ready' : 'Second drive: Missing');
-      setText(dialogDriveStatus, on ? 'Built in · Second drive: Ready' : 'Built in · Second drive: Missing');
+      setText(driveStatus, on ? 'Second drive: Ready' : 'Second drive: Not found');
+      setText(dialogDriveStatus, on ? 'Built in · Second drive ready' : 'Built in · Second drive not found');
     } else if (memoryMaxDialog.open) {
       memoryMaxDialog.close();
     }
@@ -445,7 +452,7 @@ ${napFilterInput.value}`;
     const embed = card?.slots?.embed;
     const before = embed?.embedding_length, after = save.sheet?.embedding_length;
     return save.role === 'embedding' && embed?.model && positiveInt(before) && positiveInt(after) && before !== after
-      ? `Vector count changes from ${dims(before)} to ${dims(after)}. Existing Memory Max vectors may need re-indexing.` : '';
+      ? `Search fingerprint size changes from ${dims(before)} to ${dims(after)}. Memories already saved may need to be re-indexed.` : '';
   }
 
   function candidateBlocks(save, ctx, k, v) {
@@ -670,6 +677,8 @@ ${napFilterInput.value}`;
       };
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
+        const explainPart = {brain: 'text-voice', embed: 'search-ranking', eye: 'image-speech'}[slot];
+        if (explainPart) row.dataset.explainPart = explainPart;
         let label = `Empty · room for ${blockCount(free)}`;
         const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}` : '';
         if (held.model) {
@@ -879,7 +888,7 @@ ${napFilterInput.value}`;
     if (!slots.length || attendance === null) return;
     const selected = visit;
     setBusy(true);
-    feedback.textContent = 'Clearing non-brain slots…';
+    feedback.textContent = 'Unloading everything except Text-to-Text…';
     const cleared = [], messages = [];
     try {
       for (const slot of slots) {
@@ -889,10 +898,10 @@ ${napFilterInput.value}`;
           break;
         }
         const {error} = await memoryAction(`/memory/slot/${slot}`, 'PUT', {model:null}, attendance, 'Could not confirm ejection.');
-        if (error) messages.push(`Could not clear ${slot}: ${error}`);
+        if (error) messages.push(`Couldn't unload ${slotLabel(slot)}: ${error}`);
         else cleared.push(slot);
       }
-      if (cleared.length) messages.unshift(`Cleared ${cleared.join(', ')}.`);
+      if (cleared.length) messages.unshift(`Unloaded ${cleared.map(slotLabel).join(', ')}.`);
       await refresh();
       if (active() && visit === selected) feedback.textContent = messages.join(' ');
     } finally { setBusy(false); }
@@ -946,17 +955,17 @@ ${napFilterInput.value}`;
     napChanging = true;
     const turn = ++napRead;
     setBusy(true);
-    setText(napFeedback, 'Changing automatic cleanup…');
+    setText(napFeedback, 'Saving your Nap setting…');
     try {
-      const unavailable = 'Could not confirm the automatic cleanup change. Try again.';
+      const unavailable = "Couldn't confirm the change to automatic Nap. Try again.";
       const {value, error} = await memoryAction('/memory/nap', 'PUT', {enabled}, attendance, unavailable, isNapStatus);
       if (!currentNapOpening(opening) || !showingNap() || turn !== napRead) return;
       if (error) {
         setText(napFeedback, error);
       } else {
         renderNap(value);
-        setText(napFeedback, value.registration === null ? 'No automatic cleanup is scheduled.'
-          : napEnabled ? 'Automatic cleanup is on.' : 'Automatic cleanup is paused.');
+        setText(napFeedback, value.registration === null ? "Automatic Nap isn't set up on this box."
+          : napEnabled ? 'Nap runs automatically.' : 'Automatic Nap is paused. You can still run it by hand.');
       }
     } finally {
       finishNapChange(!currentNapOpening(opening) || turn !== napRead);
@@ -1019,7 +1028,7 @@ ${napFilterInput.value}`;
       if (currentNapOpening(opening) && showingNap()) {
         const {judged, folded, stale} = value || {};
         napFeedback.textContent = error || ([judged, folded, stale].every(Number.isInteger)
-          ? `Nap finished: ${judged} checked, ${folded} duplicates and ${stale} stale memories marked.` : 'Nap finished.');
+          ? `Nap finished: checked ${judged} memories and set aside ${folded} repeats and ${stale} out-of-date ones. Nothing was deleted.` : 'Nap finished.');
       }
     } finally { setBusy(false); }
     refreshNap();
