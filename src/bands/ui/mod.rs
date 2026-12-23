@@ -130,11 +130,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 @if gate_unavailable { p role="status" { "Caduceus is unavailable; vault status is unknown." } }
                 header class="top-bar header" { div class="header-top-row" {
                     div class="header-left" {
-                        // Crown's host-local uptime has no corresponding Caduceus door.
-                        span class="uptime" aria-live="polite" { "Hermes alive: "
-                            span data-bind="alive.value" data-bind-attr="title:alive.observed_at" {
-                                (state.alive.value.map(|v| v.to_string()).unwrap_or_else(|| "—".into()))
-                            }
+                        span class="assistant-status" aria-live="polite" data-bind="alive.value" data-bind-attr="title:alive.observed_at"
+                            data-state=(if state.alive.value.is_some_and(|v| v > 0) { "ready" } else { "idle" })
+                            title=(format!("Processes: {} · Observed: {}", state.alive.value.map(|v| v.to_string()).unwrap_or_else(|| "unknown".into()), state.alive.observed_at.as_deref().unwrap_or("unknown"))) {
+                            (match state.alive.value { Some(v) if v > 0 => "● Assistant ready", Some(_) => "○ Assistant offline", None => "Checking assistant…" })
                         }
                     }
                     div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
@@ -1200,14 +1199,18 @@ fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
-                p { "Message Hermes from Agora or any Matrix app on your home network or Tailscale. Direct messages reply automatically; rooms reply when you mention Hermes." }
+                p { "Message your assistant from Agora or any Matrix chat app, at home or away over Tailscale. In a one-to-one chat it always replies. In a group room, mention Hermes by name to get a reply." }
                 div class="ui-inline-explain-head" {
                     div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
-                    p data-hermes-matrix-status role="status" { "Loading Matrix connection…" }
+                    div class="matrix-status-chips" data-hermes-matrix-status role="status" {
+                        span { "Chat connection: Checking…" }
+                        span { "Assistant account: Checking…" }
+                        span { "Saved sign-in: Checking…" }
+                    }
                     div data-hermes-matrix-guide {}
                 }
                 (Input {
-                    label: Some("Homeserver".into()),
+                    label: Some("Matrix server address".into()),
                     name: Some("homeserver".into()),
                     kind: Some("url".into()),
                     placeholder: Some("https://matrix.home.arpa".into()),
@@ -1215,21 +1218,21 @@ fn hermes_matrix_dialog() -> Markup {
                     ..Input::default()
                 })
                 (Input {
-                    label: Some("Access token (optional)".into()),
+                    label: Some("Assistant sign-in token (optional)".into()),
                     name: Some("access_token".into()),
                     kind: Some("password".into()),
                     autocomplete: Some("new-password".into()),
-                    placeholder: Some("Leave blank to reuse Keyman vault token".into()),
+                    placeholder: Some("Leave blank to use the one already saved".into()),
                     ..Input::default()
                 })
                 (Input {
-                    label: Some("Allowed users".into()),
+                    label: Some("Who can message your assistant".into()),
                     name: Some("allowed_users".into()),
                     placeholder: Some("@owner:home.arpa".into()),
                     ..Input::default()
                 })
                 (Checkbox {
-                    label: "Allow all household Matrix users".into(),
+                    label: "Let everyone with an account on your Matrix server message the assistant".into(),
                     name: Some("allow_all_users".into()),
                     ..Checkbox::default()
                 })
@@ -1239,7 +1242,7 @@ fn hermes_matrix_dialog() -> Markup {
         },
         ..Form::default()
     };
-    Dialog::new(hermes_matrix_dialog_id(), "Matrix Connection", DialogSize::Medium, form.render())
+    Dialog::new(hermes_matrix_dialog_id(), "Chat with your assistant", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .render()
 }
@@ -1267,7 +1270,7 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let built_in = BubbleCard {
-        title: "Built in · Second drive: Checking…".into(),
+        title: "Memory Max · Stored on your second drive · Checking…".into(),
         title_id: Some("memory-max-drive-label".into()),
         body: html! {
             p { "Memory Max is your assistant's long-term memory. It keeps what it learns on this box's second drive. The Text-to-Text model decides which facts are worth saving, and the Search model pulls up the right ones when they matter." }
@@ -1276,7 +1279,7 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let nap = BubbleCard {
-        title: "Nap · Free tidy-up on this box".into(),
+        title: "Nap · Free tidy-up, right here".into(),
         title_id: Some("memory-nap-label".into()),
         badge: Some("Local".into()),
         badge_tone: Some(Tone::Success),
@@ -1295,12 +1298,12 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let dream = BubbleCard {
-        title: "Dream · Paid cloud cleanup from Mem0".into(),
+        title: "Dream · Deeper cleanup in the cloud (paid)".into(),
         title_id: Some("memory-dream-label".into()),
         badge: Some("Cloud".into()),
         badge_tone: Some(Tone::Secondary),
         body: html! {
-            p { "Dream is a deeper cleanup that Mem0, an outside company, runs in its own cloud. Every Mem0 plan can replace out-of-date facts (Supersede) and combine repeats (Merge). Pro plans and up add scheduled Synthesis, which spots bigger patterns across your memories." }
+            p { "Dream is a deeper cleanup that Mem0's cloud service runs off-device. It requires a paid Mem0 account. It can replace out-of-date facts and combine repeats; some plans can also find bigger patterns across your memories." }
             p { "Dream and Nap can work side by side. If you pay for Dream, you can pause automatic Nap or keep its filter rules short. To do its work, Dream sends your memories to Mem0's servers." }
             div class="memory-dream-links" {
                 a href="https://docs.mem0.ai/platform/features/dream" target="_blank" rel="noopener noreferrer" { "How Mem0 Dream works ↗" }
@@ -1488,7 +1491,7 @@ fn memory_panel(state: &Document) -> Markup {
     let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
     let sheet_actions = ActionRow {
         seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
-        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Slot in") })
+        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Load") })
     };
     let save_id = DialogId::new("memory-save-dialog").expect("literal dialog id");
     let mut save_dialog = Dialog::new(save_id, "Model details", DialogSize::Medium, html! {
@@ -1542,7 +1545,7 @@ fn memory_panel(state: &Document) -> Markup {
             }
         }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
-        template data-memory-shelf-row { (rows("Model shelf", vec![row("Slot in")])) }
+        template data-memory-shelf-row { (rows("Model shelf", vec![row("Load")])) }
         template data-memory-save-opener { (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: vec![marker("data-memory-save-opener")], ..Button::new("") }) }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "Text-to-Text"), ("embed", ScaleTone::Warning, "Search"),

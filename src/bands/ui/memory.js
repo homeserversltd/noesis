@@ -77,6 +77,17 @@
   const positiveInt = value => Number.isSafeInteger(value) && value > 0;
   const dims = value => `${value} dims`;
   const name = file => String(file || '').replace(/\.gguf$/i, '');
+  function displayModel(file) {
+    const base = name(file);
+    const quant = base.match(/(?:^|[-_.])(bf16|f16|q[4568](?:_[a-z0-9]+)*)(?=$|[-.])/i);
+    const code = quant?.[1].toUpperCase() || '';
+    const quality = /^(BF16|F16)$/.test(code) ? 'Full'
+      : /^Q4/.test(code) ? 'Compact' : /^Q[56]/.test(code) ? 'Balanced'
+      : /^Q8/.test(code) ? 'High quality' : '';
+    const title = (quant ? base.slice(0, quant.index) + base.slice(quant.index + quant[0].length) : base).replace(/[-_]+/g, ' ').trim()
+      .replace(/\b[a-z]/g, letter => letter.toUpperCase());
+    return [title || base, quality].filter(Boolean).join(' · ');
+  }
   const active = () => app.dataset.adminMode === 'true' && panel.classList.contains('active');
   let generation = 0, current = null, busy = false, drawnRevision = '', pendingRevision = null;
   let visit = 0;
@@ -357,7 +368,7 @@ ${napFilterInput.value}`;
     if (builtIn) {
       setText(editionState, on ? 'Built in' : 'Drive missing');
       setText(driveStatus, on ? 'Second drive: Ready' : 'Second drive: Not found');
-      setText(dialogDriveStatus, on ? 'Built in · Second drive ready' : 'Built in · Second drive not found');
+      setText(dialogDriveStatus, `Memory Max · Stored on your second drive · Second drive: ${on ? 'Ready' : 'Not found'}`);
     } else if (memoryMaxDialog.open) {
       memoryMaxDialog.close();
     }
@@ -602,7 +613,7 @@ ${napFilterInput.value}`;
     statusWord.textContent = status;
     const confirm = saveDialog.querySelector('[data-memory-sheet-slot]');
     confirm.disabled = true;
-    confirm.textContent = 'Slot in';
+    confirm.textContent = 'Load';
     confirm.removeAttribute('aria-describedby');
     if (warning) confirm.setAttribute('aria-describedby', part('dim-message').id);
     if (retune) confirm.textContent = 'Apply settings';
@@ -731,7 +742,8 @@ ${napFilterInput.value}`;
       row.dataset.memoryPreviewRow = index;
       row.tabIndex = 0;
       const opener = clone('save-opener');
-      opener.textContent = word || !save.role ? save.file : `${save.role} · ${save.file}`;
+      opener.textContent = word || !save.role ? displayModel(save.file) : `${save.role} · ${displayModel(save.file)}`;
+      opener.title = save.file;
       opener.setAttribute('aria-label', `Open model details for ${opener.textContent}`);
       const button = writeRow(row, slot, opener, status);
       if (held?.model) button.textContent = 'Swap in';

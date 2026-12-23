@@ -70,6 +70,12 @@
         if (value == null) node.removeAttribute(name); else node.setAttribute(name, String(value));
         if (node.matches('meter') && name === 'value') { node.hidden = value == null; node.removeAttribute('data-initial-hidden'); }
       });
+      if (node.dataset?.bind === 'alive.value') {
+        const alive = resolve(state, 'alive.value');
+        node.textContent = alive == null ? 'Checking assistant…' : alive >= 1 ? '● Assistant ready' : '○ Assistant offline';
+        node.dataset.state = alive != null && alive >= 1 ? 'ready' : 'idle';
+        node.title = `Processes: ${alive == null ? 'unknown' : alive} · Observed: ${text(resolve(state, 'alive.observed_at'))}`;
+      }
       [...(node.children || [])].forEach(visit);
     };
     [...root.children].forEach(visit);
@@ -762,6 +768,13 @@
     bindUpdateCopy(line.querySelector('[data-update-copy]'), formatUpdateFailureCopyText(finishedAt, failure));
     return line;
   }
+  function formatDuration(ms) {
+    if (ms == null || !Number.isFinite(Number(ms)) || Number(ms) < 0) return 'unknown time';
+    const seconds = Math.floor(Number(ms) / 1000);
+    if (!seconds) return 'under a second';
+    const minutes = Math.floor(seconds / 60), remainder = seconds % 60;
+    return minutes ? `${minutes} min${remainder ? ` ${remainder} s` : ''}` : `${seconds} s`;
+  }
   function renderHistoryRuns(view) {
     if (!historyViewActive(view) || !view.runs) return;
     const module = historyFilter.value;
@@ -784,10 +797,12 @@
       } else badges.replaceChildren();
       badges.prepend(cloneHistoryTemplate(`data-update-history-outcome="${tone}"`));
       row.querySelector('[data-update-run-time]').textContent = updateLocalTime(run.time);
-      const duration = run.duration_ms == null ? '—' : `${run.duration_ms} ms`;
-      const changed = run.updated.length ? run.updated.join(', ') : 'None listed';
+      const duration = formatDuration(run.duration_ms);
+      const changed = run.updated.length ? `: ${run.updated.join(', ')}` : '';
       const more = run.updated_more > 0 ? ` (+${run.updated_more} more)` : '';
-      row.querySelector('[data-update-run-meta]').textContent = `Duration: ${duration} · Modules: ${text(run.module_count)} · Updated: ${changed}${more} · Changed count: ${text(run.updated_count)}`;
+      row.querySelector('[data-update-run-meta]').textContent = run.outcome === 'ok' && run.failures.length === 0 && run.updated_count === 0 && !run.updated.length && !run.updated_more
+        ? `Took ${duration} · everything was up to date`
+        : `Took ${duration} · ${text(run.module_count)} parts checked · ${text(run.updated_count)} updated${changed}${more}`;
       const failures = row.querySelector('[data-update-run-failures]');
       if (!run.failures.length) {
         if (run.outcome === 'failed') failures.textContent = 'No failure signal was returned.';

@@ -3,6 +3,10 @@
 [hidden] { display: none !important; }
 [data-noesis-toast-stack]:not(:popover-open) { display: none; }
 [data-noesis-toast-stack] { inset: 20px 20px auto auto; margin: 0; border: 0; background: transparent; }
+.assistant-status { display: inline-block; font-family: inherit; }
+.assistant-status[data-state="ready"]::first-letter { color: var(--status-up); }
+.matrix-status-chips { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); }
+.matrix-status-chips > span { border: 1px solid var(--border-color, currentColor); border-radius: 999px; padding: 0.2em 0.65em; font-size: var(--font-size-sm); }
 
 .app[data-product="HomeSI"][data-admin-mode="true"] > .tab-bar > .tab[data-admin-only] { display: grid; }
 .app[data-product="HomeSI"][data-admin-mode="true"] .ui-notification-tile__foot[data-admin-only],

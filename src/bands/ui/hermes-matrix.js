@@ -26,6 +26,14 @@
   function showToast(message, kind) {
     try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
   }
+  function showStatus(connection, account, signIn) {
+    const labels = [`Chat connection: ${connection}`, `Assistant account: ${account}`, `Saved sign-in: ${signIn}`];
+    status.replaceChildren(...labels.map(label => {
+      const chip = document.createElement('span');
+      chip.textContent = label;
+      return chip;
+    }));
+  }
 
   async function readExplanation(turn) {
     if (!plainDot) return;
@@ -48,12 +56,8 @@
       const state = await response.json();
       if (!response.ok || state?.ok !== true) throw new Error('Matrix status unavailable');
       if (!current(turn)) return false;
-      status.textContent = [
-        state.connected === true ? 'Connected' : 'Not connected',
-        `Gateway: ${state.gateway_state || 'Unknown'}`,
-        `Hermes user: ${state.user_id || 'Not resolved'}`,
-        `Keyman token: ${state.vault_token_present === true ? 'Present' : 'Not present'}`,
-      ].join(' · ');
+      showStatus(state.connected === true ? 'Connected' : state.connected === false ? 'Not connected' : 'Checking…',
+        state.user_id ? 'Found' : 'Not found yet', state.vault_token_present === true ? 'Saved' : 'None');
       if (prefill) {
         homeserver.value = state.homeserver || homeserver.placeholder;
         allowedUsers.value = state.allowed_users || '';
@@ -71,7 +75,7 @@
     const pendingToken = connecting ? accessToken.value : '';
     form.reset();
     accessToken.value = pendingToken;
-    status.textContent = '';
+    showStatus('Checking…', 'Checking…', 'Checking…');
     feedback.textContent = '';
     setEditable(false);
     if (plainDot) explainSlot.replaceChildren(plainDot.cloneNode(true));
@@ -88,7 +92,7 @@
     if (dialog.open || connecting || window.noesisAttendanceHeaders() === null) return;
     reset();
     const turn = generation;
-    status.textContent = 'Loading Matrix connection…';
+    showStatus('Checking…', 'Checking…', 'Checking…');
     dialog.showModal();
     void readExplanation(turn);
     const loaded = await readStatus(turn, true);
