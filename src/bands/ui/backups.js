@@ -8,6 +8,8 @@
   const feedback = pane.querySelector('[data-backups-feedback]');
   const choice = document.querySelector('[data-backups-choice]');
   const choices = choice.querySelector('[data-backups-choices]');
+  const choicePrompt = choice.querySelector('[data-backups-choice-prompt]');
+  const choiceCancel = choice.querySelector('[data-backups-cancel]');
   const choiceButtonTemplate = choice.querySelector('template[data-backups-choice-button]');
   const askYesTemplate = pane.querySelector('template[data-backups-ask-yes]');
   const refreshButton = pane.querySelector('[data-backups-refresh]');
@@ -45,7 +47,7 @@
   const usage = pane.querySelector('[data-backups-drive-usage]'), driveCopy = pane.querySelector('[data-backups-drive-copy]');
   const guide = pane.querySelector('[data-backups-guide]'), seen = guide.querySelector('[data-guide-seen]');
   const [seenStep, askedStep] = guide.children;
-  let cardRead = false, drivePresent = null, seenCount = 0, askCount = 0;
+  let cardRead = false, cardResolved = false, drivePresent = null, seenCount = 0, askCount = 0;
   let driveTurn = 0, asksTurn = 0, pageAway = false;
   const viewActive = () => !pageAway && active();
   function add(parent, tag, text) {
@@ -58,6 +60,23 @@
     const rule = window.CrownExplainLint?.(kind, text);
     slot.textContent = rule ? '' : text;
     if (rule) console.warn(`explain: withheld backup ${kind} (${rule})`);
+  }
+  function syncChoiceState() {
+    const mode = choices.childElementCount ? 'choose'
+      : !cardResolved ? 'checking'
+      : !cardRead ? 'unavailable'
+      : drivePresent === true ? 'active'
+      : drivePresent === false && !(liveCard?.candidates?.length) ? 'no-drive'
+      : 'checking';
+    const states = {
+      'no-drive': ['No USB drive is plugged into this HomeSI. Plug one in and it will show up here.', 'Close'],
+      checking: ['Looking for USB drives…', 'Cancel'],
+      unavailable: ["We can't check for USB drives right now. Close this and try again in a moment.", 'Close'],
+      active: ["This HomeSI already has a backup drive set up and working. You don't need to choose another one.", 'Close'],
+      choose: ["Pick the drive you want to use for backups. You'll confirm on the next screen before anything is erased.", 'Cancel'],
+    };
+    line(choicePrompt, states[mode][0]);
+    choiceCancel.textContent = states[mode][1];
   }
   function recordTime(entry, outcomes) {
     if (entry === null) return null;
@@ -127,8 +146,10 @@
     drive.appendChild(fact);
   }
   function displayDrive(card) {
+    cardResolved = true;
     cardRead = card !== null;
     drivePresent = typeof card?.present === 'boolean' ? card.present : null;
+    syncChoiceState();
     boxName.textContent = typeof card?.box?.hostname === 'string' ? card.box.hostname : '';
     drawDriveNode();
     drive.replaceChildren(); seen.replaceChildren(); seenCount = 0;
@@ -240,6 +261,7 @@
     const resolve = pickerResolve;
     pickerResolve = null;
     choices.replaceChildren();
+    syncChoiceState();
     closeDialog(choice);
     if (resolve) resolve(device);
   }
@@ -253,6 +275,7 @@
       button.addEventListener('click', () => finishDriveChoice(item.device));
       choices.appendChild(button);
     }
+    syncChoiceState();
     if (!choices.childElementCount) return Promise.resolve(null);
     return new Promise(resolve => {
       pickerResolve = resolve;
@@ -381,8 +404,9 @@
   }
   function leaveDrive() {
     driveTurn++; asksTurn++;
-    cardRead = false; drivePresent = null; seenCount = askCount = 0;
+    cardRead = false; cardResolved = false; drivePresent = null; seenCount = askCount = 0;
     liveCard = liveVerify = liveAsks = selectedDrive = null;
+    syncChoiceState();
     if (driveModal.open) driveModal.close();
     clearInterval(pollTimer); pollTimer = null; passphraseInput.value = '';
     boxName.textContent = boxFolders.textContent = drivePresence.textContent = '';
@@ -483,12 +507,13 @@
       } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates) && receipt.candidates.length) {
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
-          if (typeof item.device !== 'string') return;
+          if (typeof item?.device !== 'string' || !item.device) return;
           const button = choiceButtonTemplate.content.firstElementChild.cloneNode(true);
           button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
-          button.addEventListener('click', () => { selectedDevice = item.device; choice.close(); pairYes(false); });
+          button.addEventListener('click', () => { selectedDevice = item.device; finishDriveChoice(); pairYes(false); });
           choices.appendChild(button);
         });
+        syncChoiceState();
         choice.showModal();
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
         const item = (Array.isArray(liveCard?.candidates) ? liveCard.candidates : []).find(candidate => candidate.device === selectedDevice);
@@ -774,7 +799,7 @@
           house.appendChild(row);
         }
         houseFeedback.textContent = '';
-        if (!value.folders.length) line(houseFeedback, 'None of the usual folders were found on this box. Type a full path below.', 'empty');
+        if (!value.folders.length) line(houseFeedback, "We didn't find the usual folders, like Documents or Photos, on this HomeSI. Add any folder by typing its full path below.", 'empty');
         editing.prefix = `${value.root}/`;
         pathInput.value = editing.prefix;
         drawTyped(editing);

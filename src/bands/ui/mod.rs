@@ -408,10 +408,11 @@ fn box_sync_dialog() -> Markup {
     let add = Form {
         seats: vec![marker("data-box-sync-add-form")],
         body: html! {
-            label for="box-sync-typed-path" { "Another folder: type its full path" }
+            label for="box-sync-typed-path" { "Add another folder" }
             div class="noesis-typed-input-row" {
                 (Input { id: Some("box-sync-typed-path".into()), kind: Some("text".into()),
                     autocomplete: Some("off".into()), spellcheck: Some(false), disabled: true,
+                    placeholder: Some("/home/owner/Projects".into()),
                     seats: vec![marker("data-box-sync-path")], ..Input::default() })
                 (Button { disabled: true, ..Button::new("Add") })
             }
@@ -428,8 +429,9 @@ fn box_sync_dialog() -> Markup {
         ..Default::default()
     };
     let mut dialog = Dialog::new(DialogId::new("box-sync-dialog").expect("static dialog id"),
-        "Choose folders", DialogSize::Medium, html! {
+        "Choose folders to copy", DialogSize::Medium, html! {
             div class="ux-stack" data-box-sync-editor {
+                p { "The folders you tick are copied to your HomeServer and kept up to date. Nothing already on your HomeServer is ever deleted." }
                 ul class="noesis-folder-rows" data-box-sync-house role="list" {}
                 p data-box-sync-house-feedback role="status" aria-live="polite" {}
                 ul class="noesis-folder-rows" data-box-sync-typed role="list" {}
@@ -462,8 +464,8 @@ fn box_sync_link_dialog() -> Markup {
         seats: vec![marker("data-box-sync-link-form")],
         body: html! {
             div data-dialog-form-fields {
-                p id="box-sync-link-intro" { "Enter your HomeServer PIN to allow this box to copy folders to your HomeServer." }
-                (Input { label: Some("HomeServer PIN".into()), kind: Some("password".into()), compact: true,
+                p id="box-sync-link-intro" { "Linking lets this HomeSI copy your chosen folders to your HomeServer over your home network. You only need to do this once, and it asks for your HomeServer's PIN, not this HomeSI's." }
+                (Input { label: Some("HomeServer Admin PIN".into()), kind: Some("password".into()), compact: true,
                     autocomplete: Some("off".into()), autofocus: true,
                     aria_describedby: Some("box-sync-link-intro".into()),
                     seats: vec![marker("data-box-sync-link-pin")], ..Input::default() })
@@ -475,20 +477,20 @@ fn box_sync_link_dialog() -> Markup {
         ..Default::default()
     };
     Dialog::new(DialogId::new("box-sync-link").expect("static dialog id"),
-        "Link to HomeServer", DialogSize::Small, form.render())
+        "Link to your HomeServer", DialogSize::Small, form.render())
         .with_seats(modal_seats("data-box-sync-link-dialog")).render()
 }
 
 fn backups_choice_dialog() -> Markup {
     let mut dialog = Dialog::new(DialogId::new("backups-choice").expect("static dialog id"),
-        "Choose a USB drive", DialogSize::Medium, html! {
-            p { "Choose the USB drive to use for your backup." }
+        "Choose a backup drive", DialogSize::Medium, html! {
+            p data-backups-choice-prompt { "No USB drive is plugged into this HomeSI. Plug one in and it will show up here." }
             template data-backups-choice-button {
                 (Button { button_type: true, ..Button::new("") })
             }
             div class="ux-stack" data-backups-choices {}
         }).with_seats(modal_seats("data-backups-choice"));
-    dialog.actions = Some(Button { seats: vec![marker("data-backups-cancel")], ..Button::dismiss("Cancel") }.render());
+    dialog.actions = Some(Button { seats: vec![marker("data-backups-cancel")], ..Button::dismiss("Close") }.render());
     dialog.render()
 }
 
@@ -499,24 +501,24 @@ fn backups_pin_dialog() -> Markup {
         seats: vec![marker("data-backups-pin-form")],
         body: html! {
             div data-dialog-form-fields {
-                (DangerCallout { title: "ALL DATA WILL BE PERMANENTLY LOST".into(),
-                    body: "Formatting erases EVERYTHING on this drive and cannot be undone. Back up anything you want to keep before continuing.".into(),
+                (DangerCallout { title: "Everything on this drive will be permanently erased".into(),
+                    body: "This wipes the whole drive and can't be undone. If anything on it matters to you, copy it somewhere safe first.".into(),
                     meta: vec![html! { p data-backups-pin-drive {} }, html! { p data-backups-pin-state {} }], ..DangerCallout::default() })
-                (Input { label: Some("PIN".into()), name: Some("pin".into()), kind: Some("password".into()), compact: true,
+                (Input { label: Some("This HomeSI's Admin PIN".into()), name: Some("pin".into()), kind: Some("password".into()), compact: true,
                     autocomplete: Some("off".into()), required: true, autofocus: true,
                     aria_describedby: None, ..Input::default() })
-                (Checkbox { label: "I understand everything on this drive will be permanently erased.".into(),
+                (Checkbox { label: "I understand everything on this drive will be erased for good.".into(),
                     name: Some("confirm-erase".into()), seats: vec![marker("data-backups-pin-ack")], ..Checkbox::default() })
                 p data-backups-pin-feedback role="status" aria-live="polite" {}
             }
             (ActionRow { seats: ActionRowSeats { back: vec![marker("data-backups-cancel")], ..Default::default() },
                 ..ActionRow::new(Button::dismiss("Cancel"), Button { button_type: true,
-                    tone: Some(ButtonTone::Danger), disabled: true, seats: vec![marker("data-backups-pin-submit")], ..Button::new("Erase, Format & Pair") }) })
+                    tone: Some(ButtonTone::Danger), disabled: true, seats: vec![marker("data-backups-pin-submit")], ..Button::new("Erase and use for backups") }) })
         },
         ..Default::default()
     };
     Dialog::new(DialogId::new("backups-pin").expect("static dialog id"),
-        "Confirm drive format", DialogSize::Small, form.render())
+        "Erase this drive?", DialogSize::Small, form.render())
         .with_seats(modal_seats("data-backups-pin")).render()
 }
 
