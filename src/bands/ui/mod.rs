@@ -11,6 +11,7 @@ use xenia_kit::composite::{DriveChiplet, DriveChipletSeats, DriveOverviewCard, D
 use xenia_kit::fragment::DataSeat;
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, AdminGate, PortalCard, PortalDelete, PortalGrid, PortalLink, PortalSeats, PortalState};
 use xenia_kit::present::Paragraph;
+use xenia_kit::review::{ResultLine, ResultLineSeats};
 use xenia_kit::composite::{UsageBar, UsageBarSeats, UsageBars};
 use xenia_kit::composite::{UpdateOutcomePill, UpdateOutcomeStrip, UpdateOutcomeTone};
 use xenia_kit::composite::{UpdateModeDelta, UpdateModeDeltaSeats};
@@ -631,7 +632,7 @@ fn power_modal() -> Markup {
 fn indicator_dialog() -> Markup {
     let mut seats = modal_seats("data-indicator-modal-backdrop");
     seats.title.push(marker("data-indicator-title"));
-    let mut dialog = Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("indicator-modal").expect("static dialog id"),
         "Indicator details", DialogSize::Medium, html! {
             div data-indicator-content role="status" aria-live="polite" {}
             template data-power-modal-template {
@@ -641,19 +642,27 @@ fn indicator_dialog() -> Markup {
                 p { span data-power-gpu-label {} ": " span data-power-gpu-watts {} }
             }
             template data-indicator-template="internet" {
-                div class="internet-status-modal" data-indicator-body="internet" {
-                    div class="status-section" {
-                        p class="status-text" data-indicator-status data-bind="internet.status" {}
+                div class="internet-status-modal" data-indicator-body="internet" data-bind-attr="data-internet-state:internet.status" {
+                    (BubbleCard { title: "".into(), body: html! {
+                        div data-indicator-status { (StatusMark::new(MarkTone::Idle, "Checking…")) }
                         p data-internet-note hidden {}
                         p data-internet-signal data-admin-only data-bind="internet.signal" data-bind-show="internet.signal" hidden {}
-                    }
-                    div class="speed-test-section" data-admin-only {
-                        (Button { button_type: true, seats: vec![marker("data-speed-test")],
-                            ..Button::new("Run Speed Test") })
-                        p data-speed-message hidden {}
-                        @for (key, label, unit) in [("download", "Download", "Mbps"), ("upload", "Upload", "Mbps"), ("latency", "Latency", "ms")] {
-                            p data-speed-reading=(key) hidden { (label) ": " span data-speed-value {} " " (unit) }
-                        }
+                    }, ..Default::default() })
+                    div class="speed-test-section" {
+                        (BubbleCard { title: "Speed Test".into(), seats: vec![marker("data-admin-only")], body: html! {
+                            (StatTiles { label: "Speed test results".into(), row: true,
+                                tiles: [("download", "Download", "Mbps"), ("upload", "Upload", "Mbps"), ("latency", "Latency", "ms")]
+                                    .into_iter().map(|(key, label, unit)| StatTile {
+                                        unit: Some(unit.into()),
+                                        seats: StatTileSeats { reading: vec![data("data-speed-value", key.into())], ..Default::default() },
+                                        ..StatTile::new(label, "—")
+                                    }).collect() })
+                            (InlineControlRow { items: html! {
+                                (Button { tone: Some(ButtonTone::Primary), button_type: true, seats: vec![marker("data-speed-test")],
+                                    ..Button::new("Run Speed Test") })
+                            }, ..Default::default() })
+                            (ResultLine { seats: ResultLineSeats { line: vec![marker("data-speed-message")], ..Default::default() }, ..Default::default() })
+                        }, ..Default::default() })
                     }
                 }
             }
@@ -688,7 +697,6 @@ fn indicator_dialog() -> Markup {
                 }
             }
         }).with_seats(seats);
-    dialog.actions = Some(Button::dismiss("Close").render());
     dialog.render()
 }
 
@@ -812,6 +820,7 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
         unit: vec![],
         meter: vec![data("data-bind-attr", format!("value:system.{path}.width"))],
         detail: vec![data("data-bind", format!("system.{path}.details")), data("data-bind-show", format!("system.{path}.details"))],
+        ..Default::default()
     };
     if meter.and_then(|m| m.width).is_none() { tile.seats.meter.push(data("data-initial-hidden", "true".into())); }
     tile
@@ -1850,6 +1859,7 @@ const LIBRARY: &[&str] = &[
     "_pane-frame.css",
     "_plus-button.css",
     "_progress-bar.css",
+    "_result-line.css",
     "_row-info-tile.css",
     "_select.css",
     "_skeleton.css",

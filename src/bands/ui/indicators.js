@@ -201,15 +201,13 @@
 
     const failed = typeof speedResult === 'string';
     const message = section.querySelector('[data-speed-message]');
-    const failure = failed ? speedResult : '';
-    message.hidden = !failed;
-    if (message.textContent !== failure) message.textContent = failure;
+    // ResultLine initially contains an empty words span; clearing the line also
+    // makes the kit's :empty rule collapse it when there is no failure.
+    message.textContent = failed ? speedResult : '';
     const result = failed ? null : speedResult;
-    section.querySelectorAll('[data-speed-reading]').forEach(row => {
-      row.hidden = result === null;
-      if (result === null) return;
-      const value = row.querySelector('[data-speed-value]');
-      const text = String(result[row.dataset.speedReading]);
+    section.querySelectorAll('[data-speed-value]').forEach(value => {
+      const number = result?.[value.dataset.speedValue];
+      const text = Number.isFinite(number) ? String(number) : '—';
       if (value.textContent !== text) value.textContent = text;
     });
   }
@@ -336,6 +334,17 @@
       list.append(item);
     }
   }
+  function renderInternetStatus(body, state) {
+    const word = String(state || '').toLowerCase();
+    const connected = ['running', 'up', 'connected', 'online', 'non-sovereign'].includes(word);
+    const disconnected = ['stopped', 'down', 'disconnected', 'offline', 'error'].includes(word);
+    const mark = body.querySelector('[data-indicator-status] .ui-status-mark');
+    mark.dataset.tone = connected ? 'good' : disconnected ? 'stopped' : 'idle';
+    mark.querySelector('.ui-status-mark__word').textContent = connected ? 'Connected' : disconnected ? 'Not connected' : 'Checking…';
+    const note = body.querySelector('[data-internet-note]');
+    note.hidden = word !== 'non-sovereign';
+    note.textContent = word === 'non-sovereign' ? 'Connected via foreign router — no HomeServer' : '';
+  }
   function render(data) {
     if (selected === 'power-meter') {
       renderPower(data.power);
@@ -350,25 +359,20 @@
       renderServices(body, data.services.rows);
       return;
     }
-    const status = body.querySelector('[data-indicator-status]');
-    const word = data[selected]?.status || 'Unavailable';
-    const statusWord = status.querySelector('.ui-status-mark__word');
-    if (statusWord) {
-      if (statusWord.textContent !== word) statusWord.textContent = word;
-    } else if (status.textContent !== word) status.textContent = word;
     if (selected === 'internet') {
-      status.classList.toggle('connected', word === 'connected');
-      status.classList.toggle('disconnected', word === 'disconnected');
-      status.classList.toggle('partial', word === 'partial' || word === 'non-sovereign');
-      status.classList.toggle('non-sovereign', word === 'non-sovereign');
-      const note = body.querySelector('[data-internet-note]');
-      note.hidden = word !== 'non-sovereign';
-      note.textContent = word === 'non-sovereign' ? 'Connected via foreign router — no HomeServer' : '';
+      renderInternetStatus(body, data.internet?.status);
       const signal = body.querySelector('[data-internet-signal]');
       const diagnostic = data.internet.signal || '';
       signal.hidden = !diagnostic;
       if (signal.textContent !== diagnostic) signal.textContent = diagnostic;
       drawSpeed();
+    } else {
+      const status = body.querySelector('[data-indicator-status]');
+      const word = data[selected]?.status || 'Unavailable';
+      const statusWord = status.querySelector('.ui-status-mark__word');
+      if (statusWord) {
+        if (statusWord.textContent !== word) statusWord.textContent = word;
+      } else if (status.textContent !== word) status.textContent = word;
     }
   }
   async function writeCalibration(target, resetRequested) {
@@ -515,8 +519,8 @@
   });
   document.addEventListener('noesis:projected', () => {
     if (selected === 'internet') {
-      const status = content.querySelector('[data-indicator-status]');
-      if (status) for (const name of ['connected', 'disconnected', 'partial']) status.classList.toggle(name, status.textContent === name);
+      const body = content.querySelector('[data-indicator-body="internet"]');
+      if (body) renderInternetStatus(body, body.dataset.internetState);
     } else if (selected) refresh();
   });
   document.addEventListener('noesis:admin-exit', () => {
