@@ -33,7 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     std::hint::black_box(env!("NOESIS_LIVENESS_MARKER"));
     xenia_kit::explain::set_sink(explain_sink).map_err(|_| "explain sink already installed")?;
     let config = config::Config::from_env()?;
-    let client = caduceus::Client::new(&config.caduceus_url)?;
+    let client = caduceus::Client::new(&config.caduceus)?;
     let machine = living::Machine::new(client, config.poll);
     let collector = tokio::spawn(living::collect(machine.clone()));
     let listener = tokio::net::TcpListener::bind(config.bind).await?;

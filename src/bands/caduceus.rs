@@ -2,6 +2,7 @@ use reqwest::{header::HeaderMap, Method, StatusCode, Url};
 use serde_json::Value;
 use std::{sync::{Arc, OnceLock}, time::Duration};
 use tokio::sync::Semaphore;
+use crate::config::CaduceusTarget;
 
 pub const ALIVE: &str = "/api/v1/appliance/hermes-agent-processes/status-the-live-hermes-agent-count-by-proc-scan";
 pub const WOODPECKER_AGENT: &str = "/api/v1/woodpecker/agent";
@@ -145,6 +146,7 @@ impl Drop for Secret {
 pub struct Client {
     http: reqwest::Client,
     base: Url,
+    is_uds: bool,
     slots: Arc<Semaphore>,
 }
 
@@ -217,17 +219,24 @@ impl Seat {
 }
 
 impl Client {
-    pub fn new(base: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let base = Url::parse(base)?;
-        if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none()
-            || !base.username().is_empty() || base.password().is_some()
-            || base.path() != "/" || base.query().is_some() || base.fragment().is_some() {
-            return Err("NOESIS_CADUCEUS_URL must be a Caduceus HTTP origin".into());
-        }
-        let http = reqwest::Client::builder().no_proxy()
+    pub fn new(target: &CaduceusTarget) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let builder = reqwest::Client::builder().no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(4)).build()?;
-        Ok(Self { http, base, slots: Arc::new(Semaphore::new(16)) })
+            .connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(4));
+        let (builder, base, is_uds) = match target {
+            CaduceusTarget::Unix(path) => (builder.unix_socket(path.as_path()), Url::parse("http://127.0.0.1/")?, true),
+            CaduceusTarget::Http(origin) => {
+                let base = Url::parse(origin)?;
+                if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none()
+                    || !base.username().is_empty() || base.password().is_some()
+                    || base.path() != "/" || base.query().is_some() || base.fragment().is_some() {
+                    return Err("NOESIS_CADUCEUS_URL must be a Caduceus HTTP origin".into());
+                }
+                (builder, base, false)
+            }
+        };
+        let http = builder.build()?;
+        Ok(Self { http, base, is_uds, slots: Arc::new(Semaphore::new(16)) })
     }
 
     pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
@@ -246,7 +255,7 @@ impl Client {
         // Only source-named Caduceus paths are supplied by the callers. Never a tile URL.
         let url = self.base.join(path).map_err(|_| "caduceus-path-invalid".to_owned())?;
         if url.origin() != self.base.origin() { return Err("caduceus-origin-mismatch".into()); }
-        if path == EXOUSIA_OPEN && (url.scheme() != "http" || !url.host_str().and_then(|host| host.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| ip.is_loopback())) {
+        if path == EXOUSIA_OPEN && !self.is_uds && (url.scheme() != "http" || !url.host_str().and_then(|host| host.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| ip.is_loopback())) {
             return Err("caduceus-attendance-loopback-required".into());
         }
         let mut request = self.http.request(method, url);
