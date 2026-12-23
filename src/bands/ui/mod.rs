@@ -197,7 +197,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 span data-backups-arrow aria-hidden="true" {}
                             }
                             div data-backups-node="homeserver" {
-                                span data-node-caption { "Your HomeServer" }
+                                span data-node-caption { "Source" }
                                 span data-node-first { "HomeServer" } span data-node-second {}
                             }
                             div data-backups-link {
@@ -205,7 +205,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 span data-backups-arrow aria-hidden="true" {}
                             }
                             div data-backups-node="drive" {
-                                span data-node-caption { "USB drive" }
+                                span data-node-caption { "Destination" }
                                 span data-node-first { "USB drive" } span data-node-second {}
                             }
                         }
@@ -386,7 +386,7 @@ fn backups_drive_dialog() -> Markup {
         ..Default::default()
     };
     let sheet = DetailSheet {
-        name: "Backup drive".into(), location: Some(drive_location()), overview: Some(drive_overview()),
+        name: "".into(), location: Some(drive_location()), overview: Some(drive_overview()),
         action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
             action("Connect this drive again", "Unlocks and reconnects this drive so your HomeServer can save copies to it.", "Unlock drive", "data-drive-unlock-row", "data-drive-unlock"),
             action("Unplug without losing files", "Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.", "Eject safely", "data-drive-eject-row", "data-drive-eject"),
@@ -677,7 +677,7 @@ fn indicator_dialog() -> Markup {
             @for kind in ["tailscale", "openvpn"] {
                 template data-indicator-template=(kind) {
                     div data-indicator-body=(kind) {
-                        (BubbleCard { title: if kind == "tailscale" { "Tailscale".into() } else { "VPN".into() }, body: html! {
+                        (BubbleCard { title: "".into(), body: html! {
                             div data-indicator-status { (StatusMark::new(MarkTone::Idle, "Checking…")) }
                         }, ..Default::default() })
                     }

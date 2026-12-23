@@ -211,7 +211,7 @@
       if (thisRequest !== request || !active || !attendance()) return false;
       if (!response.ok || data.ok !== true || !Array.isArray(data.devices)) throw new Error('unavailable');
       census = data;
-      status.textContent = data.stale === true ? 'Updating drive information…' : data.stale === false ? 'Connected drives' : 'Drive freshness is unknown.';
+      status.textContent = data.stale === true ? 'Updating drive information…' : data.stale === false ? '' : 'Drive freshness is unknown.';
       if (sheet) renderHealth(current()?.lastHealth || null);
       drawList();
       if (data.stale === true) timer = setTimeout(readCensus, 2500);
