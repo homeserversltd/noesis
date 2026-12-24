@@ -393,14 +393,13 @@ fn backups_drive_dialog() -> Markup {
             action("Connect to your HomeServer", "Accepts your HomeServer's request to use this drive for backups.", "Yes, Join Pool", "data-drive-pair-row", "data-drive-pair"),
         ], ..Default::default() }), ..Default::default()
     };
-    let mut dialog = Dialog::new(DialogId::new("backups-drive").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("backups-drive").expect("static dialog id"),
         "Backup drive", DialogSize::Medium, html! {
             (steps)
             (sheet)
             p data-drive-modal-status role="status" aria-live="polite" {}
             div data-drive-passphrase hidden { (form) }
         }).with_seats(modal_seats("data-backups-drive-modal"));
-    dialog.actions = Some(Button::dismiss("Close").render());
     dialog.render()
 }
 
@@ -482,7 +481,7 @@ fn box_sync_link_dialog() -> Markup {
 }
 
 fn backups_choice_dialog() -> Markup {
-    let mut dialog = Dialog::new(DialogId::new("backups-choice").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("backups-choice").expect("static dialog id"),
         "Choose a backup drive", DialogSize::Medium, html! {
             p data-backups-choice-prompt { "No USB drive is plugged into this HomeSI. Plug one in and it will show up here." }
             template data-backups-choice-button {
@@ -490,7 +489,6 @@ fn backups_choice_dialog() -> Markup {
             }
             div class="ux-stack" data-backups-choices {}
         }).with_seats(modal_seats("data-backups-choice"));
-    dialog.actions = Some(Button { seats: vec![marker("data-backups-cancel")], ..Button::dismiss("Close") }.render());
     dialog.render()
 }
 
@@ -700,7 +698,7 @@ fn indicator_dialog() -> Markup {
 }
 
 fn restart_dialog() -> Markup {
-    let mut dialog = Dialog::new(DialogId::new("restart-modal").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("restart-modal").expect("static dialog id"),
         "Restart Services", DialogSize::Medium, html! {
             template data-restart-row {
                 (ManagedRow { name: String::new(), source: Some(String::new()),
@@ -710,14 +708,13 @@ fn restart_dialog() -> Markup {
             (ManagedRows { label: "Restartable services".into(), rows: vec![], seats: vec![marker("data-restart-rows"), marker("data-initial-hidden")] })
             p data-restart-feedback role="status" aria-live="polite" {}
         }).with_seats(modal_seats("data-restart-modal-backdrop"));
-    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
     dialog.render()
 }
 
 fn secrets_dialog() -> Markup {
     let mut seats = modal_seats("data-secret-modal-backdrop");
     seats.dialog.push(marker("data-keys-modal"));
-    let mut dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
         "Your Keys", DialogSize::Large, html! {
             p data-secrets-feedback role="status" aria-live="polite" {}
             template data-named-key-about-input {
@@ -726,7 +723,6 @@ fn secrets_dialog() -> Markup {
             }
             div id="secrets-modal-slot" data-secrets-slot {}
         }).with_seats(seats);
-    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
     dialog.render()
 }
 
@@ -744,7 +740,7 @@ fn git_identity_dialog() -> Markup {
                 }
                 p data-git-identity-feedback role="status" aria-live="polite" {}
             }
-            (ActionRow::new(Button::dismiss("Close"), Button { disabled: true,
+            (ActionRow::new(Button::dismiss("Cancel"), Button { disabled: true,
                 seats: vec![marker("data-git-identity-save")], ..Button::new("Save") }))
         },
         ..Default::default()
@@ -1374,9 +1370,8 @@ fn memory_max_dialog() -> Dialog {
         ..Default::default()
     };
     let id = DialogId::new("memory-max-dialog").expect("literal dialog id");
-    let mut dialog = Dialog::new(id, "Memory Max", DialogSize::Medium, drill_down.render())
+    let dialog = Dialog::new(id, "Memory Max", DialogSize::Medium, drill_down.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
-    dialog.actions = Some(Button::dismiss("Close").render());
     dialog
 }
 
@@ -1425,7 +1420,7 @@ fn memory_panel(state: &Document) -> Markup {
         size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
         seats: vec![marker("data-memory-assistant-open")], ..Button::new("Settings…")
     };
-    let mut assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
+    let assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
         div class="ux-stack" {
             (xenia_kit::explain_line!("Assistant settings", "Choose where your assistant does its thinking.", Does, "You can also pick whether it works on task board cards by itself."))
             (hermes_brain)
@@ -1453,8 +1448,6 @@ fn memory_panel(state: &Document) -> Markup {
             }
         }
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
-    assistant_dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
-
     let max_dialog = memory_max_dialog();
     let memory_max_open = Button {
         size: Some(Size::Small), crown_dialog_open: Some(max_dialog.id.clone()),
@@ -1491,7 +1484,7 @@ fn memory_panel(state: &Document) -> Markup {
     let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
     let sheet_actions = ActionRow {
         seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
-        ..ActionRow::new(Button::dismiss("Close"), Button { button_type: true, disabled: true, ..Button::new("Load") })
+        ..ActionRow::new(Button::dismiss("Cancel"), Button { button_type: true, disabled: true, ..Button::new("Load") })
     };
     let save_id = DialogId::new("memory-save-dialog").expect("literal dialog id");
     let mut save_dialog = Dialog::new(save_id, "Model details", DialogSize::Medium, html! {
@@ -1684,13 +1677,12 @@ fn update_modals() -> Markup {
         ..Default::default()
     };
     let dialog = |id, title, size, hook, body| {
-        let mut modal = Dialog::new(DialogId::new(id).expect("static dialog id"), title, size, body)
+        let modal = Dialog::new(DialogId::new(id).expect("static dialog id"), title, size, body)
             .with_seats(DialogSeats {
                 dialog: vec![marker(hook)],
                 close: vec![marker("data-noesis-dialog-close")],
                 ..Default::default()
             });
-        modal.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
         modal
     };
     let modules = dialog("update-modules", "Update modules", DialogSize::Large, "data-update-modules-modal", html! {

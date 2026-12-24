@@ -9,7 +9,6 @@
   const choice = document.querySelector('[data-backups-choice]');
   const choices = choice.querySelector('[data-backups-choices]');
   const choicePrompt = choice.querySelector('[data-backups-choice-prompt]');
-  const choiceCancel = choice.querySelector('[data-backups-cancel]');
   const choiceButtonTemplate = choice.querySelector('template[data-backups-choice-button]');
   const askYesTemplate = pane.querySelector('template[data-backups-ask-yes]');
   const refreshButton = pane.querySelector('[data-backups-refresh]');
@@ -69,14 +68,13 @@
       : drivePresent === false && !(liveCard?.candidates?.length) ? 'no-drive'
       : 'checking';
     const states = {
-      'no-drive': ['No USB drive is plugged into this HomeSI. Plug one in and it will show up here.', 'Close'],
-      checking: ['Looking for USB drives…', 'Cancel'],
-      unavailable: ["We can't check for USB drives right now. Close this and try again in a moment.", 'Close'],
-      active: ["This HomeSI already has a backup drive set up and working. You don't need to choose another one.", 'Close'],
-      choose: ["Pick the drive you want to use for backups. You'll confirm on the next screen before anything is erased.", 'Cancel'],
+      'no-drive': 'No USB drive is plugged into this HomeSI. Plug one in and it will show up here.',
+      checking: 'Looking for USB drives…',
+      unavailable: "We can't check for USB drives right now. Close this and try again in a moment.",
+      active: "This HomeSI already has a backup drive set up and working. You don't need to choose another one.",
+      choose: "Pick the drive you want to use for backups. You'll confirm on the next screen before anything is erased.",
     };
-    line(choicePrompt, states[mode][0]);
-    choiceCancel.textContent = states[mode][1];
+    line(choicePrompt, states[mode]);
   }
   function recordTime(entry, outcomes) {
     if (entry === null) return null;

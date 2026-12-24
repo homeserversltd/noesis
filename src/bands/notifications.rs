@@ -133,7 +133,7 @@ pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications
 pub fn modal(state: &Notifications) -> Markup {
     let button = |text: &str| Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), ..Button::new(text) };
     let marker = |name: &str| DataSeat::new(name, None).expect("static notification seat");
-    let mut dialog = Dialog::new(DialogId::new("notifications-modal").expect("static dialog id"),
+    let dialog = Dialog::new(DialogId::new("notifications-modal").expect("static dialog id"),
         "Notifications", DialogSize::Small, html! {
         p class="notifications-result" data-notification-result role="status" hidden {}
         div class="ui-notification-tiles" data-notifications-view="main" {
@@ -162,7 +162,6 @@ pub fn modal(state: &Notifications) -> Markup {
         close: vec![marker("data-noesis-dialog-close")],
         ..Default::default()
     });
-    dialog.actions = Some(Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Close") }.render());
     dialog.render()
 }
 fn update_tile() -> Markup {
