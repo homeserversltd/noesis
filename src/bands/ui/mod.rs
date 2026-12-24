@@ -571,6 +571,7 @@ fn power_modal() -> Markup {
         label: "Power settings".into(), seats: vec![marker("data-admin-only"), marker("data-power-settings-row")],
         rows: vec![ManagedRow {
             name: "Settings".into(), source: Some("".into()),
+            source_links: vec![],
             action: Button { tone: Some(ButtonTone::Secondary), size: Some(Size::Small), button_type: true,
                 seats: vec![data("data-ui-drilldown-open", "settings".into())], ..Button::new("Open ›") },
             seats: ManagedRowSeats { source: vec![marker("data-power-settings-summary")], ..Default::default() },
@@ -702,6 +703,7 @@ fn restart_dialog() -> Markup {
         "Restart Services", DialogSize::Medium, html! {
             template data-restart-row {
                 (ManagedRow { name: String::new(), source: Some(String::new()),
+                    source_links: vec![],
                     action: Button { button_type: true, ..Button::new("Restart") },
                     seats: ManagedRowSeats { name: vec![marker("data-restart-label")], source: vec![marker("data-restart-here")], ..Default::default() } })
             }
@@ -1146,6 +1148,7 @@ fn wifi_dialog() -> Markup {
         size: Some(Size::Small), seats: vec![marker(hook)], ..Button::new(label) };
     let row = |hook: &str, label: &str| ManagedRow {
         name: String::new(), source: Some(String::new()),
+        source_links: vec![],
         action: button(label, hook, ButtonTone::Secondary),
         seats: ManagedRowSeats { row: vec![marker("data-wifi-net-row")], name: vec![marker("data-wifi-net-name")],
             source: vec![marker("data-wifi-net-detail")], ..Default::default() },
