@@ -388,7 +388,7 @@ fn backups_drive_dialog() -> Markup {
     let sheet = DetailSheet {
         name: "".into(), location: Some(drive_location()), overview: Some(drive_overview()),
         action_list: Some(ExplainedActionList { heading: Some("What you can do".into()), rows: vec![
-            action("Connect this drive again", "Unlocks and reconnects this drive so your HomeServer can save copies to it.", "Unlock drive", "data-drive-unlock-row", "data-drive-unlock"),
+            action("Unlock this backup drive", "Unlocks this encrypted drive so your HomeServer can save copies to it.", "Unlock drive", "data-drive-unlock-row", "data-drive-unlock"),
             action("Unplug without losing files", "Finishes saving and disconnects this drive cleanly so you can pull the cable without corrupting files.", "Eject safely", "data-drive-eject-row", "data-drive-eject"),
             action("Connect to your HomeServer", "Accepts your HomeServer's request to use this drive for backups.", "Yes, Join Pool", "data-drive-pair-row", "data-drive-pair"),
         ], ..Default::default() }), ..Default::default()

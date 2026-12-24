@@ -240,7 +240,7 @@
     }
     driveModal.querySelector('[data-drive-unlock-row]').hidden = !selectedDrive?.hasRoleLabel || ready === true;
     unlockAction.disabled = busy || !known;
-    unlockAction.textContent = liveVerify?.checks?.unlocked === false ? 'Re-attach' : 'Unlock drive';
+    unlockAction.textContent = 'Unlock drive';
     driveModal.querySelector('[data-drive-eject-row]').hidden = ready !== true; ejectAction.disabled = busy;
     driveModal.querySelector('[data-drive-pair-row]').hidden = ask !== true; pairAction.disabled = busy;
   }
