@@ -3,6 +3,7 @@ name = "noesis"
 version = "0.1.0"
 edition = "2021"
 description = "HomeSI face over Caduceus"
+license-file = "license"
 publish = false
 
 [dependencies]
