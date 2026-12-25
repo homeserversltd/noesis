@@ -847,8 +847,34 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
             delete: None, tile_seats: vec![],
         });
     }
+    const RECIPYA_KEY: &str = "recipya_password";
+    let recipya_entry = state.secrets.named.iter().find(|entry| entry.name.as_deref() == Some(RECIPYA_KEY));
+    entries.push(KeyEntry {
+        id: "recipya".into(), label: "Recipya".into(),
+        about: recipya_entry.and_then(|entry| entry.about.clone()).filter(|s| !s.is_empty())
+            .or_else(|| Some("Household recipe book login for https://recipes.home.arpa".into())),
+        state: if recipya_entry.is_some() { KeyEntryState::Set } else { KeyEntryState::Unset },
+        status_label: None,
+        prompt: recipya_entry.is_none().then(|| "Save your Recipya email and password so your assistant can add recipes to https://recipes.home.arpa.".into()),
+        form_kind: KeyFormKind::Credentials {
+            username_name: "email".into(), password_name: "value".into(),
+            username_label: "Recipya Email".into(), password_label: "Recipya Password".into(),
+            verify_label: "Verify Recipya Password".into(),
+        },
+        form: KeyFormTarget {
+            action: Some("/keyman/secret".into()), submit_label: "Save Recipya Login".into(),
+            seats: vec![data("data-keys-kind", "recipya".into())], ..Default::default()
+        },
+        delete: recipya_entry.map(|_| KeyDeleteAction {
+            label: "Delete".into(), confirm: Some("Delete the saved Recipya login?".into()),
+            action: Some("/keyman/secret/delete".into()), hidden_fields: vec![("name".into(), RECIPYA_KEY.into())],
+            seats: vec![data("data-keys-delete-name", RECIPYA_KEY.into())], ..Default::default()
+        }),
+        tile_seats: vec![],
+    });
     for (index, entry) in state.secrets.named.iter().enumerate() {
         let Some(name) = entry.name.as_deref() else { continue };
+        if name == RECIPYA_KEY { continue }
         entries.push(KeyEntry {
             id: format!("named-{index}"), label: entry.label.clone().unwrap_or_else(|| name.into()),
             about: entry.about.clone(), state: KeyEntryState::Set, status_label: None, prompt: None,

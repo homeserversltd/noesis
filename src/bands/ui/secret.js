@@ -188,7 +188,20 @@
       secretValue = form.querySelector('[data-keys-secret-primary]').value;
       const kind = form.dataset.keysKind;
       if (kind === 'builtin') body = { value: secretValue };
-      else if (kind === 'named' || kind === 'add') {
+      else if (kind === 'recipya') {
+        const emailInput = form.elements.namedItem('email');
+        const email = (emailInput?.value || '').trim();
+        if (!email || email.includes(secretValue) || emailInput.value.includes(secretValue)) {
+          if (emailInput) emailInput.value = '';
+          clearPasswords(form);
+          secretValue = '';
+          window.CrownKeysModal.syncForm(form);
+          feedback.textContent = 'Enter your Recipya email and keep your password out of the email field.';
+          return;
+        }
+        body = { name: 'recipya_password', about: `Recipya login password for ${email} at https://recipes.home.arpa`, value: secretValue };
+        secretValue = '';
+      } else if (kind === 'named' || kind === 'add') {
         const name = form.elements.namedItem('name')?.value || '';
         const about = form.elements.namedItem('about')?.value || null;
         if (secretValue && (name.includes(secretValue) || (about && about.includes(secretValue)))) {
