@@ -149,7 +149,7 @@
       .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim())?.slice(0, 160);
   }
   function renderKanban(state) {
-    const names = {ours: 'HomeSI Orchestrator · starts as soon as a card changes', theirs: 'Hermes Built-in · checks the board on a schedule', none: 'Off · you move cards yourself', mixed: 'These settings disagree. Open Settings, choose one mode, and save to fix it.'};
+    const names = {ours: 'HomeSI Orchestrator · one assistant, checked on change', theirs: 'Hermes Built-in · multi-agent team, 60s schedule', none: 'Off · manual only', mixed: 'These settings disagree. Open Settings, choose one mode, and save to fix it.'};
     if (!['ours', 'theirs', 'none', 'mixed'].includes(state.position)) return false;
     kanbanPosition = state.position;
     kanbanChoices.forEach(choice => { choice.checked = choice.value === state.position; });

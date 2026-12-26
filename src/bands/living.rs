@@ -329,8 +329,8 @@ impl Memory {
         } else if model.is_object() { Some("Can't read the assistant's status right now.".into()) } else { None };
         let assistant_kanban = if kanban["ok"].as_bool() == Some(true) {
             kanban["position"].as_str().and_then(|position| match position {
-                "ours" => Some("HomeSI Orchestrator · starts as soon as a card changes"), "theirs" => Some("Hermes Built-in · checks the board on a schedule"),
-                "none" => Some("Off · you move cards yourself"), "mixed" => Some("These settings disagree. Open Settings, choose one mode, and save to fix it."), _ => None,
+                "ours" => Some("HomeSI Orchestrator · one assistant, checked on change"), "theirs" => Some("Hermes Built-in · multi-agent team, 60s schedule"),
+                "none" => Some("Off · manual only"), "mixed" => Some("These settings disagree. Open Settings, choose one mode, and save to fix it."), _ => None,
             }).map(str::to_owned)
         } else if kanban.is_object() { Some("Can't read task board status right now.".into()) } else { None };
         Self {

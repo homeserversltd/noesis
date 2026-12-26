@@ -1480,13 +1480,13 @@ fn memory_panel(state: &Document) -> Markup {
                         a href="/manual/homesi/kanban/" target="_blank" rel="noopener noreferrer" { "How this works ↗" }
                     }
                 }
-                (xenia_kit::explain_line!("Task board", "Your task board holds cards for jobs the assistant can take on.", Does, "Choose whether it picks them up by itself, and how."))
+                (xenia_kit::explain_line!("Task board", "Your task board holds cards for jobs the assistant can work on.", Does, "Pick HomeSI's checked queue, Hermes's specialist team, or move cards by hand."))
                 (Choice {
                     name: "kanban-manager".into(), label: "Task board manager".into(), inline: true,
                     options: vec![
-                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "This box starts work as soon as a card changes.".into(), ..Default::default() },
-                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Hermes checks the board on a set schedule and picks up waiting cards.".into(), ..Default::default() },
-                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Nothing runs on its own. Cards move only when you move them.".into(), ..Default::default() },
+                        ChoiceOption { value: "ours".into(), title: "HomeSI Orchestrator".into(), line: "One assistant with a gatekeeper. Wakes on board changes, checks that each card is clear before starting, keeps your card list intact, and runs all work through your main assistant.".into(), ..Default::default() },
+                        ChoiceOption { value: "theirs".into(), title: "Hermes Built-in".into(), line: "Multi-agent team scheduler. Checks your boards every 60 seconds and routes cards straight to named specialist profiles, each with its own memory and workspace.".into(), ..Default::default() },
+                        ChoiceOption { value: "none".into(), title: "Off".into(), line: "Manual only. Nothing runs on its own — cards move only when you move or run them yourself.".into(), ..Default::default() },
                     ], ..Default::default()
                 })
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}
