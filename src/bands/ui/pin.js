@@ -7,10 +7,8 @@
   const admin = () => app.dataset.adminMode === 'true';
   let epoch = 0, busy = false, known = null;
 
-  function disabled(value) {
-    toggle.disabled = value;
-    toggle.closest('.ui-switch').classList.toggle('ui-switch--disabled', value);
-  }
+  const {attendedPost, disableSwitch} = window.noesisClient;
+  const disabled = value => disableSwitch(toggle, value);
   async function refresh() {
     const turn = ++epoch;
     disabled(true);
@@ -48,13 +46,7 @@
     feedback.textContent = 'Working…';
     let failed = false;
     try {
-      const requestBody = JSON.stringify({pin_required:requested});
-      const response = await window.noesisFetchAttended('/pin/required', () => {
-        const freshAttendance = window.noesisAttendanceHeaders();
-        if (freshAttendance === null) throw new Error('admin ended');
-        return {method:'POST', cache:'no-store',
-          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
-      });
+      const response = await attendedPost('/pin/required', {pin_required: requested});
       const value = await response.json();
       failed = !response.ok || value.ok === false || value.converged === false;
     } catch (_) { failed = true; }
@@ -71,9 +63,15 @@
   document.addEventListener('noesis:subtab', event => {
     if (event.detail.scope === 'admin' && event.detail.id === 'system' && admin()) { feedback.textContent = ''; refresh(); }
   });
-  new MutationObserver(() => {
-    if (admin()) { feedback.textContent = ''; refresh(); }
-    else { epoch++; known = null; toggle.checked = false; disabled(true); feedback.textContent = ''; }
-  }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
+  document.addEventListener('noesis:admin-enter', event => {
+    feedback.textContent = '';
+    if (event.detail?.pinRequired === false) {
+      known = toggle.checked = false;
+      disabled(busy);
+    } else void refresh();
+  });
+  document.addEventListener('noesis:admin-exit', () => {
+    epoch++; known = null; toggle.checked = false; disabled(true); feedback.textContent = '';
+  });
   window.addEventListener('pagehide', () => { epoch++; });
 })();

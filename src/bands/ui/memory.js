@@ -308,10 +308,7 @@ ${napFilterInput.value}`;
   function setText(node, text) {
     if (node.textContent !== text) node.textContent = text;
   }
-  function disableSwitch(control, disabled) {
-    control.disabled = disabled;
-    control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
-  }
+  const {disableSwitch} = window.noesisClient;
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
     const noSavedCloud = local && hermesBrain.saved_config_present !== true;

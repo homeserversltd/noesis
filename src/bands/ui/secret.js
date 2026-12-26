@@ -6,26 +6,7 @@
   const opener = document.querySelector('[data-secrets-open] button');
   let generation = 0;
   let busy = false;
-  function setLoading(button, loading) {
-    if (!button) return;
-    if (loading) {
-      button.dataset.loadingWasDisabled = String(button.disabled);
-      button.disabled = true;
-    } else {
-      button.disabled = button.dataset.loadingWasDisabled === 'true';
-      delete button.dataset.loadingWasDisabled;
-    }
-    button.classList.toggle('ui-button--loading', loading);
-    if (loading) button.setAttribute('aria-busy', 'true');
-    else button.removeAttribute('aria-busy');
-  }
-  function scrubPayload(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
-      else value[key] = '';
-    }
-  }
+  const {attendedPost, setLoading} = window.noesisClient;
   function clearPasswords(root) {
     root?.querySelectorAll('input[type="password"], [data-keys-secret-primary], [data-keys-secret-confirm]')
       .forEach(input => { if ('value' in input) input.value = ''; });
@@ -39,22 +20,6 @@
   function showToast(message, kind) {
     try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
   }
-  async function attendedPost(action, payload) {
-    let body = JSON.stringify(payload);
-    try {
-      const response = await window.noesisFetchAttended(action, () => ({
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
-          ...window.noesisAttendanceHeaders() },
-        body,
-      }));
-      return response;
-    } finally {
-      body = '';
-      scrubPayload(payload);
-    }
-  }
-
   function reset() {
     const root = slot.querySelector('[data-keys-modal-root]');
     if (root) window.CrownKeysModal?.reset(root);
@@ -248,7 +213,6 @@
       if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the change or refresh the keys.';
     } finally {
       secretValue = '';
-      scrubPayload(body);
       clearPasswords(form);
       busy = false;
       setLoading(submit, false);

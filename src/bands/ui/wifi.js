@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const {attendedPost, disableSwitch, setLoading} = window.noesisClient;
   const app = document.querySelector('.app'), open = document.querySelector('[data-wifi-open]');
   const dialog = document.getElementById('noesis-wifi-dialog'), q = s => dialog.querySelector(s);
   const rows = q('[data-wifi-rows]'), scanList = q('[data-wifi-scan-list]'), savedList = q('[data-wifi-saved-list]');
@@ -13,34 +14,19 @@
   function syncActionControls() {
     const buttons = [rescanButton, joinSubmit, ...dialog.querySelectorAll('[data-wifi-net-action]')];
     for (const button of buttons) {
-      const loading = busy && button === activeButton;
-      button.disabled = busy;
-      button.classList.toggle('ui-button--loading', loading);
-      if (loading) button.setAttribute('aria-busy', 'true');
-      else button.removeAttribute('aria-busy');
+      setLoading(button, busy && button === activeButton, busy);
     }
   }
   function clearJoin() { password.value = ''; selected = null; join.hidden = true; q('[data-wifi-join-name]').textContent = ''; }
   async function request(path, payload) {
-    let body = payload === undefined ? undefined : JSON.stringify(payload);
-    const buildInit = () => {
-      const attendance = window.noesisAttendanceHeaders();
-      if (attendance === null) throw new Error('admin ended');
-      const init = {cache:'no-store', redirect:'error', headers:{...attendance}};
-      if (payload !== undefined) {
-        init.method = 'POST'; init.headers = {'content-type':'application/json', 'x-noesis-action':'1', ...attendance};
-        init.body = body;
-      }
-      return init;
-    };
-    try {
-      const response = payload === undefined
-        ? await fetch(path, buildInit())
-        : await window.noesisFetchAttended(path, buildInit);
-      const value = await response.json();
-      if (!response.ok || value?.ok === false || value?.converged === false) throw new Error('request failed');
-      return value;
-    } finally { body = undefined; }
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) throw new Error('admin ended');
+    const response = payload === undefined
+      ? await fetch(path, {cache: 'no-store', redirect: 'error', headers: attendance})
+      : await attendedPost(path, payload, {redirect: 'error'});
+    const value = await response.json();
+    if (!response.ok || value?.ok === false || value?.converged === false) throw new Error('request failed');
+    return value;
   }
   async function readRadio() {
     const value = await request('/wifi/radio');
@@ -62,7 +48,7 @@
       const hardware = radio.product && device ? `${radio.product} (${device})` : radio.product || device;
       row.querySelector('.ui-switch__label').textContent = radios.length > 1 && hardware ? hardware : 'Wi-Fi';
       if (hardware) toggle.closest('.ui-switch').title = hardware;
-      toggle.checked = radio.enabled; toggle.disabled = false; toggle.closest('.ui-switch').classList.remove('ui-switch--disabled');
+      toggle.checked = radio.enabled; disableSwitch(toggle, false);
       toggle.addEventListener('change', () => {
         const enabled = toggle.checked; toggle.checked = radio.enabled;
         const body = {enabled}; if (typeof radio.device === 'string' && radio.device) body.device = radio.device;
@@ -199,6 +185,6 @@
   });
   document.addEventListener('noesis:admin-exit', () => { close(); open.hidden = true; ethernetConnected = false; });
   document.addEventListener('noesis:subtab', event => { if (event.detail.scope === 'admin' && event.detail.id === 'system' && admin()) void refreshVisibility(); });
-  new MutationObserver(() => { if (admin()) void refreshVisibility(); else { ++epoch; open.hidden = true; ethernetConnected = false; } }).observe(app, {attributes:true, attributeFilter:['data-admin-mode']});
+  document.addEventListener('noesis:admin-enter', refreshVisibility);
   window.addEventListener('pagehide', close);
 })();

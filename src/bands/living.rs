@@ -371,6 +371,14 @@ impl Document {
             portals: Section::unavailable("caduceus-observation-pending"),
         }
     }
+    fn set_internet(&mut self, observation: Option<InternetObservation>) {
+        self.indicators.retain(|row| row.id != "internet");
+        if let Some(internet) = &observation {
+            let index = usize::from(self.indicators.first().is_some_and(|row| row.id == "tailscale"));
+            self.indicators.insert(index, internet.indicator());
+        }
+        self.internet = observation;
+    }
 }
 
 pub struct Machine {
@@ -379,47 +387,52 @@ pub struct Machine {
     viewers: AtomicUsize,
     activity: Notify,
     refresh: AtomicBool,
+    indicators_refresh: AtomicBool,
     forge_refresh: AtomicBool,
     woodpecker_refresh: AtomicBool,
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
     secrets_read: Mutex<()>,
     internet_read: Mutex<()>,
+    internet_requested: AtomicUsize,
+    internet_published: AtomicUsize,
     poll: Duration,
 }
 impl Machine {
     pub fn new(client: Client, poll: Duration) -> Arc<Self> {
         let (current, _) = watch::channel(Arc::new(Document::opening()));
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
-            refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
+            refresh: AtomicBool::new(false), indicators_refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
-            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), internet_read: Mutex::new(()), poll })
+            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), internet_read: Mutex::new(()),
+            internet_requested: AtomicUsize::new(0), internet_published: AtomicUsize::new(0), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
     pub fn refresh_portals(&self) { self.refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    pub fn refresh_indicators(&self) { self.indicators_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_woodpecker(&self) { self.woodpecker_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub async fn refresh_internet(&self) -> Result<InternetObservation, String> {
         // Serialize demand reads so an older reply cannot replace a later one.
         let _read = self.internet_read.lock().await;
+        let read = self.next_internet_read();
         let sample = self.client.post_read(caduceus::STATS, Some(serde_json::json!({"refresh_internet": true, "internet_only": true}))).await?;
         let observation = InternetObservation::from_sample(&sample)?;
         self.current.send_if_modified(|current| {
-            let indicator = observation.indicator();
-            if current.internet.as_ref() == Some(&observation)
-                && current.indicators.iter().any(|row| row == &indicator) { return false; }
-            let document = Arc::make_mut(current);
-            document.internet = Some(observation.clone());
-            if let Some(row) = document.indicators.iter_mut().find(|row| row.id == "internet") {
-                *row = indicator;
-            } else {
-                let index = usize::from(document.indicators.first().is_some_and(|row| row.id == "tailscale"));
-                document.indicators.insert(index, indicator);
-            }
+            if !self.admit_internet_read(read) || current.internet.as_ref() == Some(&observation) { return false; }
+            Arc::make_mut(current).set_internet(Some(observation.clone()));
             true
         });
         Ok(observation)
+    }
+    fn next_internet_read(&self) -> usize { self.internet_requested.fetch_add(1, Ordering::SeqCst) + 1 }
+    // Under the watch sender's write lock, the read number and its value
+    // advance together, even when the newly sampled value is unchanged.
+    fn admit_internet_read(&self, read: usize) -> bool {
+        if read <= self.internet_published.load(Ordering::SeqCst) { return false; }
+        self.internet_published.store(read, Ordering::SeqCst);
+        true
     }
     pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
         self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
@@ -463,22 +476,19 @@ impl Machine {
         });
     }
     pub fn viewer(self: &Arc<Self>) -> Option<Viewer> {
-        self.viewers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 64).then_some(n + 1)).ok()?;
-        self.activity.notify_one();
+        let previous = self.viewers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < 64).then_some(n + 1)).ok()?;
+        if previous == 0 { self.activity.notify_one(); }
         Some(Viewer(self.clone()))
     }
-    fn publish(&self, mut document: Document) {
+    fn publish(&self, mut document: Document, internet_read: Option<usize>) {
         self.current.send_if_modified(|current| {
             // The periodic observation may have started before a register read.
             document.secrets = current.secrets.clone();
-            // A periodic read may have started before a demand observation.
-            // Never let its cached internet block replace the newer truth.
-            if let Some(internet) = &current.internet {
-                document.internet = Some(internet.clone());
-                document.indicators.retain(|row| row.id != "internet");
-                let index = usize::from(document.indicators.first().is_some_and(|row| row.id == "tailscale"));
-                document.indicators.insert(index, internet.indicator());
-            }
+            // Unrelated publishes and older polls preserve the newer internet reading.
+            let internet = if internet_read.is_some_and(|read| self.admit_internet_read(read)) {
+                document.internet.take()
+            } else { current.internet.clone() };
+            document.set_internet(internet);
             if **current == document { return false; }
             *current = Arc::new(document);
             true
@@ -489,7 +499,6 @@ pub struct Viewer(Arc<Machine>);
 impl Drop for Viewer {
     fn drop(&mut self) {
         self.0.viewers.fetch_sub(1, Ordering::SeqCst);
-        self.0.activity.notify_one();
     }
 }
 
@@ -516,19 +525,22 @@ fn on_this_box(key: &str, block: &Value) -> bool {
         _ => true,
     }
 }
-async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>) -> (Vec<Indicator>, System, Memory) {
+async fn indicators(machine: &Machine, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>)
+    -> (usize, Vec<Indicator>, Option<InternetObservation>, System, Memory) {
+    let client = &machine.client;
+    let mut read = machine.next_internet_read();
     let result = async {
         let doors = client.post_read(caduceus::DOORS, None).await?;
         accept(doors_seat, &doors, caduceus::DOORS)?;
         let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
             .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
-        if !present { return Ok::<_, String>((Vec::new(), System::unavailable(), Memory::default())); }
+        if !present { return Ok::<_, String>((Vec::new(), None, System::unavailable(), Memory::default())); }
+        read = machine.next_internet_read();
         let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
-            ("internet", "internet", "Internet", "status", "M7 2h2v5h2V2h2v5h2V2h2v7a5 5 0 0 1-4 4.9V17h3v2h-3v3h-2v-3H8v-2h3v-3.1A5 5 0 0 1 7 9V2z"),
             ("vpn", "openvpn", "VPN", "vpnStatus", "M7 10V8a5 5 0 0 1 10 0v2h2v11H5V10h2zm2 0h6V8a3 3 0 0 0-6 0v2zm2 4v3h2v-3h-2z"),
             ("services", "services", "Services", "counts", "M4 3h16v8H4V3zm2 2v4h12V5H6zm-2 8h16v8H4v-8zm2 2v4h12v-4H6zm9-8h2v2h-2V7zm0 10h2v2h-2v-2z"),
             ("power", "power-meter", "Power", "status", "M13 2 4 14h7l-1 8 10-13h-7l1-7z"),
@@ -580,11 +592,12 @@ async fn indicators(client: &Client, doors_seat: &Result<Seat, String>, stats_se
                 label: if is_power { format!("{title}: {reading} W") } else { format!("{title}: {word}") },
                 icon_path: icon.into(), is_power, reading });
         }
-        Ok((rows, System::from_sample(&value), Memory::from_sample(&value)))
+        Ok((rows, InternetObservation::from_sample(&value).ok(), System::from_sample(&value), Memory::from_sample(&value)))
     }.await;
     // A refused or failed door reads as an empty state, never as stale chips
     // (pali:workflow-coronatio-indicator-caduceus-door-tablet IndicatorRead).
-    result.unwrap_or_else(|_| (Vec::new(), System::unavailable(), Memory::default()))
+    let (rows, internet, system, memory) = result.unwrap_or_else(|_| (Vec::new(), None, System::unavailable(), Memory::default()));
+    (read, rows, internet, system, memory)
 }
 async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
     let result = async {
@@ -649,25 +662,24 @@ pub async fn collect(machine: Arc<Machine>) {
     loop {
         // Demand only: page load and completed submission. Neither viewer
         // membership, SSE renewal, nor a timed collection tick asks this door.
-        // Keep this outside the cancellable polling work: a poke must not
-        // cancel an issued GET and accidentally retry it.
         if machine.forge_refresh.swap(false, Ordering::SeqCst) {
             if forge_seat.is_err() { forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await; }
             let posture = forge(&machine.client, &forge_seat).await;
             let mut next = (*machine.snapshot()).clone();
             next.forge = posture;
-            machine.publish(next);
+            machine.publish(next, None);
         }
         if machine.woodpecker_refresh.swap(false, Ordering::SeqCst) {
             let posture = woodpecker(&machine.client).await;
             let mut next = (*machine.snapshot()).clone();
             next.woodpecker = posture;
-            machine.publish(next);
+            machine.publish(next, None);
         }
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
         let forced = machine.refresh.swap(false, Ordering::SeqCst);
         let notifications_due = machine.notifications_refresh.swap(false, Ordering::SeqCst);
         let common_due = last_common.is_none() || (active && last_common.is_some_and(|t| t.elapsed() >= Duration::from_secs(15))) || forced;
+        let indicators_forced = machine.indicators_refresh.swap(false, Ordering::SeqCst);
         let alive_due = active && last_alive.is_none_or(|t| t.elapsed() >= machine.poll);
         if last_seats.elapsed() >= Duration::from_secs(30) && active {
             if doors_seat.is_err() { doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await; }
@@ -677,40 +689,30 @@ pub async fn collect(machine: Arc<Machine>) {
             last_seats = Instant::now();
         }
         let mut next = (*machine.snapshot()).clone();
-        if !active {
+        // A pulse runs to completion. Notifications only wake the idle wait;
+        // SSE lease turnover cannot drop an in-flight Caduceus request.
+        if common_due || notifications_due {
+            if notifications_seat.is_err() { notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await; }
+            next.notifications = crate::notifications::read(&machine.client, &notifications_seat).await;
+        }
+        if common_due { next.portals = portals(&machine.client, &portals_seat).await; }
+        let mut internet_read = None;
+        if common_due || indicators_forced {
+            let (read, rows, internet, system, memory) = indicators(&machine, &doors_seat, &stats_seat).await;
+            (next.indicators, next.internet, next.system, next.memory) = (rows, internet, system, memory);
+            internet_read = Some(read);
+        }
+        if common_due && active { next.woodpecker = woodpecker(&machine.client).await; }
+        if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
+        if machine.viewers.load(Ordering::SeqCst) == 0 {
             next.alive = Alive::unavailable("waiting-for-viewer");
             last_alive = None;
+        } else if alive_due {
+            last_alive = Some(Instant::now());
+            machine.retry_secrets();
         }
-        // One collector, no queued pulses. Dropping the last stream cancels an in-flight read.
-        // The SSE beat is independent and never waits for this request/response work.
-        let work = async {
-            if common_due || notifications_due {
-                if notifications_seat.is_err() { notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await; }
-                next.notifications = crate::notifications::read(&machine.client, &notifications_seat).await;
-            }
-            if common_due {
-                next.portals = portals(&machine.client, &portals_seat).await;
-                (next.indicators, next.system, next.memory) = indicators(&machine.client, &doors_seat, &stats_seat).await;
-                if active { next.woodpecker = woodpecker(&machine.client).await; }
-            }
-            if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
-            next
-        };
-        tokio::select! {
-            document = work => {
-                if !alive_due || machine.viewers.load(Ordering::SeqCst) > 0 { machine.publish(document); }
-                if common_due { last_common = Some(Instant::now()); }
-                if alive_due {
-                    last_alive = Some(Instant::now());
-                    machine.retry_secrets();
-                }
-            }
-            _ = machine.activity.notified() => {
-                if forced { machine.refresh.store(true, Ordering::SeqCst); }
-                if notifications_due { machine.notifications_refresh.store(true, Ordering::SeqCst); }
-                continue;
-            }
-        }
+        machine.publish(next, internet_read);
+        if common_due { last_common = Some(Instant::now()); }
         tokio::select! {
             _ = machine.activity.notified() => {}
             _ = tokio::time::sleep(Duration::from_millis(250)) => {}

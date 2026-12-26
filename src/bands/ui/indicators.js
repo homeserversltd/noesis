@@ -10,6 +10,7 @@
   let speedRunning = false, speedResult = null;
   let powerWritePending = false, powerWriteVersion = 0;
   let powerHistory = [], powerTimer = null, lastPower = null;
+  let reads = null;
   const confirmedFactors = {cpu: null, gpu: null};
   const reading = number => Number.isFinite(number) ? number.toFixed(1) : '—';
 
@@ -111,11 +112,11 @@
       {xStart:'-60s', xMid:'-30s', xEnd:'now'});
   }
 
-  async function seedPowerHistory(turn) {
+  async function seedPowerHistory(turn, signal) {
     try {
-      const response = await fetch('/power/history', {cache:'no-store'});
+      const response = await fetch('/power/history', {cache:'no-store', signal});
       const value = await response.json();
-      if (response.ok && value.ok && Array.isArray(value.samples) && selected === 'power-meter' && turn === generation) {
+      if (!signal.aborted && modal.open && response.ok && value.ok && Array.isArray(value.samples) && selected === 'power-meter' && turn === generation) {
         addPowerSamples(value.samples);
         const panel = content.querySelector('[data-power-modal]');
         if (panel) renderPowerChart(panel);
@@ -456,20 +457,21 @@
     }
   }
   async function refresh() {
-    if (!selected || document.hidden) return;
+    if (!selected || !modal.open || document.hidden) return;
+    const {signal} = reads ??= new AbortController();
     if (busy) { again = true; return; }
     busy = true;
     const requestGeneration = generation;
     const requestWriteVersion = powerWriteVersion;
     try {
-      const response = await fetch(selected === 'internet' ? '/indicator-panels?kind=internet' : '/indicator-panels', { cache: 'no-store' });
+      const response = await fetch(selected === 'internet' ? '/indicator-panels?kind=internet' : '/indicator-panels', { cache: 'no-store', signal });
       if (!response.ok) throw new Error('unavailable');
       const data = await response.json();
       // A pre-write Power read must not overwrite a confirmed factor.
-      if (selected && requestGeneration === generation &&
+      if (!signal.aborted && modal.open && selected && requestGeneration === generation &&
           (selected !== 'power-meter' || requestWriteVersion === powerWriteVersion)) render(data);
     } catch (_) {
-      if (selected && requestGeneration === generation &&
+      if (!signal.aborted && modal.open && selected && requestGeneration === generation &&
           !(selected === 'internet' && content.querySelector('.speed-test-section')) &&
           !(selected === 'power-meter' && content.querySelector('[data-power-modal]'))) content.textContent = 'Unavailable. Please try again.';
     } finally {
@@ -477,12 +479,26 @@
       if (again) { again = false; if (selected) refresh(); }
     }
   }
+  function stopReads() {
+    clearInterval(powerTimer); powerTimer = null;
+    reads?.abort(); reads = null;
+    again = false;
+  }
+  function startReads() {
+    if (!selected || !modal.open || document.hidden) return;
+    if (selected === 'power-meter' && powerTimer === null) {
+      const {signal} = reads ??= new AbortController();
+      if (!powerHistory.length) void seedPowerHistory(generation, signal);
+      powerTimer = setInterval(refresh, 1000);
+    }
+    void refresh();
+  }
   function close() {
+    stopReads();
     if (!selected) return;
     const id = selected;
     if (id === 'internet') speedResult = null;
     resetPowerView(content.querySelector('[data-power-modal]'));
-    clearInterval(powerTimer); powerTimer = null;
     powerHistory = []; lastPower = null;
     confirmedFactors.cpu = confirmedFactors.gpu = null;
     selected = null; generation++; again = false;
@@ -496,6 +512,7 @@
     if (trigger?.getClientRects().length) trigger.focus();
     opener = null;
   }
+  modal.addEventListener('close', () => { if (!modal.open) close(); });
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) close();
   });
@@ -503,25 +520,22 @@
     if (event.target.closest('[data-speed-test]')) { runSpeedTest(); return; }
     const chip = event.target.closest('button[data-indicator]');
     if (!chip || !titles[chip.dataset.indicator]) return;
+    stopReads();
     selected = chip.dataset.indicator; opener = chip; generation++;
     modal.dataset.size = selected === 'services' ? 'large' : 'medium';
-    clearInterval(powerTimer); powerTimer = null;
     powerHistory = []; lastPower = null;
     confirmedFactors.cpu = confirmedFactors.gpu = null;
     modal.removeAttribute('data-power-ready');
     title.textContent = titles[selected]; content.textContent = 'Loading…';
     if (!modal.open) modal.showModal();
-    if (selected === 'power-meter') {
-      seedPowerHistory(generation);
-      powerTimer = setInterval(() => { if (selected === 'power-meter') refresh(); }, 1000);
-    }
-    refresh();
+    startReads();
   });
   document.addEventListener('noesis:projected', () => {
+    if (!modal.open || document.hidden) return;
     if (selected === 'internet') {
       const body = content.querySelector('[data-indicator-body="internet"]');
       if (body) renderInternetStatus(body, body.dataset.internetState);
-    } else if (selected) refresh();
+    } else if (selected && powerTimer === null) refresh();
   });
   document.addEventListener('noesis:admin-exit', () => {
     if (selected !== 'power-meter') return;
@@ -529,6 +543,9 @@
     resetPowerView(panel);
     if (panel) panel.querySelector('[data-power-settings-row]').hidden = true;
   });
-  document.addEventListener('visibilitychange', () => { if (selected && selected !== 'internet' && !document.hidden) refresh(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopReads();
+    else startReads();
+  });
   window.addEventListener('pagehide', close);
 })();

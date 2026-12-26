@@ -9,7 +9,8 @@
   const feedback = modal.querySelector('[data-restart-feedback]');
   const attendanceHeaders = () => window.noesisAttendanceHeaders();
 
-  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const {attendedPost, reconnect, setLoading, sleep} = window.noesisClient;
+  let connection = null;
   let generation = 0, busy = false, activeButton = null;
 
   const validRestartable = rows => Array.isArray(rows) && !rows.some(row =>
@@ -58,6 +59,7 @@
   function close() {
     if (!modal.open) return;
     generation++;
+    connection?.abort();
     if (!busy) clear();
     modal.close();
     window.CrownModalDismiss?.reset(modal);
@@ -118,33 +120,9 @@
     }
   }
 
-  async function reconnect() {
-    const deadline = performance.now() + 90000;
-    await sleep(5000);
-    while (true) {
-      const started = performance.now();
-      const interval = Math.min(1000, deadline - started);
-      if (interval <= 0) break;
-      try {
-        const response = await fetch('/health', {cache:'no-store', redirect:'error',
-          signal:AbortSignal.timeout(Math.ceil(interval))});
-        if (response.status === 200 && performance.now() < deadline) {
-          location.reload();
-          return;
-        }
-      } catch (_) { /* Noesis may be between processes. */ }
-      await sleep(Math.max(0, started + interval - performance.now()));
-    }
-    feedback.textContent = 'Noesis did not come back within 90 seconds.';
-  }
-
   function disableRows(disabled, loadingButton = null) {
     rows.querySelectorAll('button').forEach(button => {
-      const loading = disabled && button === loadingButton;
-      button.disabled = disabled;
-      button.classList.toggle('ui-button--loading', loading);
-      if (loading) button.setAttribute('aria-busy', 'true');
-      else button.removeAttribute('aria-busy');
+      setLoading(button, disabled && button === loadingButton, disabled);
     });
   }
 
@@ -166,13 +144,10 @@
     feedback.textContent = 'Requesting restart…';
     let acceptedRestart = false;
     try {
-      const response = await window.noesisFetchAttended(`/restart/${encodeURIComponent(name)}`, () => {
-        const freshAttendance = attendanceHeaders();
-        if (freshAttendance === null) throw new Error('admin ended');
-        return {method:'POST', cache:'no-store', redirect:'error',
-          headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:'{}'};
-      });
+      const response = await attendedPost(`/restart/${encodeURIComponent(name)}`, {}, {redirect: 'error'});
       const value = await response.json();
+      const current = () => turn === generation && modal.open && attendanceHeaders() !== null;
+      if (!current()) return;
       if (!response.ok || value.ok !== true) {
         feedback.textContent = value.firstMissingSignal || 'Restart was not accepted.';
         return;
@@ -180,7 +155,12 @@
       acceptedRestart = true;
       if (face) {
         feedback.textContent = 'Noesis restarting…';
-        await reconnect();
+        const controller = connection = new AbortController();
+        const ready = await reconnect({signal: controller.signal, current});
+        if (connection === controller) connection = null;
+        if (!current() || controller.signal.aborted) return;
+        if (ready) location.reload();
+        else feedback.textContent = 'Noesis did not come back within 90 seconds.';
       } else {
         feedback.textContent = 'Checking service list…';
         const restartable = await pollRestartable(turn);
@@ -203,7 +183,8 @@
   }
 
   opener.addEventListener('click', open);
-  modal.addEventListener('cancel', () => { generation++; });
+  modal.addEventListener('cancel', () => { generation++; connection?.abort(); });
+  modal.addEventListener('close', () => { if (!modal.open) connection?.abort(); });
   modal.addEventListener('click', event => {
     if (event.target.closest('[data-modal-dismiss]')) close();
   });

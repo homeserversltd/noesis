@@ -1133,7 +1133,7 @@ fn power_calibration_success(machine: &Machine, reply: caduceus::Reply) -> Optio
     for key in ["default", "processor", "known", "overridden", "target", "rev", "gpu"] {
         if let Some(field) = value.get(key) { result[key] = field.clone(); }
     }
-    machine.refresh_portals();
+    machine.refresh_indicators();
     Some((StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(result)).into_response())
 }
 async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {

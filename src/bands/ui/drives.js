@@ -8,31 +8,12 @@
   const clone = name => template(name).content.firstElementChild.cloneNode(true);
   const text = (root, selector, value) => { const node = root.querySelector(selector); if (node) node.textContent = value == null || value === '' ? '—' : String(value); };
   const attendance = () => typeof window.noesisAttendanceHeaders === 'function' ? window.noesisAttendanceHeaders() : null;
-  function setLoading(button, loading) {
-    if (!button) return;
-    button.disabled = loading;
-    button.classList.toggle('ui-button--loading', loading);
-    if (loading) button.setAttribute('aria-busy', 'true');
-    else button.removeAttribute('aria-busy');
-  }
-  function scrubPayload(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
-      else value[key] = '';
-    }
-  }
+  const {attendedReceipt, formatBytes, setLoading} = window.noesisClient;
+  let censusRead = null, pageAway = false;
   let census = null, selected = null, sheet = null, child = null, timer = null, active = false, busy = false, busyAction = null, epoch = 0, request = 0;
   const path = row => `/dev/${row.name}`;
   const identity = row => `${row.name}\n${row.partition || ''}`;
   const validName = name => typeof name === 'string' && /^(?!\.{1,2}$)[A-Za-z0-9._-]{1,128}$/.test(name);
-  const bytes = value => {
-    if (!Number.isFinite(value) || value < 0) return '—';
-    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-    let n = value, index = 0;
-    while (n >= 1024 && index < units.length - 1) { n /= 1024; index++; }
-    return `${index ? n.toFixed(1) : n} ${units[index]}`;
-  };
   const space = row => {
     const s = row.space;
     return s && Number.isFinite(s.sizeBytes) && s.sizeBytes > 0 && Number.isFinite(s.usedBytes) && s.usedBytes >= 0 && Number.isFinite(s.availableBytes) && s.availableBytes >= 0 ? s : null;
@@ -151,8 +132,8 @@
     meter.hidden = !s;
     if (s) { meter.max = s.sizeBytes; meter.value = Math.min(s.usedBytes, s.sizeBytes); }
     const size = Number.isFinite(row.sizeBytes) && row.sizeBytes > 0 ? row.sizeBytes : s?.sizeBytes;
-    text(sheet, '[data-drive-meta]', [row.model, size ? bytes(size) : null].filter(Boolean).join(' · '));
-    text(sheet, '[data-drive-space]', s ? `${bytes(s.usedBytes)} used · ${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}` : 'Space unavailable');
+    text(sheet, '[data-drive-meta]', [row.model, size ? formatBytes(size) : null].filter(Boolean).join(' · '));
+    text(sheet, '[data-drive-space]', s ? `${formatBytes(s.usedBytes)} used · ${formatBytes(s.availableBytes)} free of ${formatBytes(s.sizeBytes)}` : 'Space unavailable');
     if (busy) {
       sheet.querySelectorAll('[data-drive-action]').forEach(button => {
         const loading = button.dataset.driveAction === busyAction;
@@ -188,15 +169,22 @@
       const card = clone('drive-card-template');
       text(card, '[data-drive-card-label]', title(row)); text(card, '[data-drive-card-device]', subtitle(row)); text(card, '[data-drive-card-status]', stateLabel(row));
       const s = space(row), holder = card.querySelector('[data-drive-card-space]');
-      if (s) { holder.hidden = false; holder.querySelector('meter').value = Math.min(100, s.usedBytes / s.sizeBytes * 100); text(holder, '[data-drive-card-space-text]', `${bytes(s.availableBytes)} free of ${bytes(s.sizeBytes)}`); }
-      card.addEventListener('click', () => { if (!active || busy) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); renderHealth(row.lastHealth || null); if (census?.stale === true) timer = setTimeout(readCensus, 2500); });
+      if (s) { holder.hidden = false; holder.querySelector('meter').value = Math.min(100, s.usedBytes / s.sizeBytes * 100); text(holder, '[data-drive-card-space-text]', `${formatBytes(s.availableBytes)} free of ${formatBytes(s.sizeBytes)}`); }
+      card.addEventListener('click', () => { if (!active || busy) return; clearAll(); selected = identity(row); sheet = openDialog('drive-sheet'); drawSheet(); renderHealth(row.lastHealth || null); if (!document.hidden && census?.stale === true) timer = setTimeout(readCensus, 2500); });
       list.append(card);
     }
     drawSheet();
   }
-  async function readCensus() {
+  function pauseCensus() {
     clearTimeout(timer); timer = null;
-    if (!active) return false;
+    censusRead?.abort(); censusRead = null;
+    request++;
+    setLoading(refreshButton, false);
+  }
+  async function readCensus() {
+    pauseCensus();
+    if (!active || document.hidden) return false;
+    const controller = censusRead = new AbortController();
     const thisRequest = ++request;
     setLoading(refreshButton, true);
     try {
@@ -206,7 +194,7 @@
         headers = attendance();
       }
       if (!headers || thisRequest !== request || !active) return false;
-      const response = await fetch('/api/v1/storage/disk/census', {headers, cache: 'no-store'});
+      const response = await fetch('/api/v1/storage/disk/census', {headers, cache: 'no-store', signal: controller.signal});
       const data = await response.json();
       if (thisRequest !== request || !active || !attendance()) return false;
       if (!response.ok || data.ok !== true || !Array.isArray(data.devices)) throw new Error('unavailable');
@@ -220,26 +208,14 @@
       if (thisRequest !== request || !active) return false;
       census = null; list.replaceChildren(); status.textContent = 'Could not read connected drives. Try again.'; if (sheet) renderHealth(null); drawSheet(); return false;
     } finally {
-      if (thisRequest === request) setLoading(refreshButton, false);
+      if (censusRead === controller) { censusRead = null; setLoading(refreshButton, false); }
     }
   }
   async function post(url, body) {
     if (!active) throw new Error('not active');
-    let requestBody = JSON.stringify(body);
-    try {
-      const response = await window.noesisFetchAttended(url, () => ({
-        method: 'POST', cache: 'no-store',
-        headers: {'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
-          ...window.noesisAttendanceHeaders()},
-        body: requestBody,
-      }));
-      let data; try { data = await response.json(); } catch (_) { data = {}; }
-      return {ok: response.ok && data.ok === true && data.converged !== false, data,
-        lapsed: window.noesisIsAttendanceLapsed?.(response.status, data) === true};
-    } finally {
-      requestBody = '';
-      scrubPayload(body);
-    }
+    const {response, receipt, lapsed} = await attendedReceipt(url, body);
+    const data = receipt ?? {};
+    return {ok: response.ok && data.ok === true && data.converged !== false, data, lapsed};
   }
   async function action(name, body, unlockDialog = null) {
     const row = current(); if (!row || busy || !active) return;
@@ -273,7 +249,7 @@
         row.lastHealth = reply.data;
         if (census === startingCensus && census?.devices?.includes(row)) {
           // Do not let a census requested before this receipt overwrite it.
-          request++;
+          pauseCensus();
           if (token === epoch) renderHealth(row.lastHealth);
           else if (active) await readCensus();
         } else {
@@ -397,11 +373,21 @@
     else if (name === 'unlock' || name === 'eject' || name === 'open' || name === 'drive-eject') action(name, {device: path(row)});
   });
   refreshButton?.addEventListener('click', () => { if (active) void readCensus(); });
-  document.addEventListener('noesis:subtab', event => {
-    if (event.detail?.scope !== 'admin') return;
-    active = event.detail.id === 'drives';
-    if (active) readCensus(); else { request++; clearAll(); }
+  function syncPane() {
+    const shown = !pageAway && document.querySelector('.app')?.dataset.adminMode === 'true' &&
+      !!list.closest('[data-pane-panel="admin"].active') && !!list.closest('[data-tab-panel="drives"].active');
+    if (shown === active) return;
+    active = shown;
+    if (active) void readCensus();
+    else { pauseCensus(); clearAll(); }
+  }
+  document.addEventListener('noesis:subtab', event => { if (event.detail?.scope === 'admin') syncPane(); });
+  document.addEventListener('noesis:pane', syncPane);
+  document.addEventListener('noesis:admin-exit', () => { syncPane(); census = null; list.replaceChildren(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) pauseCensus();
+    else if (active) void readCensus();
   });
-  document.addEventListener('noesis:admin-exit', () => { active = false; request++; census = null; list.replaceChildren(); clearAll(); });
-  window.addEventListener('pagehide', clearAll);
+  window.addEventListener('pagehide', () => { pageAway = true; syncPane(); });
+  window.addEventListener('pageshow', () => { pageAway = false; syncPane(); });
 })();

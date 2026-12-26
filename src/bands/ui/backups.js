@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const {attendedReceipt, formatBytes, setLoading} = window.noesisClient;
   const app = document.querySelector('.app');
   const pane = document.querySelector('#pane-backups');
   if (!app || !pane) return;
@@ -29,21 +30,19 @@
   const unlockAction = driveModal.querySelector('[data-drive-unlock]');
   const ejectAction = driveModal.querySelector('[data-drive-eject]');
   const pairAction = driveModal.querySelector('[data-drive-pair]');
-  let liveCard = null, liveVerify = null, liveAsks = null, selectedDrive = null, pollTimer = null, pollBusy = false;
+  let liveCard = null, liveVerify = null, liveAsks = null, selectedDrive = null, pollTimer = null, drivePoll = null;
   let unlockDevice = null;
   let activeId = null, selectedDevice = null, busy = false, generation = 0;
   let pickerResolve = null, refreshBusy = false;
   function syncPinSubmit() { if (pinSubmit) pinSubmit.disabled = busy || !pinAck?.checked; }
   pinAck?.addEventListener('change', syncPinSubmit);
   const active = () => app.dataset.adminMode === 'true' && pane.classList.contains('active');
-  const bytes = value => typeof value === 'number' && Number.isFinite(value) ? `${(value / 1e9).toFixed(2)} GB` : 'Unavailable';
   const boxNode = pane.querySelector('[data-backups-node="box"]');
   const boxName = boxNode.querySelector('[data-node-first]'), boxFolders = boxNode.querySelector('[data-node-second]');
   const homeserverDest = pane.querySelector('[data-backups-node="homeserver"] [data-node-second]');
   const driveNode = pane.querySelector('[data-backups-node="drive"]');
   const drivePresence = driveNode.querySelector('[data-node-second]');
   const driveState = pane.querySelector('[data-backups-drive-state]'), driveMark = pane.querySelector('[data-backups-drive-mark]');
-  const usage = pane.querySelector('[data-backups-drive-usage]'), driveCopy = pane.querySelector('[data-backups-drive-copy]');
   const guide = pane.querySelector('[data-backups-guide]'), seen = guide.querySelector('[data-guide-seen]');
   const [seenStep, askedStep] = guide.children;
   let cardRead = false, cardResolved = false, drivePresent = null, seenCount = 0, askCount = 0;
@@ -86,13 +85,6 @@
     return date.toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
       year: date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric'});
   }
-  function sizeText(value) {
-    if (!Number.isFinite(value)) return '';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB'];
-    let size = value, unit = 0;
-    while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
-    return `${size.toLocaleString('en-US', {maximumFractionDigits: 1})} ${units[unit]}`;
-  }
   function drawMark(slot, template, tone, word) {
     slot.hidden = true;
     slot.replaceChildren();
@@ -120,30 +112,6 @@
     drawStep(seenStep, !guide.hidden && seenCount > 0 ? 'Seen' : '');
     drawStep(askedStep, !guide.hidden && askCount > 0 ? 'Asked' : '');
   }
-  function drawDriveSpace({sizeBytes, usedBytes, freeBytes}) {
-    if (!Number.isFinite(usedBytes) || !Number.isFinite(sizeBytes) || sizeBytes <= 0 || usedBytes < 0 || usedBytes > sizeBytes) {
-      line(add(drive, 'p', ''), 'This drive did not report its space.');
-      return;
-    }
-    const bar = usage.content.cloneNode(true);
-    bar.querySelector('[data-drive-used]').textContent = sizeText(usedBytes);
-    bar.querySelector('[data-drive-size]').textContent = `of ${sizeText(sizeBytes)}`;
-    const free = sizeText(freeBytes);
-    bar.querySelector('[data-drive-free]').textContent = free ? `${free} free` : '';
-    bar.querySelector('meter').value = Math.round(usedBytes / sizeBytes * 100);
-    drive.appendChild(bar);
-  }
-  function drawDriveCopy(lastCopy) {
-    const outcomes = {ok: 'done', failed: 'did not finish', refused: 'refused'};
-    let at;
-    try { at = recordTime(lastCopy, Object.keys(outcomes)); }
-    catch (_) { return; }
-    const fact = driveCopy.content.cloneNode(true);
-    const value = fact.querySelector('dd');
-    if (at === null) line(value, "No copy from your HomeServer on this box's record.", 'empty');
-    else value.textContent = `${at} · ${outcomes[lastCopy.outcome]}`;
-    drive.appendChild(fact);
-  }
   function displayDrive(card) {
     cardResolved = true;
     cardRead = card !== null;
@@ -168,7 +136,7 @@
             : ask ? 'Asking to pair' : liveAsks === null ? 'Checking…' : 'Ready for HomeServer') : 'Not verified';
         const chip = chipletTemplate.content.firstElementChild.cloneNode(true);
         chip.querySelector('[data-drive-title]').textContent = item.model || 'USB drive';
-        chip.querySelector('[data-drive-subtitle]').textContent = [sizeText(item.sizeBytes), item.transport?.toUpperCase()].filter(Boolean).join(' · ');
+        chip.querySelector('[data-drive-subtitle]').textContent = [formatBytes(item.sizeBytes, ''), item.transport?.toUpperCase()].filter(Boolean).join(' · ');
         drawMark(chip.querySelector('[data-drive-status]'), driveMark, healthy ? 'good' : 'idle', word);
         if (card.lastCopy != null && drivePresent === true) {
           try { chip.querySelector('[data-drive-meta]').textContent = `Last copy: ${recordTime(card.lastCopy, ['ok', 'failed', 'refused'])}`; } catch (_) {}
@@ -226,9 +194,9 @@
     const size = sameDrive && liveCard?.present === true ? liveCard.sizeBytes : null;
     const used = sameDrive && liveCard?.present === true ? liveCard.usedBytes : null;
     const freeBytes = sameDrive && liveCard?.present === true ? liveCard.freeBytes : null;
-    const free = Number.isFinite(freeBytes) && freeBytes >= 0 ? sizeText(freeBytes) : '';
+    const free = Number.isFinite(freeBytes) && freeBytes >= 0 ? formatBytes(freeBytes) : '';
     if (Number.isFinite(size) && size > 0 && Number.isFinite(used) && used >= 0 && used <= size) {
-      driveModal.querySelector('[data-drive-space]').textContent = `${sizeText(used)} used${free ? ` · ${free} free` : ''} of ${sizeText(size)}`;
+      driveModal.querySelector('[data-drive-space]').textContent = `${formatBytes(used)} used${free ? ` · ${free} free` : ''} of ${formatBytes(size)}`;
       meter.max = size; meter.value = used; meter.hidden = false;
     } else {
       driveModal.querySelector('[data-drive-space]').textContent = 'Not reported'; meter.hidden = true;
@@ -242,14 +210,20 @@
     driveModal.querySelector('[data-drive-eject-row]').hidden = ready !== true; ejectAction.disabled = busy;
     driveModal.querySelector('[data-drive-pair-row]').hidden = ask !== true; pairAction.disabled = busy;
   }
+  function stopDrivePoll() {
+    clearTimeout(pollTimer); pollTimer = null;
+    drivePoll?.abort(); drivePoll = null;
+  }
   function startDrivePoll() {
-    clearInterval(pollTimer);
+    if (drivePoll || document.hidden || !driveModal.open || !viewActive()) return;
+    const controller = drivePoll = new AbortController();
+    const {signal} = controller;
     const poll = async () => {
-      if (pollBusy || busy || !driveModal.open) return;
-      pollBusy = true;
-      try { await Promise.all([refreshDrive(), refreshAsks()]); } finally { pollBusy = false; }
+      if (signal.aborted || document.hidden || !driveModal.open || !viewActive()) return;
+      if (!busy) await Promise.all([refreshDrive(signal), refreshAsks(signal)]);
+      if (!signal.aborted && !document.hidden && driveModal.open && viewActive()) pollTimer = setTimeout(poll, 2500);
     };
-    void poll(); pollTimer = setInterval(poll, 2500);
+    void poll();
   }
   function closeDialog(dialog) {
     if (dialog.open) dialog.close();
@@ -269,7 +243,7 @@
     for (const item of candidates) {
       if (typeof item?.device !== 'string' || !item.device) continue;
       const button = choiceButtonTemplate.content.firstElementChild.cloneNode(true);
-      button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
+      button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${formatBytes(item.sizeBytes, 'Unavailable')} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
       button.addEventListener('click', () => finishDriveChoice(item.device));
       choices.appendChild(button);
     }
@@ -281,39 +255,6 @@
     });
   }
   window.noesisPickBackupDrive = pickBackupDrive;
-  function setLoading(button, loading) {
-    if (!button) return;
-    button.disabled = loading;
-    button.classList.toggle('ui-button--loading', loading);
-    if (loading) button.setAttribute('aria-busy', 'true');
-    else button.removeAttribute('aria-busy');
-  }
-  function scrubPayload(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
-      else value[key] = '';
-    }
-  }
-  function attendanceLapsed(response, receipt) {
-    return window.noesisIsAttendanceLapsed?.(response.status, receipt) === true;
-  }
-  async function attendedPost(path, payload) {
-    let body = typeof payload === 'string' ? payload : JSON.stringify(payload);
-    try {
-      const response = await window.noesisFetchAttended(path, () => ({
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
-          ...window.noesisAttendanceHeaders() },
-        body,
-      }));
-      const receipt = await response.json().catch(() => null);
-      return {response, receipt, lapsed: attendanceLapsed(response, receipt)};
-    } finally {
-      body = '';
-      if (typeof payload !== 'string') scrubPayload(payload);
-    }
-  }
   function wireDismiss(dialog, close) {
     dialog.addEventListener('click', event => {
       if (event.target.closest('[data-modal-dismiss], [data-backups-cancel]')) close();
@@ -362,23 +303,23 @@
     drawGuide();
     if (liveCard) displayDrive(liveCard);
   }
-  async function read(path) {
+  async function read(path, signal) {
     try {
-      const response = await fetch(path, {cache: 'no-store'});
+      const response = await fetch(path, {cache: 'no-store', signal});
       return response.ok ? await response.json() : null;
     } catch (_) { return null; }
   }
-  async function refreshAsks() {
-    if (!viewActive()) return;
+  async function refreshAsks(signal) {
+    if (!viewActive() || document.hidden) return;
     const turn = ++asksTurn, pairing = generation;
-    const state = await read('/state?backups=1');
-    if (viewActive() && turn === asksTurn && pairing === generation) displayAsks(state);
+    const state = await read('/state?backups=1', signal);
+    if (!signal?.aborted && !document.hidden && viewActive() && turn === asksTurn && pairing === generation) displayAsks(state);
   }
-  async function refreshDrive() {
+  async function refreshDrive(signal) {
     const turn = ++driveTurn, pairing = generation;
-    const [card, verify] = await Promise.all([read('/api/backups/drive-card'), read('/api/backups/drive-verify')]);
+    const [card, verify] = await Promise.all([read('/api/backups/drive-card', signal), read('/api/backups/drive-verify', signal)]);
     const result = {card: card?.ok === true ? card : null, verify: verify?.ok === true ? verify : null};
-    if (viewActive() && turn === driveTurn && pairing === generation) {
+    if (!signal?.aborted && viewActive() && turn === driveTurn && pairing === generation) {
       liveCard = result.card; liveVerify = result.verify;
       const candidate = result.card?.candidates?.find(item => item.device === (unlockDevice || result.verify?.device));
       if (candidate && selectedDrive) selectedDrive = candidate;
@@ -406,7 +347,7 @@
     liveCard = liveVerify = liveAsks = selectedDrive = null;
     syncChoiceState();
     if (driveModal.open) driveModal.close();
-    clearInterval(pollTimer); pollTimer = null; passphraseInput.value = '';
+    stopDrivePoll(); passphraseInput.value = '';
     boxName.textContent = boxFolders.textContent = drivePresence.textContent = '';
     homeserverDest.textContent = '';
     delete driveNode.dataset.nodeState;
@@ -441,7 +382,7 @@
     busy = true; if (liveCard) displayDrive(liveCard);
     let receipt = null, succeeded = false, lapsed = false;
     try {
-      const result = await attendedPost('/backups/drive/unlock', body);
+      const result = await attendedReceipt('/backups/drive/unlock', body);
       receipt = result.receipt;
       lapsed = result.lapsed;
       succeeded = result.response.ok && receipt?.ok === true && receipt.converged !== false;
@@ -469,7 +410,7 @@
     busy = true; drawModal(); modalStatus.textContent = 'Ejecting…';
     let succeeded = false, lapsed = false;
     try {
-      const result = await attendedPost('/backups/drive/eject', {});
+      const result = await attendedReceipt('/backups/drive/eject', {});
       succeeded = result.response.ok && result.receipt?.ok === true && result.receipt.converged !== false;
       lapsed = result.lapsed;
     } catch (_) { /* read the real state before reporting */ }
@@ -495,7 +436,7 @@
     busy = true;
     let lapsed = false;
     try {
-      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
+      const result = await attendedReceipt(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
       const {response, receipt} = result;
       lapsed = result.lapsed;
       if (turn !== generation || !viewActive()) return;
@@ -507,7 +448,7 @@
         receipt.candidates.forEach(item => {
           if (typeof item?.device !== 'string' || !item.device) return;
           const button = choiceButtonTemplate.content.firstElementChild.cloneNode(true);
-          button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${bytes(item.sizeBytes)} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
+          button.textContent = `${item.model || 'USB drive'} · ${item.device} · ${formatBytes(item.sizeBytes, 'Unavailable')} · ${item.blank === true ? 'Blank — ready to format' : 'Has files — will erase when paired'}`;
           button.addEventListener('click', () => { selectedDevice = item.device; finishDriveChoice(); pairYes(false); });
           choices.appendChild(button);
         });
@@ -516,7 +457,7 @@
         else pairFeedback('The backup drive is unavailable. Try again.');
       } else if (!flash && (signal === 'nas-drive-not-blank' || signal === 'backup-pair-drive-needs-format')) {
         const item = (Array.isArray(liveCard?.candidates) ? liveCard.candidates : []).find(candidate => candidate.device === selectedDevice);
-        if (pinDrive) pinDrive.textContent = item ? `Drive: ${item.model || 'USB drive'} · ${item.device} · ${sizeText(item.sizeBytes)}`
+        if (pinDrive) pinDrive.textContent = item ? `Drive: ${item.model || 'USB drive'} · ${item.device} · ${formatBytes(item.sizeBytes, '')}`
           : selectedDevice ? `Drive: ${selectedDevice}` : 'Drive: Selected USB drive';
         if (pinState) pinState.textContent = signal === 'nas-drive-not-blank' || item?.blank === false
           ? 'State: Has existing files — ALL files will be erased'
@@ -550,7 +491,7 @@
     let pin = pinInput.value;
     pinInput.value = ''; busy = true; syncPinSubmit();
     try {
-      const result = await attendedPost('/exousia/verify', {pin});
+      const result = await attendedReceipt('/exousia/verify', {pin});
       const {response, receipt: answer} = result;
       if (turn !== generation || !viewActive() || !pinDialog.open) return;
       if (!response.ok) { pinFeedback.textContent = result.lapsed
@@ -644,7 +585,7 @@
       addPath.disabled = pathInput.disabled || pathInput.readOnly || saving;
     }
     async function post(path, payload) {
-      const result = await attendedPost(path, payload);
+      const result = await attendedReceipt(path, payload);
       const {response, receipt: value} = result;
       const signal = value?.firstMissingSignal ?? value?.signal;
       return {value, signal, forbidden: result.lapsed,
@@ -982,7 +923,7 @@
     function copyNumbers({fileCount, totalBytes}) {
       const parts = [];
       if (Number.isFinite(fileCount)) parts.push(`${fileCount.toLocaleString('en-US')} ${fileCount === 1 ? 'file' : 'files'}`);
-      const size = sizeText(totalBytes);
+      const size = formatBytes(totalBytes, '');
       if (size) parts.push(size);
       return parts.join(' · ');
     }
@@ -1028,7 +969,7 @@
     boxFolders.textContent = count === 0 ? 'No folders yet' : count === 1 ? `${count} folder`
       : Number.isInteger(count) && count > 1 ? `${count} folders` : '';
   });
-  document.addEventListener('noesis:projected', refreshAsks);
+  document.addEventListener('noesis:projected', () => { if (!drivePoll) void refreshAsks(); });
   unlockAction.addEventListener('click', () => {
     if (!driveModal.open || !unlockDevice || busy) return;
     modalStatus.textContent = 'Unlocking…';
@@ -1051,11 +992,13 @@
   });
   driveModal.addEventListener('close', () => {
     if (driveModal.open) return;
-    clearInterval(pollTimer); pollTimer = null; passphraseInput.value = ''; passphraseBox.hidden = true;
+    stopDrivePoll(); passphraseInput.value = ''; passphraseBox.hidden = true;
     generation++;
   });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && driveModal.open) { void refreshDrive(); void refreshAsks(); }
+    if (document.hidden) stopDrivePoll();
+    else if (driveModal.open) startDrivePoll();
+    else void refreshAsks();
   });
   wireDismiss(driveModal, () => closeDialog(driveModal));
   wireDismiss(pinDialog, clearDialogs);

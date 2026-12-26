@@ -1,5 +1,6 @@
 (() => {
   'use strict';
+  const {attendedPost, disableSwitch, reconnect, sleep} = window.noesisClient;
   const toastStack = document.querySelector('[data-noesis-toast-stack]');
   window.showNoesisToast = (message, kind = 'info') => {
     const template = document.querySelector(`template[data-noesis-toast-template="${['info', 'success', 'warning', 'error'].includes(kind) ? kind : 'info'}"]`);
@@ -388,19 +389,15 @@
     return Number.isFinite(time) ? time : null;
   }
   const updateLocalTime = time => time === null ? 'Time unavailable' : new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
-  function disableUpdateSwitch(control, disabled) {
-    control.disabled = disabled;
-    control.closest('.ui-switch').classList.toggle('ui-switch--disabled', disabled);
-  }
   function syncSafeModeControl() {
     const disabled = safeMode === null || !!safeModeRead || !!safeModeSave || modulesLoading || moduleSaving || statusActionBusy || !!updateWatch;
-    disableUpdateSwitch(updateSafeMode, disabled);
-    disableUpdateSwitch(modulesBreaker, disabled);
+    disableSwitch(updateSafeMode, disabled);
+    disableSwitch(modulesBreaker, disabled);
   }
   function disableUpdateControls(now, timer = now) {
     updateNow.disabled = now || !!updateWatch || !!safeModeSave;
     updateCheck.disabled = statusActionBusy || !!updateWatch || !!safeModeSave;
-    disableUpdateSwitch(updateTimer, timer || !!safeModeSave);
+    disableSwitch(updateTimer, timer || !!safeModeSave);
     syncSafeModeControl();
   }
   function renderSafeMode(safeModules) {
@@ -710,7 +707,7 @@
     modulesOtherSection.hidden = !other.length;
   }
   function disableModuleBubbles() {
-    modulesModal.querySelectorAll('[data-update-module-enabled]').forEach(control => disableUpdateSwitch(control, true));
+    modulesModal.querySelectorAll('[data-update-module-enabled]').forEach(control => disableSwitch(control, true));
   }
   async function loadModuleControls(change = null, fresh = false) {
     const turn = ++modulesTurn;
@@ -745,7 +742,7 @@
       const available = /^[a-z][a-z0-9-]{0,63}$/.test(module.id);
       control.checked = module.enabled;
       control.setAttribute('aria-label', safeLocked ? `${title}: Enabled (locked by Safe mode)` : `${title}: Enabled`);
-      disableUpdateSwitch(control, !available || moduleSaving || safeLocked);
+      disableSwitch(control, !available || moduleSaving || safeLocked);
       control.addEventListener('change', () => {
         const requested = control.checked;
         control.checked = module.enabled;
@@ -883,7 +880,6 @@
   }
   historyButton.addEventListener('click', () => openUpdateHistory(historyButton));
   historyFilter.addEventListener('change', () => { if (historyView) renderHistoryRuns(historyView); });
-  const updateSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const watchCurrent = watch => updateWatch === watch && admin() && watch.attempt === adminAttempt;
   function watchMessage(watch, message, clock = false) {
     if (!watchCurrent(watch)) return;
@@ -902,9 +898,9 @@
     const seconds = Math.floor((performance.now() - watch.started) / 1000);
     watch.clock.textContent = ` (${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')})`;
   }
-  async function readHealth() {
+  async function readHealth(signal = AbortSignal.timeout(1000)) {
     try {
-      const response = await fetch('/health', {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(1000)});
+      const response = await fetch('/health', {cache:'no-store', redirect:'error', signal});
       if (response.status !== 200) return null;
       const health = await response.json();
       return typeof health?.source_sha === 'string' && health.source_sha ? health.source_sha : null;
@@ -912,30 +908,24 @@
   }
   async function reconnectUpdate(watch) {
     watchMessage(watch, 'This page is restarting and will come back by itself.');
-    const deadline = performance.now() + 90000;
-    await updateSleep(5000);
-    while (watchCurrent(watch) && performance.now() < deadline) {
-      const started = performance.now();
-      const sha = await readHealth();
-      if (!watchCurrent(watch)) return false;
-      if (sha !== null) {
-        if (watch.sourceSha !== null && sha !== watch.sourceSha) {
-          location.reload();
-          return false;
-        }
-        if (watch.sourceSha === null) watch.sourceSha = sha;
-        watchMessage(watch, watch.runningMessage, true);
-        return true;
-      }
-      await updateSleep(Math.max(0, Math.min(1000, deadline - started) - (performance.now() - started)));
+    const sha = await reconnect({current: () => watchCurrent(watch), probe: readHealth});
+    if (!watchCurrent(watch)) return false;
+    if (sha === null) {
+      watchMessage(watch, 'This page did not come back. Please try again later.');
+      return false;
     }
-    if (watchCurrent(watch)) watchMessage(watch, 'This page did not come back. Please try again later.');
-    return false;
+    if (watch.sourceSha !== null && sha !== watch.sourceSha) {
+      location.reload();
+      return false;
+    }
+    if (watch.sourceSha === null) watch.sourceSha = sha;
+    watchMessage(watch, watch.runningMessage, true);
+    return true;
   }
   async function watchUpdate(watch) {
     const deadline = watch.started + 30 * 60 * 1000;
     while (watchCurrent(watch) && performance.now() < deadline) {
-      await updateSleep(3000);
+      await sleep(3000);
       if (!watchCurrent(watch) || performance.now() >= deadline) break;
       let history;
       try {
@@ -988,7 +978,7 @@
         watchMessage(watch, 'Update request could not be confirmed.');
         return;
       }
-      while (watchCurrent(watch) && statusActionBusy) await updateSleep(100);
+      while (watchCurrent(watch) && statusActionBusy) await sleep(100);
       if (!watchCurrent(watch)) return;
       statusActionBusy = true;
       watch.ownsRequest = true;
@@ -1029,28 +1019,22 @@
     }
   }
   async function updateStatusAction(requested) {
-    const toggle = typeof requested === 'boolean';
-    if (!admin() || statusActionBusy || (toggle ? updateTimer.disabled : updateNow.disabled)) return;
+    if (!admin() || statusActionBusy || updateTimer.disabled) return;
     const attempt = adminAttempt;
-    const unable = toggle ? 'Automatic updates change could not be confirmed.' : 'Update request could not be confirmed.';
-    let message = unable, accepted = false;
+    const message = 'Automatic updates change could not be confirmed.';
+    let accepted = false;
     statusActionBusy = true; disableUpdateControls(true);
-    if (!updateWatch) updateFeedback.textContent = toggle ? 'Saving automatic updates…' : 'Requesting an update…';
+    if (!updateWatch) updateFeedback.textContent = 'Saving automatic updates…';
     try {
-      const requestBody = toggle ? JSON.stringify({ state: requested ? 'on' : 'off' }) : undefined;
-      const response = await window.noesisFetchAttended(toggle ? '/update/service/toggle' : '/update/now', () => ({
-        method: 'POST', headers: actionHeaders(), body: requestBody,
-      }));
+      const response = await attendedPost('/update/service/toggle', {state: requested ? 'on' : 'off'});
       const receipt = await response.json();
       accepted = response.ok && updateReplyOK(receipt);
-      if (!toggle && receipt?.state === 'busy') message = 'An update is already running.';
-      else if (!toggle && accepted) message = 'Update request accepted. Check back for the result.';
     } catch (_) { /* Read back without reissuing an uncertain action. */ }
     statusActionBusy = false;
     if (!admin()) return;
     const enabled = await loadUpdateStatus().status;
     if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
-    if (!updateWatch) updateFeedback.textContent = toggle && accepted && (enabled === requested || enabled === undefined) ? '' : message;
+    if (!updateWatch) updateFeedback.textContent = accepted && (enabled === requested || enabled === undefined) ? '' : message;
   }
   updateNow.addEventListener('click', updateNowAction);
   updateCheck.addEventListener('click', async () => {
@@ -1245,14 +1229,17 @@
     if (event.type === 'click') event.preventDefault();
     event.stopImmediatePropagation();
   }
-  function setAdmin(enabled) {
+  function setAdmin(enabled, pinRequired) {
+    const entering = enabled && !admin();
     if (!enabled && (attendanceRequest || adminModal.open)) adminModalOpen(false);
     if (!enabled) { attendance = null; attendanceGeneration++; adminAttempt++; }
     app.dataset.adminMode = String(enabled);
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
-    if (enabled) loadUpdates();
-    else {
+    if (enabled) {
+      if (entering) document.dispatchEvent(new CustomEvent('noesis:admin-enter', {detail: {pinRequired}}));
+      loadUpdates();
+    } else {
       updatesGeneration++; closePortalDialog();
       if (updateWatch) {
         clearInterval(updateWatch.ticking);
@@ -1432,7 +1419,7 @@
       if (!response.ok) throw new Error('unavailable');
       const entry = await response.json();
       if (attempt !== adminAttempt) return;
-      if (entry.pin_required === false) setAdmin(true);
+      if (entry.pin_required === false) setAdmin(true, false);
       else adminModalOpen(true);
     } catch (_) { if (attempt === adminAttempt) adminModalOpen(true); }
     finally { adminBusy = false; }

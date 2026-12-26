@@ -1,4 +1,5 @@
 pub const APP_JS: &str = concat!(
+    include_str!("client.js"), "\n",
     include_str!("../../../static/app.js"), "\n",
     include_str!("secret.js"), "\n",
     include_str!("notifications.js"), "\n",

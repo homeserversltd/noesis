@@ -25,29 +25,7 @@
   let pairDevice = null;
   let pairDeviceId = null;
 
-  function scrubPayload(value) {
-    if (!value || typeof value !== 'object') return;
-    for (const key of Object.keys(value)) {
-      if (value[key] && typeof value[key] === 'object') scrubPayload(value[key]);
-      else value[key] = '';
-    }
-  }
-  async function attendedPost(url, payload) {
-    let body = JSON.stringify(payload);
-    try {
-      const response = await window.noesisFetchAttended(url, () => ({
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1', 'x-noesis-admin-mode': '1',
-          ...window.noesisAttendanceHeaders() },
-        body,
-      }));
-      const receipt = await response.json().catch(() => null);
-      return {response, receipt, lapsed: window.noesisIsAttendanceLapsed?.(response.status, receipt) === true};
-    } finally {
-      body = '';
-      scrubPayload(payload);
-    }
-  }
+  const {attendedReceipt, setLoading} = window.noesisClient;
 
   function pauseLists(paused) {
     [list, hiddenList].forEach(node => {
@@ -98,10 +76,7 @@
   function sync() {
     modal.querySelectorAll('[data-notification-act], [data-notification-hide]').forEach(button => {
       const loading = pending !== null && button === pendingButton;
-      button.disabled = !admin() || pending !== null;
-      button.classList.toggle('ui-button--loading', loading);
-      if (loading) button.setAttribute('aria-busy', 'true');
-      else button.removeAttribute('aria-busy');
+      setLoading(button, loading, !admin() || pending !== null);
     });
     modal.querySelectorAll('[data-notification-accept]').forEach(form => {
       // CSS controls presentation; disabled controls and the handler also reject guest intent.
@@ -202,7 +177,7 @@
     pauseLists(true);
     sync();
     try {
-      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
+      const result = await attendedReceipt(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
       const {response, receipt} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
       const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
@@ -272,7 +247,7 @@
     setPending(id, activeButton);
     sync();
     try {
-      const result = await attendedPost('/exousia/verify', {pin});
+      const result = await attendedReceipt('/exousia/verify', {pin});
       const {response, receipt: answer} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
       resultLine.hidden = false;
@@ -307,7 +282,7 @@
     const feedback = row.querySelector('[data-notification-feedback]');
     feedback.textContent = action === 'accept' ? 'Accepting…' : 'Working…';
     try {
-      const result = await attendedPost(`/notifications/${encodeURIComponent(pending)}/${action}`, body);
+      const result = await attendedReceipt(`/notifications/${encodeURIComponent(pending)}/${action}`, body);
       const {response, receipt} = result;
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
@@ -340,7 +315,7 @@
       sync();
       feedback = row.querySelector('[data-notification-feedback]');
       feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
-      const {response, receipt, lapsed} = await attendedPost(`/notifications/${encodeURIComponent(pending)}/${verb}`, {});
+      const {response, receipt, lapsed} = await attendedReceipt(`/notifications/${encodeURIComponent(pending)}/${verb}`, {});
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
           .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
@@ -412,7 +387,7 @@
     delete resultLine.dataset.ok;
     let pinRefused = false;
     try {
-      const result = await attendedPost(`/notifications/${encodeURIComponent(id)}/update-now`, withPin ? {pin} : {});
+      const result = await attendedReceipt(`/notifications/${encodeURIComponent(id)}/update-now`, withPin ? {pin} : {});
       const {response, receipt: answer} = result;
       if (generation === updateGeneration && modal.open) {
         const readable = answer && typeof answer.line === 'string' && answer.line.trim();
@@ -488,11 +463,13 @@
     }
 
   });
-  new MutationObserver(() => {
-    if (!admin()) { if (updateView && !updateView.hidden) clearUpdate(); showHidden(false); }
-    if (!admin() && !pending) { pauseLists(false); refresh(); }
+  document.addEventListener('noesis:admin-enter', sync);
+  document.addEventListener('noesis:admin-exit', () => {
+    if (updateView && !updateView.hidden) clearUpdate();
+    showHidden(false);
+    if (!pending) { pauseLists(false); refresh(); }
     sync();
-  }).observe(app, { attributes: true, attributeFilter: ['data-admin-mode'] });
+  });
   document.addEventListener('noesis:projected', () => {
     sync();
     if (hiddenOpen?.hidden && !hiddenView.hidden) showHidden(false);
