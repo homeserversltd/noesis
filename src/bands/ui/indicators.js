@@ -337,14 +337,17 @@
   }
   function renderInternetStatus(body, state) {
     const word = String(state || '').toLowerCase();
-    const connected = ['running', 'up', 'connected', 'online', 'non-sovereign'].includes(word);
+    const direct = word === 'non-sovereign';
+    const connected = direct || ['running', 'up', 'connected', 'online'].includes(word);
     const disconnected = ['stopped', 'down', 'disconnected', 'offline', 'error'].includes(word);
     const mark = body.querySelector('[data-indicator-status] .ui-status-mark');
     mark.dataset.tone = connected ? 'good' : disconnected ? 'stopped' : 'idle';
     mark.querySelector('.ui-status-mark__word').textContent = connected ? 'Connected' : disconnected ? 'Not connected' : 'Checking…';
     const note = body.querySelector('[data-internet-note]');
-    note.hidden = word !== 'non-sovereign';
-    note.textContent = word === 'non-sovereign' ? 'Connected via foreign router — no HomeServer' : '';
+    note.hidden = !direct;
+    note.textContent = direct ? 'Connected through your home router.' : '';
+    const signal = body.querySelector('[data-internet-signal]');
+    signal.hidden = direct || !signal.textContent;
   }
   function render(data) {
     if (selected === 'power-meter') {
@@ -361,11 +364,10 @@
       return;
     }
     if (selected === 'internet') {
-      renderInternetStatus(body, data.internet?.status);
       const signal = body.querySelector('[data-internet-signal]');
-      const diagnostic = data.internet.signal || '';
-      signal.hidden = !diagnostic;
+      const diagnostic = data.internet?.signal || '';
       if (signal.textContent !== diagnostic) signal.textContent = diagnostic;
+      renderInternetStatus(body, data.internet?.status);
       drawSpeed();
     } else {
       const status = body.querySelector('[data-indicator-status]');

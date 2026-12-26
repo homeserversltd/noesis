@@ -724,6 +724,7 @@ fn secrets_dialog() -> Markup {
     seats.dialog.push(marker("data-keys-modal"));
     let dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
         "Your Keys", DialogSize::Large, html! {
+            (Paragraph { text: "Manage the keys and passwords that let your apps and services connect.".into() })
             p data-secrets-feedback role="status" aria-live="polite" {}
             template data-named-key-about-input {
                 (Input { label: Some("About (optional, not secret)".into()), name: Some("about".into()),
@@ -742,7 +743,7 @@ fn git_identity_dialog() -> Markup {
         seats: vec![marker("data-git-identity-form")],
         body: html! {
             div data-dialog-form-fields {
-                (Paragraph { text: "Sets the author name and email stamped onto code and notes committed on this box.".into() })
+                (Paragraph { text: "Only needed if you use Git on this box. It adds your name and email to the changes you save with Git, so others know who made them.".into() })
                 @for (name, label, kind, example) in [("name", "Name", "text", "Jane Doe"), ("email", "Email", "email", "jane@home.arpa")] {
                     (Input { label: Some(label.into()), name: Some(name.into()), kind: Some(kind.into()),
                         placeholder: Some(example.into()), required: true, disabled: true, ..Input::default() })
@@ -981,10 +982,6 @@ fn admin_tabs(state: &Document) -> SubTabs {
                                 (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Restart Services") })
                             }
                         }
-                        div class="noesis-pin-controls" {
-                            (Switch { label: "Require PIN".into(), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
-                            p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
-                        }
                     }
                     div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-secrets-title" { "Secrets & Access" } }
@@ -994,6 +991,10 @@ fn admin_tabs(state: &Document) -> SubTabs {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                             }
                             div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Git Identity") }) }
+                        }
+                        div {
+                            (Switch { label: "Require PIN".into(), description: Some("Ask for the household PIN before opening Admin and for protected actions.".into()), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
+                            p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
                         }
                     }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
@@ -1066,7 +1067,7 @@ fn admin_drives() -> Markup {
             meta: vec![html! { p data-drive-confirm-target {} }], ..DangerCallout::default() })
         p data-drive-confirm-prompt {}
         (Input { label: Some("Type the device name".into()), name: Some("device".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-name"), ..Default::default() })
-        (Input { label: Some("Skeleton key passphrase".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-phrase"), ..Default::default() })
+        (Input { label: Some("Appliance Skeleton Key".into()), name: Some("passphrase".into()), kind: Some("password".into()), autocomplete: Some("off".into()), compact: true, seats: seat("data-drive-confirm-phrase"), ..Default::default() })
         p data-drive-confirm-feedback role="status" aria-live="polite" {}
     }).with_seats(modal_seats("data-drive-confirm"))
       .with_action_row(ActionRow { seats: ActionRowSeats { confirm: seat("data-drive-confirm-submit"), ..Default::default() },
@@ -1161,7 +1162,7 @@ fn admin_password_dialog() -> Markup {
         row("New Admin Password", "new_password", true),
         confirm,
     ] };
-    let warning = Paragraph { text: "Changing this password updates your owner login and the system encryption vault. Keep your recovery key in a safe place in case you lose the password.".into() };
+    let warning = Paragraph { text: "Your Admin Password is used for the owner login and the vault. Changing it updates both. Keep your recovery key somewhere safe.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, ..Button::new("Update Password") },
@@ -1448,7 +1449,7 @@ fn memory_panel(state: &Document) -> Markup {
         seats: vec![marker("data-memory-clear-non-brain")], ..Button::new("Unload all but Text-to-Text")
     };
     let roles_open = Button { button_type: true, size: Some(Size::Small),
-        seats: vec![data("data-explain-cards-open", "model-roles".into())], ..Button::new("Explain") };
+        seats: vec![data("data-explain-cards-open", "model-roles".into())], ..Button::new("Model roles guide") };
     let roles_explain = xenia_kit::composite::ExplainCards { name: "model-roles".into(), cards: vec![
         xenia_kit::explain_card!("memory-card", "How the memory card works", "Your graphics card has a fixed amount of fast memory, drawn here as blocks.", Does, "Bigger models fill more blocks. Models on card answer right away; models on the shelf wait on disk until you load one."),
         xenia_kit::explain_card!("text-voice", "Text-to-Text & Voice-to-Text", "Your assistant can read, think, and write replies with the Text-to-Text model.", Does, "Voice-to-Text listens to speech and turns it into written words. Memory Max also uses Text-to-Text to pick out facts worth saving."),
@@ -1460,9 +1461,9 @@ fn memory_panel(state: &Document) -> Markup {
         size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
         seats: vec![marker("data-memory-assistant-open")], ..Button::new("Settings…")
     };
-    let assistant_dialog = Dialog::new(assistant_id, "Assistant settings", DialogSize::Medium, html! {
+    let assistant_dialog = Dialog::new(assistant_id, "Hermes settings", DialogSize::Medium, html! {
         div class="ux-stack" {
-            (xenia_kit::explain_line!("Assistant settings", "Choose where your assistant does its thinking.", Does, "You can also pick whether it works on task board cards by itself."))
+            (xenia_kit::explain_line!("Hermes settings", "Choose where Hermes does its thinking.", Does, "You can also pick whether it works on task board cards by itself."))
             (hermes_brain)
             (hermes_restart)
             p data-memory-hermes-dialog-status role="status" { "Checking where your assistant is thinking…" }
@@ -1574,9 +1575,9 @@ fn memory_panel(state: &Document) -> Markup {
         template data-memory-card { div class="memory-gauge-frame" data-explain-part="memory-card" { (gauge) } }
         template data-memory-panes {
             div class="memory-panes" data-memory-panes {
-                (PaneFrame { tone: PaneTone::Accent, title: Some("On card".into()), head_actions: Some(html! { (roles_open) (clear_non_brain) }),
+                (PaneFrame { tone: PaneTone::Accent, title: Some("Loaded in Memory".into()), head_actions: Some(clear_non_brain.render()),
                     seats: vec![marker("data-memory-slots"), data("data-memory-pane", "on-card".into())],
-                    body: html! { (xenia_kit::explain_line!("Model roles", "Each slot runs one job: Text-to-Text writes, Voice-to-Text listens, and Search finds memories.", Limit, "They share GPU blocks, so unload what you aren't using.")) (rows("Model slots", vec![])) }, ..Default::default() })
+                    body: html! { (xenia_kit::explain_line!("Model roles", "Each slot runs one job: Text-to-Text writes, Voice-to-Text listens, and Search finds memories.", Limit, "They share GPU blocks, so unload what you aren't using.")) (rows("Model slots", vec![])) div { (roles_open) } }, ..Default::default() })
                 (PaneFrame { tone: PaneTone::Info, title: Some("Model shelf".into()),
                     seats: vec![marker("data-memory-shelf"), data("data-memory-pane", "shelf".into())],
                     body: html! { (rows("Model shelf", vec![])) }, ..Default::default() })
@@ -1598,10 +1599,10 @@ fn memory_panel(state: &Document) -> Markup {
         div class="memory-layout" id="pane-memory" {
             div class="memory-panes" {
                 (PaneFrame {
-                    tone: PaneTone::Accent, title: Some("Assistant".into()), head_actions: Some(assistant_open.render()),
+                    tone: PaneTone::Accent, title: Some("Hermes Assistant".into()), head_actions: Some(assistant_open.render()),
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
-                        (xenia_kit::explain_line!("Assistant", "The assistant is the helper you chat with.", Does, "Choose if it thinks on this box or in the cloud, and whether it picks up task board cards on its own."))
+                        (xenia_kit::explain_line!("Hermes", "Hermes is the assistant you chat with.", Does, "Choose if it thinks on this box or in the cloud, and whether it picks up task board cards on its own."))
                         p { strong { "Thinks with: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
                         p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
@@ -1654,7 +1655,8 @@ fn memory_panel(state: &Document) -> Markup {
     }
 }
 fn update_status_card() -> Markup {
-    let now = Button { button_type: true, tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Update Now") };
+    let now = Button { button_type: true, tone: Some(ButtonTone::Secondary), disabled: true, ..Button::new("Update Now") };
+    let check = Button { button_type: true, tone: Some(ButtonTone::Primary), ..Button::new("Check for updates") };
     let secondary = |label| Button { button_type: true, tone: Some(ButtonTone::Secondary), ..Button::new(label) };
     let timer = Switch {
         label: "Automatic updates".into(),
@@ -1674,7 +1676,7 @@ fn update_status_card() -> Markup {
     html! { section class="ui-pane-frame" data-pane-tone="accent" data-update-status-card aria-label="Update status" {
         div class="ui-pane-frame__body" {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
-            p { small data-update-last { "No updates checked yet" } }
+            p { small data-update-last {} }
             (UpdateOutcomeStrip {
                 label: "Recent update runs".into(),
                 pills: vec![],
@@ -1688,7 +1690,7 @@ fn update_status_card() -> Markup {
             div data-update-failures {}
             div class="update-actions" {
                 span data-update-now { (now) }
-                span data-update-check { (secondary("Check for updates")) }
+                span data-update-check { (check) }
                 span data-update-modules-open data-admin-only { (secondary("Modules")) }
                 span data-update-history-open data-admin-only { (secondary("History")) }
             }

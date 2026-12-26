@@ -26,6 +26,13 @@ body:has(dialog:modal) { overflow: hidden; }
 [data-vault-form] .ui-button { justify-self: start; }
 [data-vault-result]:empty { display: none; }
 .noesis-feedback { margin-top: var(--theme-spacing-md); }
+/* Pending slots reserve their kit height; settled cards belong to page flow. */
+:is([data-scaffold-slot="update-status"], [data-scaffold-slot="update-interactables"]):not([data-scaffold-state="pending"]) {
+  --ui-slot-block-size: auto;
+  overflow: visible;
+}
+[data-update-status-card] > div > :is(p, [data-update-history], [data-update-failures]):empty,
+[data-update-status-card] > div > p:has(> [data-update-last]:empty) { display: none; }
 .update-schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }
 .update-modules-content { display: grid; align-content: start; gap: var(--theme-spacing-md); }
 .update-modules-content > p { margin: 0; }
@@ -131,7 +138,6 @@ body:has(dialog:modal) { overflow: hidden; }
   align-items: center;
   gap: var(--theme-spacing-sm);
 }
-.noesis-pin-controls { margin-inline-start: auto; min-width: 0; text-align: end; }
 .noesis-admin-section { display: grid; gap: var(--theme-spacing-sm); }
 .noesis-admin-connections-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); }
 .noesis-wifi-controls, .noesis-wifi-rows { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-md); min-width: 0; }

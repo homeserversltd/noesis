@@ -395,7 +395,7 @@
     disableSwitch(modulesBreaker, disabled);
   }
   function disableUpdateControls(now, timer = now) {
-    updateNow.disabled = now || !!updateWatch || !!safeModeSave;
+    updateNow.disabled = now || lastWaiting === 0 || !!updateWatch || !!safeModeSave;
     updateCheck.disabled = statusActionBusy || !!updateWatch || !!safeModeSave;
     disableSwitch(updateTimer, timer || !!safeModeSave);
     syncSafeModeControl();
@@ -447,13 +447,15 @@
 
     const headlineReady = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
     const headlineLine = updateCard.querySelector('[data-update-headline]');
-    headlineLine.textContent = headlineReady ? headline.headline : 'Update status unavailable';
+    const fresh = headlineReady && historyReady && !latest && waiting === 0 &&
+      /^no update runs recorded yet\.?$/i.test(headline.headline.trim());
+    headlineLine.textContent = fresh ? 'No updates checked yet' : headlineReady ? headline.headline : 'Update status unavailable';
     headlineLine.dataset.state = headlineReady ? headline.state : 'unavailable';
     updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
       ? `Last update: ${updateLocalTime(latest.time)}`
-      : historyReady && !latest ? 'No updates checked yet' : 'Update time unavailable';
+      : historyReady && !latest ? '' : 'Update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
-    strip.textContent = !historyReady ? 'History unavailable' : runs.length ? '' : 'No update runs recorded';
+    strip.textContent = historyReady ? '' : 'History unavailable';
     for (const run of runs) {
       const tone = run.outcome ?? 'unknown';
       const template = updateCard.querySelector(`template[data-update-outcome-pill="${tone}"]`);
@@ -485,6 +487,11 @@
     }
     updateNowLabel = waiting == null ? 'Update Now' : `Update Now (${waiting})`;
     if (!updateWatch) updateNow.textContent = updateNowLabel;
+    const hasWaiting = waiting > 0;
+    updateNow.classList.toggle('ui-button--primary', hasWaiting);
+    updateNow.classList.toggle('ui-button--secondary', !hasWaiting);
+    updateCheck.classList.toggle('ui-button--primary', !hasWaiting);
+    updateCheck.classList.toggle('ui-button--secondary', hasWaiting);
     timerEnabled = updateReplyOK(service) ? [service.enabledBool, service.enabled].find(value => typeof value === 'boolean') ?? null : null;
     updateTimer.checked = timerEnabled === true;
     updateCard.querySelector('[data-update-timer-row]').hidden = timerEnabled === null;

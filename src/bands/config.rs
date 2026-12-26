@@ -13,7 +13,7 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let bind = env::var("NOESIS_BIND").unwrap_or_else(|_| "0.0.0.0:3015".into()).parse()?;
+        let bind = env::var("NOESIS_BIND").unwrap_or_else(|_| "127.0.0.1:3015".into()).parse()?;
         let caduceus = match env::var("NOESIS_CADUCEUS_URL").ok().filter(|v| !v.is_empty()) {
             Some(url) => CaduceusTarget::Http(url),
             None => CaduceusTarget::Unix(PathBuf::from(env::var("CADUCEUS_STAFF_SOCKET")

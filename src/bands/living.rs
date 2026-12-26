@@ -84,7 +84,7 @@ impl InternetObservation {
         let (class, word) = match self.status.as_str() {
             "Running" | "running" | "up" | "connected" | "online" => ("ok ", "connected"),
             "partial" | "needs-login" => ("warn ", "partial"),
-            "non-sovereign" => ("warn ", "non-sovereign"),
+            "non-sovereign" => ("ok ", "Direct connection"),
             "Stopped" | "stopped" | "down" | "disconnected" | "offline" => ("error ", "disconnected"),
             _ => ("", "no reading"),
         };

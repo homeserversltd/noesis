@@ -308,7 +308,7 @@
     child = openDialog('drive-confirm-dialog');
     const dialog = child, selectedName = row.name, token = epoch;
     text(dialog, '[data-drive-confirm-target]', `Target: /dev/${selectedName} — ${name === 'wipe' ? 'ALL data will be wiped and cannot be recovered.' : 'ALL data will be erased to prepare this drive as backup.'}`);
-    text(dialog, '[data-drive-confirm-prompt]', `Type ${selectedName} and enter the skeleton key to ${name === 'wipe' ? 'wipe this drive' : 'arm it as NAS backup'}. This erases data.`);
+    text(dialog, '[data-drive-confirm-prompt]', `Type ${selectedName} and enter the Appliance Skeleton Key to ${name === 'wipe' ? 'wipe this drive' : 'arm it as NAS backup'}. This erases data.`);
     const submit = dialog.querySelector('[data-drive-confirm-submit]');
     async function confirm() {
       if (busy) return;
@@ -317,7 +317,7 @@
       let phrase = input.value; input.value = '';
       if (typed !== selectedName || !phrase) {
         phrase = '';
-        text(dialog, '[data-drive-confirm-feedback]', 'Enter the exact device name and skeleton key.');
+        text(dialog, '[data-drive-confirm-feedback]', 'Enter the exact device name and Appliance Skeleton Key.');
         if (typed !== selectedName) dialog.querySelector('[data-drive-confirm-name]').focus(); else input.focus();
         return;
       }
@@ -328,7 +328,7 @@
         if (token !== epoch || child !== dialog || !active) return;
         if (!verified.ok || verified.data.matched !== true) {
           text(dialog, '[data-drive-confirm-feedback]', verified.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
-            : 'Skeleton key did not match or could not be verified.');
+            : 'The Appliance Skeleton Key did not match or could not be verified.');
           input.focus();
           return;
         }
