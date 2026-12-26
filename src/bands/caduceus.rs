@@ -108,6 +108,9 @@ pub const HERMES_ASSISTANT_STATUS: &str = "/api/v1/hermes/assistant/status";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
+const FAST_TIMEOUT: Duration = Duration::from_secs(4);
+const LONG_TIMEOUT_THRESHOLD: Duration = Duration::from_secs(10);
+const SLOT_WAIT: Duration = Duration::from_millis(350);
 
 pub fn declared_secret_door(candidate: &str) -> Option<&'static str> {
     static PATHS: OnceLock<Vec<String>> = OnceLock::new();
@@ -125,6 +128,28 @@ pub fn declared_secret_door(candidate: &str) -> Option<&'static str> {
 
 // Request-scoped buffers under Noesis's control; never implement Debug.
 pub struct Secret(pub Vec<u8>);
+
+impl Secret {
+    pub fn json(value: &impl serde::Serialize, capacity: usize) -> Self {
+        // Callers size for worst-case JSON escaping to avoid reallocating plaintext.
+        let mut secret = Self(Vec::with_capacity(capacity));
+        serde_json::to_writer(&mut secret.0, value).expect("serialize credential request");
+        secret
+    }
+
+    pub fn from_json_object<T: serde::de::DeserializeOwned>(body: &[u8]) -> Option<T> {
+        (body.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{'))
+            .then(|| serde_json::from_slice(body).ok()).flatten()
+    }
+
+    pub fn present_string<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Self>, D::Error> {
+        serde::Deserialize::deserialize(input).map(Some)
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(self.as_ref()).expect("deserialized JSON string")
+    }
+}
 
 impl<'de> serde::Deserialize<'de> for Secret {
     fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
@@ -147,7 +172,8 @@ pub struct Client {
     http: reqwest::Client,
     base: Url,
     is_uds: bool,
-    slots: Arc<Semaphore>,
+    fast_slots: Arc<Semaphore>,
+    long_slots: Arc<Semaphore>,
 }
 
 pub struct Reply {
@@ -218,11 +244,32 @@ impl Seat {
     }
 }
 
+fn request_timeout(path: &str) -> Duration {
+    Duration::from_secs(match path {
+        WIFI_SCAN | WIFI_CONNECT | BACKUP_DRIVE_VERIFY | BACKUP_BOX_SYNC_LINK => 30,
+        WIFI_DISCONNECT | WIFI_FORGET | SKELETON_VERIFY | HERMES_LOCAL_BRAIN_SET => 20,
+        VAULT_UNLOCK_NAMED | BOX_SYNC_PUSH => 600,
+        BANDWIDTH_MEASURE | UPDATE_CHECK => 120,
+        RUYI_ROAD | UPDATE_NOW => 8,
+        PAIR_YES => 180,
+        BACKUP_DRIVE_UNLOCK | BACKUP_DRIVE_EJECT | DRIVE_ADD | DRIVE_REMOVE => 60,
+        DISK_HEALTH => 65,
+        DISK_WIPE | HERMES_KANBAN_MANAGER => 125,
+        BACKUP_DRIVE_FORMAT => 185,
+        BACKUP_DRIVE_SYNC => 305,
+        KEYMAN_SECRET_DELETE => 62,
+        ADMIN_PASSWORD => 310,
+        HERMES_MATRIX_READ => 15,
+        HERMES_MATRIX_CONNECT => 240,
+        _ => return FAST_TIMEOUT,
+    })
+}
+
 impl Client {
     pub fn new(target: &CaduceusTarget) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let builder = reqwest::Client::builder().no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(2)).timeout(Duration::from_secs(4));
+            .connect_timeout(Duration::from_secs(2)).timeout(FAST_TIMEOUT);
         let (builder, base, is_uds) = match target {
             CaduceusTarget::Unix(path) => (builder.unix_socket(path.as_path()), Url::parse("http://127.0.0.1/")?, true),
             CaduceusTarget::Http(origin) => {
@@ -236,7 +283,10 @@ impl Client {
             }
         };
         let http = builder.build()?;
-        Ok(Self { http, base, is_uds, slots: Arc::new(Semaphore::new(16)) })
+        Ok(Self { http, base, is_uds,
+            fast_slots: Arc::new(Semaphore::new(16)),
+            long_slots: Arc::new(Semaphore::new(4)),
+        })
     }
 
     pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
@@ -251,40 +301,17 @@ impl Client {
 
     async fn send(&self, method: Method, path: &str, body: Option<reqwest::Body>, headers: &HeaderMap)
         -> Result<Reply, String> {
-        let _slot = self.slots.try_acquire().map_err(|_| "caduceus-busy".to_owned())?;
         // Only source-named Caduceus paths are supplied by the callers. Never a tile URL.
         let url = self.base.join(path).map_err(|_| "caduceus-path-invalid".to_owned())?;
         if url.origin() != self.base.origin() { return Err("caduceus-origin-mismatch".into()); }
         if path == EXOUSIA_OPEN && !self.is_uds && (url.scheme() != "http" || !url.host_str().and_then(|host| host.parse::<std::net::IpAddr>().ok()).is_some_and(|ip| ip.is_loopback())) {
             return Err("caduceus-attendance-loopback-required".into());
         }
-        let mut request = self.http.request(method, url);
-        if path == WIFI_SCAN || path == WIFI_CONNECT { request = request.timeout(Duration::from_secs(30)); }
-        if path == WIFI_DISCONNECT || path == WIFI_FORGET { request = request.timeout(Duration::from_secs(20)); }
-        if path == VAULT_UNLOCK_NAMED { request = request.timeout(Duration::from_secs(600)); }
-        if path == BANDWIDTH_MEASURE || path == UPDATE_CHECK { request = request.timeout(Duration::from_secs(120)); }
-        if path == RUYI_ROAD || path == UPDATE_NOW { request = request.timeout(Duration::from_secs(8)); }
-        if path == PAIR_YES { request = request.timeout(Duration::from_secs(180)); }
-        if path == BOX_SYNC_PUSH { request = request.timeout(Duration::from_secs(600)); }
-        if path == BACKUP_DRIVE_UNLOCK || path == BACKUP_DRIVE_EJECT || path == DRIVE_ADD || path == DRIVE_REMOVE { request = request.timeout(Duration::from_secs(60)); }
-        if path == DISK_HEALTH { request = request.timeout(Duration::from_secs(65)); }
-        if path == DISK_WIPE { request = request.timeout(Duration::from_secs(125)); }
-        if path == BACKUP_DRIVE_FORMAT { request = request.timeout(Duration::from_secs(185)); }
-        if path == BACKUP_DRIVE_SYNC { request = request.timeout(Duration::from_secs(305)); }
-        if path == SKELETON_VERIFY { request = request.timeout(Duration::from_secs(20)); }
-        if path == BACKUP_DRIVE_VERIFY || path == BACKUP_BOX_SYNC_LINK { request = request.timeout(Duration::from_secs(30)); }
-        // Leave room for the delete door's declared 60-second deadline.
-        if path == KEYMAN_SECRET_DELETE { request = request.timeout(Duration::from_secs(62)); }
-        // Leave room for the admin password door's declared 300-second deadline.
-        if path == ADMIN_PASSWORD { request = request.timeout(Duration::from_secs(310)); }
-        // The staff's optional gateway restart can take up to 15 seconds.
-        if path == HERMES_LOCAL_BRAIN_SET { request = request.timeout(Duration::from_secs(20)); }
-        // The manager chord may use its full 120-second deadline.
-        if path == HERMES_KANBAN_MANAGER { request = request.timeout(Duration::from_secs(125)); }
-        // The read can probe the Matrix runtime; connect can also verify the token,
-        // install the runtime (up to 180 seconds), and restart the gateway.
-        if path == HERMES_MATRIX_READ { request = request.timeout(Duration::from_secs(15)); }
-        if path == HERMES_MATRIX_CONNECT { request = request.timeout(Duration::from_secs(240)); }
+        let timeout = request_timeout(path);
+        let slots = if timeout > LONG_TIMEOUT_THRESHOLD { &self.long_slots } else { &self.fast_slots };
+        let _slot = tokio::time::timeout(SLOT_WAIT, slots.acquire()).await
+            .ok().and_then(Result::ok).ok_or_else(|| "caduceus-busy".to_owned())?;
+        let mut request = self.http.request(method, url).timeout(timeout);
         for name in ["x-caduceus-attendance", "x-caduceus-document"] {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }

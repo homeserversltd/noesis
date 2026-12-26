@@ -184,7 +184,9 @@ async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response {
 
 async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    if path.starts_with("/static/") || (request.method() == Method::GET && matches!(path, "/" | "/stage" | "/health" | "/api/themes" | "/favicon.ico"))
+    if path.starts_with("/static/") || (request.method() == Method::GET
+        && (matches!(path, "/" | "/stage" | "/health" | "/api/themes" | "/favicon.ico")
+            || path.starts_with("/api/portals/images/") || path.starts_with("/explain/")))
         || (request.method() == Method::POST && path == caduceus::VAULT_UNLOCK) {
         return next.run(request).await;
     }
@@ -193,6 +195,9 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
+    if request.method() == Method::POST && matches!(route, Some("/notifications/{id}/hide" | "/notifications/{id}/unhide")) {
+        if let Some(response) = crate::notifications::visibility_refusal(request.headers()) { return response; }
+    }
     let power_route = matches!(route, Some("/power/reboot" | "/power/shutdown"));
     // Refuse an unmarked restart or power action before reading the vault gate upstream.
     if (power_route || route == Some("/restart/{name}")) && request.method() == Method::POST && !mutation_allowed(request.headers()) {
@@ -202,26 +207,40 @@ async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next
     match stage(&machine).await {
         Ok(true) if restart_route || power_route => action_receipt(StatusCode::LOCKED, Some("face-stage-vault")),
         Ok(true) if route == Some("/hermes-matrix") => hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
-        Ok(true) if matches!(route, Some("/memory/hermes-local-brain" | "/memory/hermes-kanban-manager" | "/update/modules")) => ([(header::CACHE_CONTROL, "no-store")], vault_stage_locked()).into_response(),
         Ok(true) => vault_stage_locked(),
-        Ok(false) | Err(_) => next.run(request).await,
+        Ok(false) => next.run(request).await,
+        Err(_) => stage_unavailable(),
     }
 }
 fn vault_stage_locked() -> Response {
-    (StatusCode::LOCKED, Json(json!({"code":"face-stage-vault"}))).into_response()
+    (StatusCode::LOCKED, [(header::CACHE_CONTROL, "no-store")], Json(json!({"code":"face-stage-vault"}))).into_response()
+}
+fn stage_unavailable() -> Response {
+    refusal(StatusCode::SERVICE_UNAVAILABLE, "face-stage-unavailable")
+}
+fn vault_stage_refusal(stage: Result<bool, String>) -> Option<Response> {
+    match stage {
+        Ok(false) => None,
+        Ok(true) => Some(vault_stage_locked()),
+        Err(_) => Some(stage_unavailable()),
+    }
 }
 
 async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let input: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(value) => value, Err(_) => return refusal(StatusCode::BAD_REQUEST, "vault-request-invalid"),
+    #[derive(serde::Deserialize)]
+    struct Input { password: Option<caduceus::Secret> }
+    let input = caduceus::Secret::from_json_object::<Input>(&body);
+    drop(body);
+    let Some(input) = input else {
+        return refusal(StatusCode::BAD_REQUEST, "vault-request-invalid");
     };
-    let Some(password) = input.get("password").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) else {
+    let Some(password) = input.password.as_ref().map(caduceus::Secret::as_str).filter(|s| !s.is_empty()) else {
         return refusal(StatusCode::BAD_REQUEST, "vault-password-required");
     };
-    let payload = serde_json::to_vec(&json!({"password":password})).expect("JSON password");
+    let payload = caduceus::Secret::json(&BTreeMap::from([("password", password)]), 6 * password.len() + 32);
     let started = std::time::Instant::now();
-    let result = machine.client.request(Method::POST, caduceus::VAULT_UNLOCK_NAMED, Some(payload), &HeaderMap::new()).await;
+    let result = machine.client.post_secret(caduceus::VAULT_UNLOCK_NAMED, payload, &HeaderMap::new()).await;
     let (status, response) = match result {
         Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
             Ok(value) => {
@@ -249,17 +268,17 @@ fn page(markup: maud::Markup, status: StatusCode) -> Response {
     ], markup.into_string()).into_response()
 }
 async fn index(State(machine): State<Arc<Machine>>) -> Response {
-    let gate_unavailable = match stage(&machine).await {
+    match stage(&machine).await {
         Ok(true) => return page(ui::vault_document(), StatusCode::OK),
-        Err(_) => true,
-        Ok(false) => false,
-    };
+        Err(_) => return stage_unavailable(),
+        Ok(false) => (),
+    }
     machine.refresh_forge();
     machine.refresh_notifications();
     machine.refresh_woodpecker();
     let _ = machine.refresh_internet().await;
     let _ = machine.refresh_secrets().await;
-    page(ui::document(&machine.snapshot(), gate_unavailable), StatusCode::OK)
+    page(ui::document(&machine.snapshot(), false), StatusCode::OK)
 }
 async fn asset(Path(path): Path<String>) -> Response {
     match ui::asset(&path) {
@@ -548,8 +567,9 @@ async fn state(State(machine): State<Arc<Machine>>, uri: axum::http::Uri) -> Res
     ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
 }
 async fn events(State(machine): State<Arc<Machine>>) -> Response {
+    let headers = [("cache-control", "no-store"), ("x-accel-buffering", "no")];
     let Some(viewer) = machine.viewer() else {
-        return (StatusCode::SERVICE_UNAVAILABLE, Json(json!({"ok":false,"signal":"noesis-viewers-busy"}))).into_response();
+        return (StatusCode::SERVICE_UNAVAILABLE, headers, Json(json!({"ok":false,"signal":"noesis-viewers-busy"}))).into_response();
     };
     let mut changes = machine.current.subscribe();
     let stream = async_stream::stream! {
@@ -570,7 +590,7 @@ async fn events(State(machine): State<Arc<Machine>>) -> Response {
             }
         }
     };
-    Sse::new(stream).into_response()
+    (headers, Sse::new(stream)).into_response()
 }
 
 pub(crate) fn mutation_allowed(headers: &HeaderMap) -> bool {
@@ -580,7 +600,7 @@ pub(crate) fn mutation_allowed(headers: &HeaderMap) -> bool {
         && headers.get(header::CONTENT_TYPE).is_some_and(|value| value.as_bytes().starts_with(b"application/json"))
 }
 fn refusal(status: StatusCode, signal: &str) -> Response {
-    (status, Json(json!({"ok":false,"signal":signal}))).into_response()
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":false,"signal":signal}))).into_response()
 }
 async fn attendance_open(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
@@ -588,17 +608,20 @@ async fn attendance_open(State(machine): State<Arc<Machine>>, headers: HeaderMap
         Some(document) => document,
         None => return refusal(StatusCode::BAD_REQUEST, "noesis-document-required"),
     };
-    let input: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(value) => value,
-        Err(_) => return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid"),
+    #[derive(serde::Deserialize)]
+    struct Input { pin: caduceus::Secret }
+    let input = caduceus::Secret::from_json_object::<Input>(&body);
+    drop(body);
+    let Some(input) = input else {
+        return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid");
     };
-    let pin = match input.get("pin").and_then(|v| v.as_str()).filter(|v| !v.is_empty() && v.len() <= 512) {
-        Some(pin) => pin,
-        None => return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid"),
-    };
-    let payload = json!({"pin":pin,"documentId":document,"documentIncarnation":document});
+    let pin = input.pin.as_str();
+    if pin.is_empty() || pin.len() > 512 { return refusal(StatusCode::BAD_REQUEST, "noesis-attendance-invalid"); }
+    let payload = caduceus::Secret::json(&BTreeMap::from([
+        ("pin", pin), ("documentId", document), ("documentIncarnation", document),
+    ]), 6 * (pin.len() + 2 * document.len()) + 64);
     let started = std::time::Instant::now();
-    let result = machine.client.request(Method::POST, caduceus::EXOUSIA_OPEN, Some(payload.to_string().into_bytes()), &HeaderMap::new()).await;
+    let result = machine.client.post_secret(caduceus::EXOUSIA_OPEN, payload, &HeaderMap::new()).await;
     let (status, attendance) = match result {
         Err(_) => (StatusCode::SERVICE_UNAVAILABLE, None),
         Ok(reply) if reply.status == StatusCode::FORBIDDEN || reply.status == StatusCode::UNAUTHORIZED => (StatusCode::UNAUTHORIZED, None),
@@ -682,7 +705,7 @@ async fn update_module_mode(State(machine): State<Arc<Machine>>, headers: Header
         && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer"))) {
         return invalid();
     }
-    if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
+    if let Some(response) = vault_stage_refusal(stage(&machine).await) { return response; }
     if read {
         // This same door only observes the safe list when asked with {}.
         return update_reply(machine.client.request(Method::POST, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await);
@@ -705,7 +728,7 @@ async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap
         Ok(Input::Set { calendar }) if !calendar.is_empty() => (),
         _ => return invalid(),
     }
-    if matches!(stage(&machine).await, Ok(true)) { return vault_stage_locked(); }
+    if let Some(response) = vault_stage_refusal(stage(&machine).await) { return response; }
     update_post(&machine, caduceus::UPDATE_SCHEDULE, Some(body.to_vec()), &headers).await
 }
 fn drive_action_allowed(headers: &HeaderMap) -> bool {
@@ -989,28 +1012,37 @@ async fn wifi_scan(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> R
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     wifi_proxy(&machine, caduceus::WIFI_SCAN, Some(b"{}".to_vec()), &headers).await
 }
-async fn wifi_payload(machine: &Machine, headers: &HeaderMap, body: Bytes, path: &str, key: &str, password: bool) -> Response {
+async fn wifi_payload(machine: &Machine, headers: &HeaderMap, body: Bytes, path: &str, key: &str) -> Response {
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let Ok(Value::Object(input)) = serde_json::from_slice::<Value>(&body) else { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); };
     let Some(value) = input.get(key).and_then(Value::as_str).filter(|v| !v.trim().is_empty()) else { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); };
-    let mut payload = serde_json::Map::new();
-    payload.insert(key.into(), Value::String(value.into()));
-    if password {
-        if let Some(value) = input.get("password") {
-            if !value.is_string() { return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid"); }
-            payload.insert("password".into(), value.clone());
-        }
-    }
-    wifi_proxy(machine, path, Some(Value::Object(payload).to_string().into_bytes()), headers).await
+    let payload = serde_json::to_vec(&BTreeMap::from([(key, value)])).expect("JSON Wi-Fi request");
+    wifi_proxy(machine, path, Some(payload), headers).await
 }
 async fn wifi_connect(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    wifi_payload(&machine, &headers, body, caduceus::WIFI_CONNECT, "ssid", true).await
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    #[derive(serde::Deserialize)]
+    struct Input {
+        ssid: String,
+        #[serde(default, deserialize_with = "caduceus::Secret::present_string")]
+        password: Option<caduceus::Secret>,
+    }
+    let input = caduceus::Secret::from_json_object::<Input>(&body);
+    drop(body);
+    let Some(input) = input.filter(|input| !input.ssid.trim().is_empty()) else {
+        return refusal(StatusCode::BAD_REQUEST, "noesis-wifi-input-invalid");
+    };
+    let mut fields = BTreeMap::from([("ssid", input.ssid.as_str())]);
+    if let Some(password) = input.password.as_ref() { fields.insert("password", password.as_str()); }
+    let payload = caduceus::Secret::json(&fields, 6 * fields.values().map(|value| value.len()).sum::<usize>() + 32);
+    drop(input);
+    wifi_reply(machine.client.post_secret(caduceus::WIFI_CONNECT, payload, &headers).await)
 }
 async fn wifi_disconnect(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    wifi_payload(&machine, &headers, body, caduceus::WIFI_DISCONNECT, "interface", false).await
+    wifi_payload(&machine, &headers, body, caduceus::WIFI_DISCONNECT, "interface").await
 }
 async fn wifi_forget(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    wifi_payload(&machine, &headers, body, caduceus::WIFI_FORGET, "uuid", false).await
+    wifi_payload(&machine, &headers, body, caduceus::WIFI_FORGET, "uuid").await
 }
 async fn bluetooth_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     wifi_proxy(&machine, caduceus::BLUETOOTH_RADIO_READ, None, &headers).await
@@ -1105,7 +1137,10 @@ fn power_calibration_success(machine: &Machine, reply: caduceus::Reply) -> Optio
     Some((StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], Json(result)).into_response())
 }
 async fn wifi_proxy(machine: &Machine, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap) -> Response {
-    match machine.client.request(Method::POST, path, body, headers).await {
+    wifi_reply(machine.client.request(Method::POST, path, body, headers).await)
+}
+fn wifi_reply(reply: Result<caduceus::Reply, String>) -> Response {
+    match reply {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "wifi-unavailable"),
     }
@@ -1140,8 +1175,10 @@ async fn hermes_matrix_connect(
         Ok(body) => body,
         Err(rejection) => return hermes_matrix_refusal(rejection.status(), "hermes-matrix-request-invalid"),
     };
-    if matches!(stage(&machine).await, Ok(true)) {
-        return hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault");
+    match stage(&machine).await {
+        Ok(false) => (),
+        Ok(true) => return hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
+        Err(_) => return stage_unavailable(),
     }
     let secret = caduceus::Secret(body.to_vec());
     drop(body);
@@ -1200,8 +1237,10 @@ async fn admin_password_write(
     if old.trim().is_empty() || new.trim().is_empty() {
         return refuse(StatusCode::BAD_REQUEST, "admin-password-fields-required");
     }
-    if matches!(stage(&machine).await, Ok(true)) {
-        return refuse(StatusCode::LOCKED, "face-stage-vault");
+    match stage(&machine).await {
+        Ok(false) => (),
+        Ok(true) => return refuse(StatusCode::LOCKED, "face-stage-vault"),
+        Err(_) => return stage_unavailable(),
     }
 
     // Validate with trim, but cross with the original password bytes. Keep the
@@ -1530,8 +1569,10 @@ async fn delete_named_secret(State(machine): State<Arc<Machine>>, headers: Heade
     if !crate::living::secret_name_valid(&name) {
         return outcome(StatusCode::BAD_REQUEST, false, "keyman-secret-name-invalid");
     }
-    if matches!(stage(&machine).await, Ok(true)) {
-        return outcome(StatusCode::LOCKED, false, "face-stage-vault");
+    match stage(&machine).await {
+        Ok(false) => (),
+        Ok(true) => return outcome(StatusCode::LOCKED, false, "face-stage-vault"),
+        Err(_) => return stage_unavailable(),
     }
 
     let payload = json!({"name": name}).to_string().into_bytes();

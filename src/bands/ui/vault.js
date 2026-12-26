@@ -23,26 +23,7 @@
         result.textContent = reply.message || reply.firstMissingSignal || reply.signal || 'Vault unlock failed.';
         return;
       }
-      const next = await fetch('/stage', { cache: 'no-store' });
-      if (!next.ok) throw new Error('stage-unavailable');
-      const doc = new DOMParser().parseFromString(await next.text(), 'text/html');
-      if (doc.querySelector('[data-face-stage="vault"]')) {
-        result.textContent = 'Vault remains locked.';
-        return;
-      }
-      for (const link of doc.querySelectorAll('link[rel="stylesheet"]')) {
-        if (!document.querySelector(`link[href="${link.getAttribute('href')}"]`)) document.head.append(link);
-      }
-      document.body.replaceWith(doc.body);
-      if (reply.warning) {
-        const warning = document.createElement('p');
-        warning.setAttribute('role', 'status');
-        warning.textContent = reply.warning;
-        document.querySelector('main')?.prepend(warning);
-      }
-      const script = document.createElement('script');
-      script.src = '/static/app.js';
-      document.body.append(script);
+      window.location.replace('/');
     } catch (_) {
       result.textContent = 'Vault unlock could not be completed.';
     } finally {

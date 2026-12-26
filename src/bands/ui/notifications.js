@@ -340,16 +340,12 @@
       sync();
       feedback = row.querySelector('[data-notification-feedback]');
       feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
-      const response = await fetch(`/notifications/${encodeURIComponent(pending)}/${verb}`, {
-        method: 'POST', cache: 'no-store',
-        headers: { 'content-type': 'application/json', 'x-noesis-action': '1' },
-        body: '{}',
-      });
-      const receipt = await response.json();
-      if (!response.ok || receipt.ok !== true) {
+      const {response, receipt, lapsed} = await attendedPost(`/notifications/${encodeURIComponent(pending)}/${verb}`, {});
+      if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
-          .map(key => receipt[key]).find(value => typeof value === 'string' && value && value !== 'none');
-        if (feedback) feedback.textContent = messages[signal] || 'This could not be changed. Please try again.';
+          .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
+        if (feedback) feedback.textContent = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : messages[signal] || 'This could not be changed. Please try again.';
       } else {
         feedback.textContent = 'Updating notifications…';
         pauseLists(false);

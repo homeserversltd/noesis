@@ -311,16 +311,19 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
     if !crate::routes::mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
         return update_answer(StatusCode::FORBIDDEN, false, "update-now-admin-required", "", "Enter Admin Mode to manage this request");
     }
-    let mut input: Value = match serde_json::from_slice(&body) {
-        Ok(value) if Value::is_object(&value) => value,
-        _ => return update_answer(StatusCode::BAD_REQUEST, false, "update-now-request-invalid", "", "This request could not be completed. Please try again."),
-    };
-    if id.len() > 256 || id.chars().any(char::is_control) || input.get("pin").is_some_and(|pin| pin.as_str().is_none_or(|pin| pin.len() > 512)) {
-        return update_answer(StatusCode::BAD_REQUEST, false, "update-now-request-invalid", "", "This request could not be completed. Please try again.");
+    #[derive(serde::Deserialize)]
+    struct Input {
+        #[serde(default, deserialize_with = "caduceus::Secret::present_string")]
+        pin: Option<caduceus::Secret>,
     }
-    let pin = input.as_object_mut().and_then(|object| object.remove("pin")).and_then(|pin| pin.as_str().map(str::to_owned)).unwrap_or_default();
-    drop(input);
+    let invalid = || update_answer(StatusCode::BAD_REQUEST, false, "update-now-request-invalid", "", "This request could not be completed. Please try again.");
+    let input = caduceus::Secret::from_json_object::<Input>(&body);
     drop(body);
+    let Some(input) = input else { return invalid(); };
+    let pin = input.pin.as_ref().map(caduceus::Secret::as_str).filter(|pin| !pin.is_empty());
+    if id.len() > 256 || id.chars().any(char::is_control) || pin.is_some_and(|pin| pin.len() > 512) {
+        return invalid();
+    }
     let started = std::time::Instant::now();
     let (status, ok, signal, state, line, outcome) = async {
         let snapshot = machine.snapshot();
@@ -328,10 +331,20 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
             .find(|row| row.id == id && row.act_verb == "update-now" && row.has_act) else {
             return (StatusCode::NOT_FOUND, false, "notification-absent".to_owned(), String::new(), "That notification is already gone".to_owned(), "404".to_owned());
         };
-        let mut request = json!({"target": row.act_target});
-        if !pin.is_empty() { request["flags"] = json!({"exousia":{"pin":pin}}); }
-        let payload = serde_json::to_vec(&request).expect("JSON road request");
-        let reply = match machine.client.request(Method::POST, caduceus::RUYI_ROAD, Some(payload), &headers).await {
+        #[derive(Serialize)]
+        struct RoadRequest<'a> {
+            target: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            flags: Option<Flags<'a>>,
+        }
+        #[derive(Serialize)]
+        struct Flags<'a> { exousia: Exousia<'a> }
+        #[derive(Serialize)]
+        struct Exousia<'a> { pin: &'a str }
+        let target = row.act_target.as_str();
+        let request = RoadRequest { target, flags: pin.map(|pin| Flags { exousia: Exousia { pin } }) };
+        let payload = caduceus::Secret::json(&request, 6 * (target.len() + pin.map_or(0, str::len)) + 64);
+        let reply = match machine.client.post_secret(caduceus::RUYI_ROAD, payload, &headers).await {
             Ok(reply) => reply,
             Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), "unavailable".to_owned()),
         };
@@ -342,8 +355,10 @@ pub async fn update_now(State(machine): State<Arc<Machine>>, Path(id): Path<Stri
             }
             return (StatusCode::SERVICE_UNAVAILABLE, false, "update-now-unavailable".to_owned(), String::new(), "This could not be reached. Please try again.".to_owned(), reply.status.as_u16().to_string());
         };
-        let signal = value.get("signal").and_then(Value::as_str).unwrap_or("none");
-        let state = value.pointer("/update/state").and_then(Value::as_str).unwrap_or("");
+        let safe = |text: &&str| pin.is_none_or(|pin| !text.contains(pin));
+        let signal = value.get("signal").and_then(Value::as_str).filter(safe).unwrap_or("none");
+        let state = value.pointer("/update/state").and_then(Value::as_str).filter(safe).unwrap_or("");
+        let line = Some(line).filter(safe).unwrap_or("The update response could not be displayed.");
         let ok = value.get("success").and_then(Value::as_bool) == Some(true);
         machine.refresh_notifications();
         (StatusCode::OK, ok, signal.to_owned(), state.to_owned(), line.to_owned(), reply.status.as_u16().to_string())
@@ -360,8 +375,17 @@ pub async fn hide(State(machine): State<Arc<Machine>>, Path(id): Path<String>, h
 pub async fn unhide(State(machine): State<Arc<Machine>>, Path(id): Path<String>, headers: HeaderMap) -> Response {
     visibility(machine, id, "unhide", headers).await
 }
+pub(crate) fn visibility_refusal(headers: &HeaderMap) -> Option<Response> {
+    if !crate::routes::mutation_allowed(headers) {
+        return Some(refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"));
+    }
+    if headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
+        return Some(refusal(StatusCode::FORBIDDEN, "notification-visibility-admin-required"));
+    }
+    None
+}
 async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: HeaderMap) -> Response {
-    if !crate::routes::mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if let Some(response) = visibility_refusal(&headers) { return response; }
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || id.bytes().any(|byte| byte < 0x20 || byte == 0x7f) { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
     let path = match action {
         "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
@@ -370,15 +394,15 @@ async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: He
     };
     let payload = serde_json::to_vec(&json!({"id": id})).expect("JSON notification request");
     let started = std::time::Instant::now();
-    match machine.client.request(Method::POST, path, Some(payload), &HeaderMap::new()).await {
+    match machine.client.request(Method::POST, path, Some(payload), &headers).await {
         Ok(reply) => {
             let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
-            eprintln!("noesis who=anyone verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
+            eprintln!("noesis who=owner verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
             machine.refresh_notifications();
             (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
         }
         Err(_) => {
-            eprintln!("noesis who=anyone verb={} target=notifications outcome=unavailable duration_ms={} signal=notification-unavailable", action, started.elapsed().as_millis());
+            eprintln!("noesis who=owner verb={} target=notifications outcome=unavailable duration_ms={} signal=notification-unavailable", action, started.elapsed().as_millis());
             refusal(StatusCode::SERVICE_UNAVAILABLE, "notification-unavailable")
         }
     }
