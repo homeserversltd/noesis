@@ -11,6 +11,7 @@
   const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart] input[type="checkbox"]');
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
+  const cloudSetup = assistantDialog.querySelector('[data-memory-cloud-setup]');
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const kanban = panel.querySelector('[data-memory-kanban]');
   const kanbanStatus = panel.querySelector('[data-memory-kanban-status]');
@@ -313,9 +314,11 @@ ${napFilterInput.value}`;
   }
   function syncActions() {
     const local = hermesBrain?.use_local_brain === true;
+    const noSavedCloud = local && hermesBrain.saved_config_present !== true;
     let hint = '';
     if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a Text-to-Text model first, then switch.';
-    if (local && hermesBrain.saved_config_present !== true) hint = "No cloud model is saved yet, so there's nothing to switch back to.";
+    if (noSavedCloud) hint = "No cloud model is saved yet, so there's nothing to switch back to.";
+    cloudSetup.hidden = !noSavedCloud;
     hermesToggle.checked = local;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     hermesRestart.disabled = hermesToggle.disabled;
@@ -722,6 +725,9 @@ ${napFilterInput.value}`;
     const shelfBody = shelf.querySelector('.ui-pane-frame__body') || shelf;
     const list = shelf.querySelector('ul') || shelfBody;
     const hasList = list !== shelfBody;
+    const total = blocksOf(card?.total_blocks);
+    const oversized = clone('oversized');
+    const oversizedList = oversized.querySelector('ul');
     const loaded = new Set([...slots.values()].map(slot => slot.model).filter(Boolean));
     library.forEach((save, index) => {
       if (loaded.has(save.file)) return;
@@ -729,12 +735,13 @@ ${napFilterInput.value}`;
       const held = slots.get(slot);
       const replacing = held?.model ? blocksOf(held.blocks) : null;
       const need = blocksOf(save.blocks);
-      const allowed = !!held && save.fits === true && save.selectable !== false;
+      const tooLarge = total !== null && need !== null && need > total;
+      const allowed = !tooLarge && !!held && save.fits === true && save.selectable !== false;
       const word = marks.get(slot)?.textContent;
       const over = need !== null && held ? shortage(need, free, held.blocks) : 0;
       let status;
       if (need === null) status = 'Block count unavailable';
-      else if (held && save.fits === true) status = `fits · ${blockCount(need)}`;
+      else if (!tooLarge && held && save.fits === true) status = `fits · ${blockCount(need)}`;
       else status = over ? `${over} over · ${blockCount(need)}` : blockCount(need);
       if (need !== null && replacing > 0) status += ` (replaces ${replacing})`;
       if (save.role === 'embedding' && positiveInt(save.sheet?.embedding_length)) status = `${dims(save.sheet.embedding_length)} · ${status}`;
@@ -753,14 +760,22 @@ ${napFilterInput.value}`;
         button.setAttribute('aria-controls', saveDialog.id);
       }
       opener.addEventListener('click', () => openSaveSheet(save, slot, status, data));
-      list.append(row);
+      (tooLarge ? oversizedList : list).append(row);
     });
+    const oversizedCount = oversizedList.childElementCount;
     if (!list.childElementCount) {
       if (hasList) list.hidden = true;
       const message = !lr.ok ? sentence(lr.value)
+        : oversizedCount ? 'No unloaded shelf models fit this box.'
         : library.length ? 'All shelf models are loaded on the card.'
         : lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.';
       shelfBody.append(paragraph(message));
+    }
+    if (oversizedCount) {
+      oversized.classList.add('memory-shelf-oversized');
+      oversized.querySelector('summary').firstElementChild.textContent = `Too large for this box's ${total} blocks (${oversizedCount})`;
+      oversized.open = content.querySelector('[data-memory-shelf-oversized]')?.open === true;
+      shelfBody.append(oversized);
     }
     replaceRows(panes, frame);
     previewRow = preview;

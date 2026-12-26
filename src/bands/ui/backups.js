@@ -105,9 +105,10 @@
   }
   function drawDriveNode() {
     const locked = liveCard?.candidates?.some(item => item.hasRoleLabel === true);
-    drivePresence.textContent = drivePresent === true ? 'in this box' : locked ? 'Locked' : (drivePresent === false ? 'no drive yet' : '');
+    drivePresence.textContent = drivePresent === true ? 'in this box' : locked ? 'Locked'
+      : drivePresent === false ? (seenCount > 0 ? 'USB drive plugged in · waiting to pair' : 'no drive yet') : '';
     if (drivePresent === null) delete driveNode.dataset.nodeState;
-    else driveNode.dataset.nodeState = drivePresent || locked ? 'present' : 'absent';
+    else driveNode.dataset.nodeState = drivePresent || seenCount > 0 ? 'present' : 'absent';
   }
   function drawStep(step, word) {
     step.querySelector('[data-guide-mark]').textContent = word;
@@ -149,7 +150,6 @@
     drivePresent = typeof card?.present === 'boolean' ? card.present : null;
     syncChoiceState();
     boxName.textContent = typeof card?.box?.hostname === 'string' ? card.box.hostname : '';
-    drawDriveNode();
     drive.replaceChildren(); seen.replaceChildren(); seenCount = 0;
     if (!cardRead) {
       line(drive, 'The backup drive is unavailable. Try again.', 'refusal');
@@ -184,7 +184,7 @@
       if (!items.length) line(drive, 'No USB drive detected.', 'empty');
       drawMark(driveState, driveMark, 'idle', items.length ? '' : 'None yet');
     }
-    drawGuide(); drawModal();
+    drawDriveNode(); drawGuide(); drawModal();
   }
   function drawModal() {
     if (!driveModal.open) return;
@@ -620,7 +620,7 @@
     const fullPath = value => typeof value === 'string' && value.startsWith('/');
     function projectDestination(result) {
       const dest = result.value?.destination;
-      homeserverDest.textContent = result.ok && fullPath(dest) ? dest : '';
+      homeserverDest.textContent = result.ok && fullPath(dest) ? 'Saved on your HomeServer' : '';
     }
     let saved = null, draft = null, copyRecord = null;
     let linked;
@@ -785,9 +785,13 @@
         for (const {path, fullPath: full} of value.folders) {
           const row = houseTemplate.content.firstElementChild.cloneNode(true);
           const check = row.querySelector('input');
-          check.value = path;
+          check.value = full;
+          check.title = full;
           check.checked = editing.folders.has(path);
-          chip(row.querySelector('label'), full);
+          const label = row.querySelector('label');
+          label.title = full;
+          const friendly = /^\/home\/[^/]+\/(Documents|Pictures|Music|Videos|Desktop)$/.exec(full)?.[1];
+          label.append(friendly || full);
           check.addEventListener('change', () => {
             if (draft !== editing || !inView() || saving) return;
             if (check.checked) editing.folders.set(path, full);
@@ -894,7 +898,7 @@
       controls();
       line(saveFeedback, 'Saving…');
       try {
-        const result = await post(selectionPath, {action: 'set', folders: [...editing.folders.keys()]});
+        const result = await post(selectionPath, {action: 'set', folders: [...editing.folders.values()]});
         if (draft !== editing || !inView()) return;
         projectDestination(result);
         const folders = selected(result);

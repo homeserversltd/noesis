@@ -188,18 +188,24 @@
       secretValue = form.querySelector('[data-keys-secret-primary]').value;
       const kind = form.dataset.keysKind;
       if (kind === 'builtin') body = { value: secretValue };
-      else if (kind === 'recipya') {
-        const emailInput = form.elements.namedItem('email');
-        const email = (emailInput?.value || '').trim();
-        if (!email || email.includes(secretValue) || emailInput.value.includes(secretValue)) {
-          if (emailInput) emailInput.value = '';
+      else if (kind === 'guided') {
+        const {keysName: name, keysUsernameName, keysAbout} = form.dataset;
+        const usernameInput = form.elements.namedItem(keysUsernameName);
+        const username = (usernameInput?.value || '').trim();
+        if (!name || !username || usernameInput.value.includes(secretValue) || username.includes(secretValue)) {
+          if (usernameInput) usernameInput.value = '';
           clearPasswords(form);
           secretValue = '';
           window.CrownKeysModal.syncForm(form);
-          feedback.textContent = 'Enter your Recipya email and keep your password out of the email field.';
+          feedback.textContent = 'Enter your login name and keep your password out of that field.';
           return;
         }
-        body = { name: 'recipya_password', about: `Recipya login password for ${email} at https://recipes.home.arpa`, value: secretValue };
+        // Preserve the existing note that recipe intake reads to find the login email.
+        const about = name.toLowerCase() === 'recipya_password'
+          ? `Recipya login password for ${username} at https://recipes.home.arpa`
+          : `${keysAbout} · Login: ${username}`;
+        body = { name, about, value: secretValue };
+        usernameInput.value = '';
         secretValue = '';
       } else if (kind === 'named' || kind === 'add') {
         const name = form.elements.namedItem('name')?.value || '';

@@ -97,6 +97,7 @@ pub fn vault_document() -> Markup {
     } }
 }
 pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
+    let assistant_warn = state.alive.value.is_some_and(|v| v > 0) && state.memory.assistant_needs_local_model;
     html! { (DOCTYPE) html lang="en" data-theme="dark" data-immortal-floor-state="Seated" {
         head {
             meta charset="utf-8"; meta name="viewport" content="width=device-width, initial-scale=1";
@@ -130,10 +131,12 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 @if gate_unavailable { p role="status" { "Caduceus is unavailable; vault status is unknown." } }
                 header class="top-bar header" { div class="header-top-row" {
                     div class="header-left" {
-                        span class="assistant-status" aria-live="polite" data-bind="alive.value" data-bind-attr="title:alive.observed_at"
-                            data-state=(if state.alive.value.is_some_and(|v| v > 0) { "ready" } else { "idle" })
+                        span class="assistant-status" aria-live="polite" data-assistant-status
+                            data-state=(if assistant_warn { "warn" } else if state.alive.value.is_some_and(|v| v > 0) { "ready" } else { "idle" })
                             title=(format!("Processes: {} · Observed: {}", state.alive.value.map(|v| v.to_string()).unwrap_or_else(|| "unknown".into()), state.alive.observed_at.as_deref().unwrap_or("unknown"))) {
-                            (match state.alive.value { Some(v) if v > 0 => "● Assistant ready", Some(_) => "○ Assistant offline", None => "Checking assistant…" })
+                            span data-assistant-reading { (match state.alive.value { Some(v) if v > 0 && !assistant_warn => "● Assistant ready", Some(0) => "○ Assistant offline", Some(_) => "", None => "Checking assistant…" }) }
+                            (Button { button_type: true, tone: Some(ButtonTone::Warning), size: Some(Size::Small),
+                                seats: vec![marker("data-assistant-si")], ..Button::new("▲ Needs a chat model") })
                         }
                     }
                     div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
@@ -143,7 +146,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                         (notifications_indicator(&state.notifications))
                     }
                     div class="header-right" {
-                        (Button { button_type: true, title: Some("Current theme: dark. Click to switch theme.".into()), seats: vec![marker("data-theme-button")], ..Button::new("dark") })
+                        (Button { button_type: true, title: Some("Current theme: dark. Click to switch theme.".into()), seats: vec![marker("data-theme-button")], ..Button::new("Dark") })
                         (Button { button_type: true, seats: vec![marker("data-admin-button"), data("data-admin-state", "logged-out".into())], ..Button::new("Enter Admin Mode") })
                     }
                 } }
@@ -178,7 +181,10 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                     }
                     section class="pane" id="pane-backups" data-pane-panel="backups" aria-label="Backups" data-admin-only {
                         div class="noesis-backups-header" {
-                            (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
+                            div class="noesis-backups-heading" {
+                                h2 { "Backups" }
+                                (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
+                            }
                             (Button {
                                 button_type: true,
                                 tone: Some(ButtonTone::Secondary),
@@ -197,7 +203,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 span data-backups-arrow aria-hidden="true" {}
                             }
                             div data-backups-node="homeserver" {
-                                span data-node-caption { "Source" }
+                                span data-node-caption { "Backup hub" }
                                 span data-node-first { "HomeServer" } span data-node-second {}
                             }
                             div data-backups-link {
@@ -847,34 +853,37 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
             delete: None, tile_seats: vec![],
         });
     }
-    const RECIPYA_KEY: &str = "recipya_password";
-    let recipya_entry = state.secrets.named.iter().find(|entry| entry.name.as_deref() == Some(RECIPYA_KEY));
-    entries.push(KeyEntry {
-        id: "recipya".into(), label: "Recipya".into(),
-        about: recipya_entry.and_then(|entry| entry.about.clone()).filter(|s| !s.is_empty())
-            .or_else(|| Some("Household recipe book login for https://recipes.home.arpa".into())),
-        state: if recipya_entry.is_some() { KeyEntryState::Set } else { KeyEntryState::Unset },
-        status_label: None,
-        prompt: recipya_entry.is_none().then(|| "Save your Recipya email and password so your assistant can add recipes to https://recipes.home.arpa.".into()),
-        form_kind: KeyFormKind::Credentials {
-            username_name: "email".into(), password_name: "value".into(),
-            username_label: "Recipya Email".into(), password_label: "Recipya Password".into(),
-            verify_label: "Verify Recipya Password".into(),
-        },
-        form: KeyFormTarget {
-            action: Some("/keyman/secret".into()), submit_label: "Save Recipya Login".into(),
-            seats: vec![data("data-keys-kind", "recipya".into())], ..Default::default()
-        },
-        delete: recipya_entry.map(|_| KeyDeleteAction {
-            label: "Delete".into(), confirm: Some("Delete the saved Recipya login?".into()),
-            action: Some("/keyman/secret/delete".into()), hidden_fields: vec![("name".into(), RECIPYA_KEY.into())],
-            seats: vec![data("data-keys-delete-name", RECIPYA_KEY.into())], ..Default::default()
-        }),
-        tile_seats: vec![],
-    });
+    for (index, entry) in state.secrets.guided.iter().enumerate() {
+        let saved = state.secrets.named.iter().find(|key|
+            key.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&entry.name)));
+        let saved_name = saved.and_then(|key| key.name.as_deref());
+        entries.push(KeyEntry {
+            id: format!("guided-{index}"), label: entry.label.clone(),
+            about: saved.and_then(|key| key.about.clone()).filter(|note| !note.is_empty()).or_else(|| Some(entry.about.clone())),
+            state: if saved.is_some() { KeyEntryState::Set } else { KeyEntryState::Unset },
+            status_label: None, prompt: Some(entry.prompt.clone()),
+            form_kind: KeyFormKind::Credentials {
+                username_name: entry.username_name.clone(), password_name: "value".into(),
+                username_label: entry.username_label.clone(), password_label: entry.password_label.clone(),
+                verify_label: format!("Verify {}", entry.password_label),
+            },
+            form: KeyFormTarget {
+                action: Some("/keyman/secret".into()), submit_label: entry.submit_label.clone(),
+                seats: vec![data("data-keys-kind", "guided".into()), data("data-keys-name", saved_name.unwrap_or(&entry.name).into()),
+                    data("data-keys-username-name", entry.username_name.clone()), data("data-keys-about", entry.about.clone())],
+                ..Default::default()
+            },
+            delete: saved_name.map(|name| KeyDeleteAction {
+                label: "Delete".into(), confirm: Some(format!("Delete the saved {} login?", entry.label)),
+                action: Some("/keyman/secret/delete".into()), hidden_fields: vec![("name".into(), name.into())],
+                seats: vec![data("data-keys-delete-name", name.into())], ..Default::default()
+            }),
+            tile_seats: vec![],
+        });
+    }
     for (index, entry) in state.secrets.named.iter().enumerate() {
         let Some(name) = entry.name.as_deref() else { continue };
-        if name == RECIPYA_KEY { continue }
+        if state.secrets.guided.iter().any(|key| key.name.eq_ignore_ascii_case(name)) { continue; }
         entries.push(KeyEntry {
             id: format!("named-{index}"), label: entry.label.clone().unwrap_or_else(|| name.into()),
             about: entry.about.clone(), state: KeyEntryState::Set, status_label: None, prompt: None,
@@ -1455,6 +1464,11 @@ fn memory_panel(state: &Document) -> Markup {
             (hermes_brain)
             (hermes_restart)
             p data-memory-hermes-dialog-status role="status" { "Checking where your assistant is thinking…" }
+            div data-memory-cloud-setup hidden {
+                (LinkButton { href: "/dashboard/".into(), text: "Set up a cloud model in Hermes Dashboard ↗".into(),
+                    tone: Some(ButtonTone::Secondary), size: Some(Size::Small), target: Some("_blank".into()),
+                    rel: Some("noopener noreferrer".into()), ..Default::default() })
+            }
             p data-memory-hermes-dialog-feedback role="status" aria-live="polite" {}
             section data-memory-kanban {
                 div class="memory-kanban-head" {
@@ -1568,6 +1582,9 @@ fn memory_panel(state: &Document) -> Markup {
         }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Load")])) }
+        template data-memory-oversized {
+            (CollapsibleBubble { seats: vec![marker("data-memory-shelf-oversized")], body: rows("Oversized models", vec![]).render(), ..Default::default() })
+        }
         template data-memory-save-opener { (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: vec![marker("data-memory-save-opener")], ..Button::new("") }) }
         @for (slot, tone, word) in [
             ("brain", ScaleTone::Accent, "Text-to-Text"), ("embed", ScaleTone::Warning, "Search"),
@@ -1596,9 +1613,10 @@ fn memory_panel(state: &Document) -> Markup {
                             hidden[gpu.and_then(|g| g.width).is_none()]
                             data-bind-attr="value:system.gpu.width" value=[gpu.and_then(|g| g.width)] {}
                         span data-bind="system.gpu.label" { (gpu.and_then(|g| g.label.as_deref()).unwrap_or_default()) }
-                        span data-bind="system.gpu_temperature" { (state.system.gpu_temperature.as_deref().unwrap_or_default()) }
-                        span data-bind="system.gpu_power" { (state.system.gpu_power.as_deref().unwrap_or_default()) }
-                        span data-bind="system.gpu_fan" { (state.system.gpu_fan.as_deref().unwrap_or_default()) }
+                        span data-memory-gpu-sensors {
+                            ([&state.system.gpu_temperature, &state.system.gpu_power, &state.system.gpu_fan]
+                                .into_iter().filter_map(|sensor| sensor.as_deref()).collect::<Vec<_>>().join(" · "))
+                        }
                     }
                     div class="memory-gpu-live" data-memory-vram-live data-bind-show="system.gpu_vram" hidden[gpu_vram.is_none()] {
                         strong { "VRAM" }

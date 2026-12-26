@@ -70,11 +70,18 @@
         if (value == null) node.removeAttribute(name); else node.setAttribute(name, String(value));
         if (node.matches('meter') && name === 'value') { node.hidden = value == null; node.removeAttribute('data-initial-hidden'); }
       });
-      if (node.dataset?.bind === 'alive.value') {
+      if (node.hasAttribute?.('data-assistant-status')) {
         const alive = resolve(state, 'alive.value');
-        node.textContent = alive == null ? 'Checking assistant…' : alive >= 1 ? '● Assistant ready' : '○ Assistant offline';
-        node.dataset.state = alive != null && alive >= 1 ? 'ready' : 'idle';
-        node.title = `Processes: ${alive == null ? 'unknown' : alive} · Observed: ${text(resolve(state, 'alive.observed_at'))}`;
+        const warn = alive >= 1 && state.memory?.assistant_needs_local_model === true;
+        const reading = warn ? '' : alive == null ? 'Checking assistant…' : alive >= 1 ? '● Assistant ready' : '○ Assistant offline';
+        const label = node.querySelector('[data-assistant-reading]');
+        if (label.textContent !== reading) label.textContent = reading;
+        node.dataset.state = warn ? 'warn' : alive >= 1 ? 'ready' : 'idle';
+        node.title = `Processes: ${alive ?? 'unknown'} · Observed: ${resolve(state, 'alive.observed_at') ?? 'unknown'}`;
+      }
+      if (node.hasAttribute?.('data-memory-gpu-sensors')) {
+        const sensors = ['gpu_temperature', 'gpu_power', 'gpu_fan'].map(key => state.system?.[key]).filter(Boolean).join(' · ');
+        if (node.textContent !== sensors) node.textContent = sensors;
       }
       [...(node.children || [])].forEach(visit);
     };
@@ -1569,6 +1576,10 @@
       return;
     }
     if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
+    if (event.target.closest('.assistant-status[data-state="warn"] [data-assistant-si]')) {
+      if (admin()) selectTab('si'); else enterAdmin();
+      return;
+    }
 
     const subtab = event.target.closest('[data-tab-id]');
     if (subtab && subtab.closest('[data-tab-scope]')) { if (admin()) selectScopedTab(subtab); return; }

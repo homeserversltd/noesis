@@ -224,10 +224,24 @@ impl BuiltinSecret {
     }
 }
 
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct GuidedSecret {
+    pub name: String,
+    pub label: String,
+    pub about: String,
+    pub prompt: String,
+    pub kind: String,
+    pub username_name: String,
+    pub username_label: String,
+    pub password_label: String,
+    pub submit_label: String,
+}
+
 #[derive(Clone, Default, Serialize, PartialEq)]
 pub struct Secrets {
     pub builtin: Vec<BuiltinSecret>,
     pub named: Vec<SecretLabel>,
+    #[serde(skip)] pub guided: Vec<GuidedSecret>,
     pub reading: bool,
     pub builtin_version: Option<String>,
 }
@@ -257,6 +271,18 @@ async fn secrets(client: &Client) -> Result<Secrets, String> {
             None => {}
         }
     }
+    if let Some(guided) = value["value"]["guided"].as_array() {
+        for row in guided {
+            let Ok(entry) = GuidedSecret::deserialize(row) else { continue };
+            if entry.kind != "credentials" || !secret_name_valid(&entry.name) || !secret_name_valid(&entry.username_name)
+                || matches!(entry.username_name.as_str(), "value" | "value_verify")
+                || register.builtin.iter().any(|key| key.display.name.as_deref().is_some_and(|name| name.eq_ignore_ascii_case(&entry.name)))
+                || register.guided.iter().any(|key| key.name.eq_ignore_ascii_case(&entry.name)) {
+                continue;
+            }
+            register.guided.push(entry);
+        }
+    }
     if !register.builtin.is_empty() {
         // A fragment version tracks only the built-in form definitions, not
         // the live posture or named entries that the page already projects.
@@ -274,6 +300,7 @@ pub struct Memory {
     pub assistant_rev: Option<u64>,
     pub assistant_refreshing: bool,
     pub assistant_model: Option<String>,
+    pub assistant_needs_local_model: bool,
     pub assistant_kanban: Option<String>,
 }
 impl Memory {
@@ -282,7 +309,11 @@ impl Memory {
         let assistant = &value["hermes_assistant"];
         let model = &assistant["model"];
         let kanban = &assistant["kanban"];
-        let assistant_model = if model["ok"].as_bool() == Some(true) {
+        let model_read = model["ok"].as_bool() == Some(true);
+        let assistant_needs_local_model = model_read && model["use_local_brain"].as_bool() == Some(true)
+            && model["brain_slot_model"].as_str().unwrap_or_default().trim().is_empty()
+            && model["model"].as_str().unwrap_or_default().trim().is_empty();
+        let assistant_model = if model_read {
             model["use_local_brain"].as_bool().map(|local| {
                 let provider = model["provider"].as_str().unwrap_or("");
                 let name = model["model"].as_str().filter(|s| !s.is_empty()).unwrap_or("");
@@ -307,7 +338,7 @@ impl Memory {
             refreshing: library.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
             assistant_rev: assistant.get("rev").and_then(Value::as_u64),
             assistant_refreshing: assistant.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
-            assistant_model, assistant_kanban,
+            assistant_model, assistant_needs_local_model, assistant_kanban,
         }
     }
 }
