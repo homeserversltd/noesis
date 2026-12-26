@@ -3,6 +3,7 @@
   const app = document.querySelector('.app'), open = document.querySelector('[data-wifi-open]');
   const dialog = document.getElementById('noesis-wifi-dialog'), q = s => dialog.querySelector(s);
   const rows = q('[data-wifi-rows]'), scanList = q('[data-wifi-scan-list]'), savedList = q('[data-wifi-saved-list]');
+  const savedStatus = q('[data-wifi-saved-status]');
   const feedback = q('[data-wifi-feedback]'), join = q('[data-wifi-join-form]'), password = q('[data-wifi-password]');
   const rescanButton = q('[data-wifi-rescan]'), joinSubmit = q('[data-wifi-join-submit]');
   const admin = () => app.dataset.adminMode === 'true';
@@ -57,7 +58,10 @@
     for (const radio of radios) {
       if (!radio || typeof radio.enabled !== 'boolean') continue;
       const row = q('template[data-wifi-row]').content.cloneNode(true), toggle = row.querySelector('[data-wifi-switch]');
-      row.querySelector('.ui-switch__label').textContent = radio.product ? `${radio.product} (${radio.device})` : radio.device || 'Wi-Fi radio';
+      const device = radio.device || (radios.length === 1 ? value.device : null);
+      const hardware = radio.product && device ? `${radio.product} (${device})` : radio.product || device;
+      row.querySelector('.ui-switch__label').textContent = radios.length > 1 && hardware ? hardware : 'Wi-Fi';
+      if (hardware) toggle.closest('.ui-switch').title = hardware;
       toggle.checked = radio.enabled; toggle.disabled = false; toggle.closest('.ui-switch').classList.remove('ui-switch--disabled');
       toggle.addEventListener('change', () => {
         const enabled = toggle.checked; toggle.checked = radio.enabled;
@@ -80,18 +84,28 @@
     const button = row.querySelector('[data-wifi-net-action]'); button.textContent = label; button.addEventListener('click', () => action(button));
     return row;
   }
+  function signalPercent(raw) {
+    if (typeof raw !== 'number' && (typeof raw !== 'string' || !raw.trim())) return -1;
+    const signal = Number(raw);
+    return Number.isFinite(signal) && signal >= 0 && signal <= 100 ? signal : -1;
+  }
+  function signalLabel(signal) {
+    if (signal < 0) return 'Unknown';
+    const strength = signal >= 75 ? 'Strong' : signal >= 50 ? 'Good' : signal >= 25 ? 'Fair' : 'Weak';
+    return `${strength} (${signal}%)`;
+  }
   function drawScan(value) {
     const strongest = new Map();
     for (const row of entries(value)) {
       if (!Array.isArray(row) || typeof row[0] !== 'string' || !row[0].trim()) continue;
-      const parsed = Number(row[2]), signal = Number.isFinite(parsed) ? parsed : -1;
+      const signal = signalPercent(row[2]);
       if (!strongest.has(row[0]) || signal > strongest.get(row[0]).signal) strongest.set(row[0], {row, signal});
     }
     scanList.replaceChildren();
-    for (const {row} of strongest.values()) {
-      const [ssid, security, signal] = row, connected = active?.name === ssid;
+    for (const {row, signal} of strongest.values()) {
+      const [ssid, security] = row, connected = active?.name === ssid;
       const secured = typeof security === 'string' && !['', '--', 'none', 'open'].includes(security.trim().toLowerCase());
-      const item = makeRow('template[data-wifi-scan-row]', ssid, `${security || 'Open'} · ${signal ?? 'Unknown'} signal`, button => {
+      const item = makeRow('template[data-wifi-scan-row]', ssid, `${security || 'Open'} · ${signalLabel(signal)}`, button => {
         if (connected) { if (active?.device) void perform('/wifi/disconnect', {interface:active.device}, true, button); }
         else if (!secured) void perform('/wifi/connect', {ssid}, false, button);
         else { clearJoin(); selected = ssid; join.hidden = false; q('[data-wifi-join-name]').textContent = `Join ${ssid}`; password.focus(); }
@@ -110,6 +124,10 @@
         void perform('/wifi/forget', {uuid}, false, button);
       }, 'Forget'));
     }
+    const list = value?.result?.entries;
+    savedStatus.hidden = savedList.children.length > 0;
+    savedStatus.textContent = savedStatus.hidden ? '' : Array.isArray(list) && list.length === 0
+      ? 'No saved networks yet.' : 'Saved networks are unavailable.';
     syncActionControls();
   }
   async function load(turn, trigger = null) {

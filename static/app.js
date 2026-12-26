@@ -93,6 +93,11 @@
   let lastEligibleActivity = Date.now();
   let idleSeconds = null, idleReadInFlight = false, idleInterval = null;
   const connection = document.getElementById('connection-status');
+  const connectionFooter = connection.closest('footer');
+  function setConnectionStatus(status) {
+    connectionFooter.hidden = status === 'Live';
+    connection.textContent = status;
+  }
   function close() {
     source?.close(); source = null;
     clearTimeout(retry); retry = null; clearTimeout(watchdog); watchdog = null; controller?.abort();
@@ -102,7 +107,7 @@
     clearTimeout(watchdog);
     watchdog = setTimeout(() => {
       if (inactivityHeadless) return;
-      close(); connection.textContent = 'Live updates paused';
+      close(); setConnectionStatus('Live updates paused');
       if (!document.hidden) retry = setTimeout(open, 2000);
     }, 10000);
   }
@@ -130,15 +135,15 @@
           delete tile.dataset.band;
         }
       });
-      document.dispatchEvent(new Event('noesis:projected')); connection.textContent = 'Live';
-    } catch (_) { if (!inactivityHeadless && !document.hidden) connection.textContent = 'Live updates are not available yet'; }
+      document.dispatchEvent(new Event('noesis:projected')); setConnectionStatus('Live');
+    } catch (_) { if (!inactivityHeadless && !document.hidden) setConnectionStatus('Live updates are not available yet'); }
     finally { clearTimeout(timeout); pulling = false; if (!inactivityHeadless && again && !document.hidden) { again = false; pull(); } }
   }
   function open() {
     close();
-    if (inactivityHeadless) { connection.textContent = 'Disconnected'; return; }
-    if (document.hidden) { connection.textContent = 'Paused'; return; }
-    connection.textContent = 'Connecting…'; source = new EventSource('/events');
+    if (inactivityHeadless) { setConnectionStatus('Disconnected'); return; }
+    if (document.hidden) { setConnectionStatus('Paused'); return; }
+    setConnectionStatus('Connecting…'); source = new EventSource('/events');
     source.addEventListener('lease', renewWatchdog); source.addEventListener('heartbeat', renewWatchdog);
     source.addEventListener('state.changed', () => { renewWatchdog(); pull(); });
     source.addEventListener('expired', () => {
@@ -147,7 +152,7 @@
     });
     source.onerror = () => {
       if (inactivityHeadless) return;
-      close(); connection.textContent = 'Reconnecting…'; if (!document.hidden) retry = setTimeout(open, 2000);
+      close(); setConnectionStatus('Reconnecting…'); if (!document.hidden) retry = setTimeout(open, 2000);
     };
     renewWatchdog();
   }
@@ -1215,7 +1220,7 @@
     closeAllNoesisModals();
     if (admin()) setAdmin(false);
     close();
-    connection.textContent = 'Disconnected';
+    setConnectionStatus('Disconnected');
     document.documentElement.dataset.connectionState = 'headless';
     tabBar.classList.add('hidden');
     document.querySelector('.top-bar').inert = true;

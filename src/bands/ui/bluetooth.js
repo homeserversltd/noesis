@@ -17,7 +17,10 @@
       for (const radio of radios) {
         if (typeof radio?.enabled !== 'boolean') continue;
         const row = template.content.cloneNode(true), toggle = row.querySelector('[data-bluetooth-switch]');
-        row.querySelector('.ui-switch__label').textContent = radio.device ? `Bluetooth (${radio.device})` : 'Bluetooth';
+        const label = row.querySelector('.ui-switch__label');
+        label.textContent = radios.length > 1 && radio.device ? `Bluetooth (${radio.device})` : 'Bluetooth';
+        const device = radio.device || (radios.length === 1 ? value.device : null);
+        if (device) toggle.closest('.ui-switch').title = device;
         toggle.checked = radio.enabled; toggle.disabled = busy; toggle.closest('.ui-switch').classList.toggle('ui-switch--disabled', busy);
         toggle.addEventListener('change', async () => {
           const enabled = toggle.checked; toggle.checked = radio.enabled;

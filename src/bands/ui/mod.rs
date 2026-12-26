@@ -742,9 +742,10 @@ fn git_identity_dialog() -> Markup {
         seats: vec![marker("data-git-identity-form")],
         body: html! {
             div data-dialog-form-fields {
-                @for (name, label, kind) in [("name", "Name", "text"), ("email", "Email", "email")] {
+                (Paragraph { text: "Sets the author name and email stamped onto code and notes committed on this box.".into() })
+                @for (name, label, kind, example) in [("name", "Name", "text", "Jane Doe"), ("email", "Email", "email", "jane@home.arpa")] {
                     (Input { label: Some(label.into()), name: Some(name.into()), kind: Some(kind.into()),
-                        required: true, disabled: true, ..Input::default() })
+                        placeholder: Some(example.into()), required: true, disabled: true, ..Input::default() })
                 }
                 p data-git-identity-feedback role="status" aria-live="polite" {}
             }
@@ -931,7 +932,7 @@ fn admin_tabs(state: &Document) -> SubTabs {
     let system = StatTiles { label: "System".into(), tiles: vec![
         system_tile("CPU", "↗", "cpu", Some(&state.system.cpu), false),
         system_tile("RAM", "◒", "ram", Some(&state.system.ram), false),
-        system_tile("Disk /", "⌂", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
+        system_tile("Storage", "⌂", "disk", Some(&state.system.disk), false), temperature, uptime, gpu,
     ], row: false };
     let marker = |name: &str| DataSeat::new(name, None).expect("static data seat");
 
@@ -1212,6 +1213,7 @@ fn wifi_dialog() -> Markup {
     let saved = BubbleCard { title: "Saved Networks".into(), body: html! {
         template data-wifi-saved-row { (row("data-wifi-net-action", "Forget")) }
         (ManagedRows { label: "Saved networks".into(), rows: vec![], seats: vec![marker("data-wifi-saved-list")] })
+        p data-wifi-saved-status hidden {}
     }, ..Default::default() };
     Dialog::new(wifi_dialog_id(), "Wi-Fi", DialogSize::Medium, html! {
         div class="noesis-wifi-dialog" { (adapter) (available) (saved)
@@ -1233,15 +1235,15 @@ fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
-                p { "Message your assistant from Agora or any Matrix chat app, at home or away over Tailscale. In a one-to-one chat it always replies. In a group room, mention Hermes by name to get a reply." }
+                (Paragraph { text: "Message your assistant from Agora or any Matrix chat app, at home or away when remote access is enabled. In a one-to-one chat it always replies. In a group room, mention Hermes by name to get a reply.".into() })
                 div class="ui-inline-explain-head" {
                     div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
-                    div class="matrix-status-chips" data-hermes-matrix-status role="status" {
-                        span { "Chat connection: Checking…" }
-                        span { "Assistant account: Checking…" }
-                        span { "Saved sign-in: Checking…" }
-                    }
                     div data-hermes-matrix-guide {}
+                }
+                div class="matrix-status-chips" data-hermes-matrix-status role="status" {
+                    span { "Chat connection: Checking…" }
+                    span { "Assistant account: Checking…" }
+                    span { "Saved sign-in: Checking…" }
                 }
                 (Input {
                     label: Some("Matrix server address".into()),
@@ -1504,8 +1506,8 @@ fn memory_panel(state: &Document) -> Markup {
             label: "File facts".into(),
             facts: [("Vectors", "vectors"), ("Pooling", "pooling"), ("Reasoning", "reasoning"),
                 ("Architecture", "architecture"), ("Size on disk", "bytes"), ("Blocks on this card", "blocks"),
-                ("Parameters", "parameters"), ("Trained context", "context"), ("Quantisation", "quantisation"),
-                ("Licence", "licence")].into_iter().map(|(label, key)| DetailFact {
+                ("Parameters", "parameters"), ("Trained context", "context"), ("Quantization", "quantisation"),
+                ("License", "licence")].into_iter().map(|(label, key)| DetailFact {
                     label: label.into(), value: String::new(), seats: vec![data("data-memory-sheet-fact", key.into())],
                 }).collect(),
             seats: seat("data-memory-sheet-facts"),
