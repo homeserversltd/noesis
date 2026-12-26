@@ -1668,13 +1668,13 @@ fn update_status_card() -> Markup {
     };
     let safe_mode = Switch {
         label: "Safe mode".into(),
-        description: Some("Hold core appliance updates to the signed Fire Seal with automatic rollback.".into()),
+        description: Some("Hold core appliance updates to verified releases with automatic rollback.".into()),
         disabled: true, seats: vec![marker("data-update-safe-mode")], ..Default::default()
     };
     html! { section class="ui-pane-frame" data-pane-tone="accent" data-update-status-card aria-label="Update status" {
         div class="ui-pane-frame__body" {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
-            p { small data-update-last { "Last update time unavailable" } }
+            p { small data-update-last { "No updates checked yet" } }
             (UpdateOutcomeStrip {
                 label: "Recent update runs".into(),
                 pills: vec![],

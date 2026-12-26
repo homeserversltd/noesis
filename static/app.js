@@ -411,7 +411,7 @@
     updateCard.querySelector('[data-update-safe-mode-unavailable]').hidden = safeMode !== null;
     breakerFrame.dataset.safeMode = safeMode === null ? 'unknown' : safeMode ? 'on' : 'off';
     breakerSummary.textContent = safeMode === null ? 'Safe mode status unavailable.' : safeMode
-      ? 'Holding core updates to the signed Fire Seal with automatic rollback.'
+      ? 'Holding core appliance updates to verified releases with automatic rollback.'
       : 'Taking newest module releases right away with no automatic rollback.';
     syncSafeModeControl();
   }
@@ -453,7 +453,8 @@
     headlineLine.textContent = headlineReady ? headline.headline : 'Update status unavailable';
     headlineLine.dataset.state = headlineReady ? headline.state : 'unavailable';
     updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
-      ? `Last update: ${updateLocalTime(latest.time)}` : 'Last update time unavailable';
+      ? `Last update: ${updateLocalTime(latest.time)}`
+      : historyReady && !latest ? 'No updates checked yet' : 'Update time unavailable';
     const strip = updateCard.querySelector('[data-update-history]');
     strip.textContent = !historyReady ? 'History unavailable' : runs.length ? '' : 'No update runs recorded';
     for (const run of runs) {
@@ -491,6 +492,7 @@
     updateTimer.checked = timerEnabled === true;
     updateCard.querySelector('[data-update-timer-row]').hidden = timerEnabled === null;
     updateCard.querySelector('[data-update-timer-unavailable]').hidden = timerEnabled !== null;
+    syncUpdateScheduleVisibility();
     disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
   }
   let historyTurn = Promise.resolve();
@@ -504,14 +506,17 @@
     historyTurn = turn.then(() => undefined, () => undefined);
     return turn;
   }
+  function syncUpdateScheduleVisibility() {
+    updateCard.querySelector('[data-update-schedule-row]').hidden = timerEnabled !== true || scheduleCalendar === null;
+    updateCard.querySelector('[data-update-schedule-unavailable]').hidden = timerEnabled !== true || scheduleCalendar !== null;
+  }
   function renderUpdateSchedule(calendar) {
     if (calendar === null && statusSlot.dataset.scaffoldState === 'ready' && scheduleCalendar !== null) return;
     scheduleCalendar = calendar;
     scheduleDialog.dataset.value = calendar ?? '';
     updateCard.querySelector('[data-update-schedule-label]').textContent = calendar === null ? '' :
       `Runs: ${window.CrownScheduleModal ? window.CrownScheduleModal.format(calendar) : calendar}`;
-    updateCard.querySelector('[data-update-schedule-row]').hidden = calendar === null;
-    updateCard.querySelector('[data-update-schedule-unavailable]').hidden = calendar !== null;
+    syncUpdateScheduleVisibility();
   }
   async function requestUpdateSchedule(payload) {
     try {
@@ -571,7 +576,7 @@
       const goodHeadline = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
       if (goodStatus) lastStatus = observedStatus;
       if (updateHistoryReady(history)) lastHistory = history;
-      if (updateReplyOK(service) && [service.enabledBool, service.enabled].some(value => typeof value === 'boolean')) lastService = service;
+      lastService = updateReplyOK(service) && [service.enabledBool, service.enabled].some(value => typeof value === 'boolean') ? service : null;
       if (goodHeadline) lastHeadline = headline;
       if (count !== null) lastWaiting = count;
       renderUpdateStatus(lastStatus, lastHistory, lastService, lastWaiting, lastHeadline);
