@@ -14,7 +14,7 @@
 
   const validRestartable = rows => Array.isArray(rows) && !rows.some(row =>
     typeof row?.name !== 'string' || !row.name || row.name === '.' || row.name === '..' ||
-    typeof row.label !== 'string' || (row.kind !== 'face' && row.kind !== 'guest'));
+    typeof row.label !== 'string' || (row.kind !== 'face' && row.kind !== 'guest' && row.kind !== 'assistant'));
 
   async function readRestartable(timeoutMs) {
     const attendance = attendanceHeaders();
@@ -75,11 +75,12 @@
     for (const {name, label, kind} of entries) {
       const row = template.content.cloneNode(true);
       const face = kind === 'face';
+      const assistant = kind === 'assistant';
       row.querySelector('[data-restart-label]').textContent = label;
       const here = row.querySelector('[data-restart-here]');
-      here.textContent = 'this page';
-      here.hidden = !face;
-      row.querySelector('button').addEventListener('click', event => restart(name, label, face, event.currentTarget));
+      here.textContent = assistant ? 'your assistant · pauses active chats briefly' : 'this page';
+      here.hidden = !face && !assistant;
+      row.querySelector('button').addEventListener('click', event => restart(name, label, kind, event.currentTarget));
       list.append(row);
     }
     rows.replaceChildren(list);
@@ -147,10 +148,14 @@
     });
   }
 
-  async function restart(name, label, face, button) {
+  async function restart(name, label, kind, button) {
     if (!modal.open || attendanceHeaders() === null || busy) return;
     const turn = generation;
-    if (!await window.noesisConfirm(face ? 'Restart Noesis now? This page will reconnect.' : `Restart ${label} now?`, 'Restart')) return;
+    const face = kind === 'face';
+    const message = face ? 'Restart Noesis now? This page will reconnect.'
+      : kind === 'assistant' ? `Restart ${label} now? Active chats or task-board jobs will pause briefly.`
+      : `Restart ${label} now?`;
+    if (!await window.noesisConfirm(message, 'Restart')) return;
     const attendance = attendanceHeaders();
     if (turn !== generation) return;
     if (!modal.open || attendance === null || busy) return;
