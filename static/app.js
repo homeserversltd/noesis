@@ -1175,8 +1175,13 @@
     if (inactivityHeadless) {
       if (id !== 'headless') return;
     } else if (id === 'headless' || (id !== 'portals' && !admin())) return;
-    tabs.forEach(tab => { const active = !inactivityHeadless && tab.dataset.pane === id; tab.classList.toggle('active', active); tab.setAttribute('aria-selected', String(active)); });
-    panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); pane.setAttribute('aria-selected', String(active)); });
+    tabs.forEach(tab => {
+      const active = !inactivityHeadless && tab.dataset.pane === id;
+      tab.classList.toggle('active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+    });
+    panes.forEach(pane => { const active = pane.dataset.panePanel === id; pane.classList.toggle('active', active); });
     if (id === 'admin' && updateCard.closest('[data-tab-panel]').classList.contains('active')) loadUpdateStatus();
     document.dispatchEvent(new CustomEvent('noesis:pane', { detail: { id } }));
   }
@@ -1600,6 +1605,18 @@
     if (remove) { void removePortal(remove.dataset.slug); return; }
     const card = event.target.closest('[data-portal-card]'); if (card && !event.target.closest('button')) location.assign(safeURL(card.dataset.portalUrl));
   }
+  tabBar.addEventListener('keydown', event => {
+    if (inactivityHeadless || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const eligible = tabs.filter(tab => admin() || tab.dataset.pane === 'portals');
+    const current = eligible.indexOf(event.target);
+    if (current < 0) return;
+    event.preventDefault();
+    const last = eligible.length - 1;
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? last
+      : (current + (event.key === 'ArrowRight' ? 1 : last)) % eligible.length;
+    selectTab(eligible[index].dataset.pane);
+    eligible[index].focus();
+  });
   document.addEventListener('click', click);
   document.addEventListener('keydown', event => {
     if (inactivityHeadless) return;

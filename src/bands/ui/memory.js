@@ -126,6 +126,9 @@
       case 'local-ai-no-gpu': return 'No graphics card on this box.';
       case 'drive_required': return 'The second drive is missing. Reconnect it to use Nap.';
       case 'memory-edition-off': return 'Memory Max is not built into this box.';
+      case 'memory-slot-unavailable': return 'That model slot is not available on this box.';
+      case 'hermes-kanban-position-invalid': return 'Choose one of the available task board modes and try again.';
+      case 'noesis-same-origin-action-required': return 'Open this page again before retrying.';
       default: return fallback;
     }
   }
@@ -146,7 +149,7 @@
   function kanbanSignal(value) {
     const rows = [...(Array.isArray(value?.finally) ? value.finally : []), ...(Array.isArray(value?.stages) ? value.stages : [])];
     return [value, ...rows.map(row => row?.receipt)].map(row => row?.firstMissingSignal || row?.signal)
-      .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim())?.slice(0, 160);
+      .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim());
   }
   function renderKanban(state) {
     const names = {ours: 'HomeSI Orchestrator · one assistant, checked on change', theirs: 'Hermes Built-in · multi-agent team, 60s schedule', none: 'Off · manual only', mixed: 'These settings disagree. Open Settings and pick one mode to fix it.'};
@@ -868,8 +871,7 @@ ${napFilterInput.value}`;
         'Could not confirm the task board change.', value => value?.ok === true && ['ours', 'theirs', 'none', 'mixed'].includes(kanbanReceipt(value).position));
       if (!active() || selected !== visit) return;
       if (error) {
-        const signal = kanbanSignal(value);
-        setText(kanbanFeedback, signal ? `${error} (${signal})` : error);
+        setText(kanbanFeedback, sentence({signal: kanbanSignal(value)}, error));
       } else {
         const state = kanbanReceipt(value);
         renderKanban(state);

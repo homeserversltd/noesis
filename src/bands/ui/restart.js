@@ -17,6 +17,17 @@
     typeof row?.name !== 'string' || !row.name || row.name === '.' || row.name === '..' ||
     typeof row.label !== 'string' || (row.kind !== 'face' && row.kind !== 'guest' && row.kind !== 'assistant'));
 
+  function restartMessage(value, fallback) {
+    switch (value?.firstMissingSignal || value?.signal) {
+      case 'caduceus-unreachable': return 'The box could not be reached. Please try again.';
+      case 'face-stage-vault': return 'Unlock the vault before trying again.';
+      case 'face-stage-unavailable': return 'The vault status is unavailable. Please try again in a moment.';
+      case 'caduceus-busy': return 'The box is busy. Please try again in a moment.';
+      case 'noesis-same-origin-action-required': return 'Open this page again before retrying.';
+      default: return fallback;
+    }
+  }
+
   async function readRestartable(timeoutMs) {
     const attendance = attendanceHeaders();
     if (attendance === null) throw new Error('admin ended');
@@ -24,7 +35,7 @@
       signal:AbortSignal.timeout(Math.max(1, Math.ceil(timeoutMs)))});
     const value = await response.json();
     if (!response.ok || value.ok !== true) {
-      const error = new Error(value.firstMissingSignal || 'Restart list is unavailable.');
+      const error = new Error(restartMessage(value, 'The restart list is unavailable. Please try again.'));
       if (response.status === 401 || response.status === 403) error.fatal = true;
       throw error;
     }
@@ -110,7 +121,7 @@
       const value = await response.json();
       if (turn !== generation || attendanceHeaders() === null) return;
       if (!response.ok || value.ok !== true) {
-        feedback.textContent = value.firstMissingSignal || 'Restart list is unavailable.';
+        feedback.textContent = restartMessage(value, 'The restart list is unavailable. Please try again.');
         return;
       }
       if (!validRestartable(value.restartable)) throw new Error('invalid restart list');
@@ -149,7 +160,7 @@
       const current = () => turn === generation && modal.open && attendanceHeaders() !== null;
       if (!current()) return;
       if (!response.ok || value.ok !== true) {
-        feedback.textContent = value.firstMissingSignal || 'Restart was not accepted.';
+        feedback.textContent = restartMessage(value, 'The restart was not accepted. Please try again.');
         return;
       }
       acceptedRestart = true;

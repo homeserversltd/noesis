@@ -29,5 +29,8 @@ fn main() {
             valid_sha(value).then(|| value.to_owned())
         })
         .unwrap_or_else(|| "unknown".to_owned());
+    if sha != "unknown" {
+        println!("cargo:rustc-env=NOESIS_BUILD_SHA={sha}");
+    }
     println!("cargo:rustc-env=NOESIS_LIVENESS_MARKER=noesis.liveness.v1{sha}");
 }

@@ -69,7 +69,6 @@ pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const ATTENDANCE_LIMIT: &str = "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds";
-pub const VAULT_UNLOCK: &str = "/api/v1/storage/vault/unlock";
 pub const VAULT_UNLOCK_NAMED: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
 pub const VAULT_AUTO_UNLOCK: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
 pub const LOCAL_AI_CARD: &str = "/api/v1/local-ai/card";
@@ -82,9 +81,7 @@ pub const POWER_CALIBRATION_SET: &str = "/api/v1/appliance/power-calibration/set
 pub const POWER_CALIBRATION_RESET: &str = "/api/v1/appliance/power-calibration/reset-the-power-calibration-factor-to-the-processor-default";
 pub const SECRETS_REGISTER: &str = LOCAL_AI_CONFIG;
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
-pub const LOCAL_AI_EDITION: &str = "/api/v1/local-ai/edition";
 pub const LOCAL_AI_NAP: &str = "/api/v1/local-ai/nap";
-pub const PID2_NAP_STATUS: &str = "/api/v1/pid2/status/nap";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
 pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-on";
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
@@ -106,6 +103,11 @@ pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-
 pub const HERMES_KANBAN_MANAGER: &str = "/api/v1/hermes/kanban/manager";
 pub const HERMES_ASSISTANT_STATUS: &str = "/api/v1/hermes/assistant/status";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
+pub const BACKUP_DRIVE_CARD: &str = "/api/v1/storage/backup/drive/card";
+pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
+pub const NOTIFICATION_HIDE: &str = "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id";
+pub const NOTIFICATION_UNHIDE: &str = "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id";
+pub const NOTIFICATION_ACCEPT: &str = "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id";
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 const FAST_TIMEOUT: Duration = Duration::from_secs(4);
@@ -218,13 +220,6 @@ pub struct Seat {
 }
 
 impl Seat {
-    pub fn accepts(&self, value: &Value) -> Result<(), String> {
-        if value.get("schema").and_then(Value::as_str) != Some(self.id) {
-            return Err(format!("caduceus-schema-foreign:{}", self.id));
-        }
-        self.require_fields(value)
-    }
-
     pub fn accepts_reply(&self, value: &Value, path: &str) -> Result<(), String> {
         if !reply_schema_matches(value, path) {
             return Err(format!("caduceus-schema-foreign:{}", self.id));
@@ -263,6 +258,13 @@ fn request_timeout(path: &str) -> Duration {
         HERMES_MATRIX_CONNECT => 240,
         _ => return FAST_TIMEOUT,
     })
+}
+
+// reqwest's error display can include a URL; log only fixed diagnostic labels.
+fn transport_error(err: reqwest::Error, phase: &str, signal: &str) -> String {
+    let cause = if err.is_timeout() { "timeout" } else if err.is_connect() { "unreachable" } else { "transport-failure" };
+    eprintln!("noesis target=caduceus phase={phase} outcome=failed signal={cause}");
+    signal.to_owned()
 }
 
 impl Client {
@@ -316,7 +318,7 @@ impl Client {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }
         if let Some(body) = body { request = request.header("content-type", "application/json").body(body); }
-        let mut response = request.send().await.map_err(|_| "caduceus-unreachable".to_owned())?;
+        let mut response = request.send().await.map_err(|err| transport_error(err, "send", "caduceus-unreachable"))?;
         let status = response.status();
         let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream").to_owned();
@@ -324,7 +326,7 @@ impl Client {
             return Err("caduceus-reply-too-large".into());
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| "caduceus-read-failed".to_owned())? {
+        while let Some(chunk) = response.chunk().await.map_err(|err| transport_error(err, "read", "caduceus-read-failed"))? {
             if bytes.len().saturating_add(chunk.len()) > MAX_REPLY { return Err("caduceus-reply-too-large".into()); }
             bytes.extend_from_slice(&chunk);
         }

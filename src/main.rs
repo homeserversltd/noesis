@@ -6,7 +6,7 @@ mod config;
 mod living;
 #[path = "bands/notifications.rs"]
 mod notifications;
-#[path = "bands/routes.rs"]
+#[path = "bands/routes/mod.rs"]
 mod routes;
 #[path = "bands/ui/mod.rs"]
 mod ui;
@@ -37,9 +37,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let machine = living::Machine::new(client, config.poll);
     let collector = tokio::spawn(living::collect(machine.clone()));
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     eprintln!("noesis verb=listen target={} outcome=ready source_sha={}", config.bind, option_env!("NOESIS_BUILD_SHA").unwrap_or("unversioned"));
     let result = axum::serve(listener, routes::router(machine))
-        .with_graceful_shutdown(async { let _ = tokio::signal::ctrl_c().await; })
+        .with_graceful_shutdown(async move {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {},
+                _ = terminate.recv() => {},
+            }
+        })
         .await;
     collector.abort();
     result?;

@@ -55,7 +55,7 @@ fn lower_mac(mac: &str) -> bool {
 }
 
 async fn own_mac(client: &Client) -> Option<String> {
-    let reply = client.request(Method::GET, "/api/v1/ruyi?seat=1", None, &HeaderMap::new()).await.ok()?;
+    let reply = client.request(Method::GET, caduceus::RUYI_SEAT, None, &HeaderMap::new()).await.ok()?;
     if reply.status != StatusCode::OK { return None; }
     let value = reply.json().ok()?;
     if value.get("ok").and_then(Value::as_bool) != Some(true) || value.get("service").and_then(Value::as_str) != Some("caduceus") { return None; }
@@ -388,8 +388,8 @@ async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: He
     if let Some(response) = visibility_refusal(&headers) { return response; }
     if id.is_empty() || id.len() > 256 || matches!(id.as_str(), "." | "..") || id.bytes().any(|byte| byte < 0x20 || byte == 0x7f) { return refusal(StatusCode::BAD_REQUEST, "notification-id-invalid"); }
     let path = match action {
-        "hide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id",
-        "unhide" => "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id",
+        "hide" => caduceus::NOTIFICATION_HIDE,
+        "unhide" => caduceus::NOTIFICATION_UNHIDE,
         _ => unreachable!("notification visibility action"),
     };
     let payload = serde_json::to_vec(&json!({"id": id})).expect("JSON notification request");
@@ -421,7 +421,7 @@ async fn action(machine: Arc<Machine>, id: String, headers: HeaderMap, body: Byt
         _ => return refusal(StatusCode::BAD_REQUEST, "link-up-request-invalid"),
     };
     input.as_object_mut().expect("validated object").insert("id".into(), Value::String(id));
-    let path = "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id";
+    let path = caduceus::NOTIFICATION_ACCEPT;
     let payload = serde_json::to_vec(&input).expect("JSON notification request");
     let started = std::time::Instant::now();
     let result = machine.client.request(Method::POST, path, Some(payload), &headers).await;
