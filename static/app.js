@@ -135,8 +135,14 @@
           delete tile.dataset.band;
         }
       });
-      document.dispatchEvent(new Event('noesis:projected')); setConnectionStatus('Live');
-    } catch (_) { if (!inactivityHeadless && !document.hidden) setConnectionStatus('Live updates are not available yet'); }
+      document.dispatchEvent(new Event('noesis:projected'));
+      // A successful manual refresh does not mean the event stream is connected.
+      if (source?.readyState === EventSource.OPEN) setConnectionStatus('Live');
+    } catch (_) {
+      if (!inactivityHeadless && !document.hidden && source?.readyState === EventSource.OPEN) {
+        setConnectionStatus('Live updates are not available yet');
+      }
+    }
     finally { clearTimeout(timeout); pulling = false; if (!inactivityHeadless && again && !document.hidden) { again = false; pull(); } }
   }
   function open() {
