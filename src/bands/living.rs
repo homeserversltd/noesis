@@ -330,7 +330,7 @@ impl Memory {
         let assistant_kanban = if kanban["ok"].as_bool() == Some(true) {
             kanban["position"].as_str().and_then(|position| match position {
                 "ours" => Some("HomeSI Orchestrator · one assistant, checked on change"), "theirs" => Some("Hermes Built-in · multi-agent team, 60s schedule"),
-                "none" => Some("Off · manual only"), "mixed" => Some("These settings disagree. Open Settings, choose one mode, and save to fix it."), _ => None,
+                "none" => Some("Off · manual only"), "mixed" => Some("These settings disagree. Open Settings and pick one mode to fix it."), _ => None,
             }).map(str::to_owned)
         } else if kanban.is_object() { Some("Can't read task board status right now.".into()) } else { None };
         Self {
