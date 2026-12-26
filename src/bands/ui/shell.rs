@@ -62,7 +62,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             link rel="stylesheet" href="/static/crown/theme.css";
             link rel="stylesheet" href="/static/crown/shell/base-and-chrome.css";
             link rel="stylesheet" href="/static/crown/shell/explain.css";
-            @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/{}", if sheet.starts_with("library/") { sheet.to_string() } else { format!("library/{sheet}") })); }
+            @for sheet in LIBRARY { link rel="stylesheet" href=(format!("/static/crown/library/{sheet}")); }
             link rel="stylesheet" href="/static/crown/packs/portals.css";
             link rel="stylesheet" href="/static/crown/packs/stats.css";
             link rel="stylesheet" href="/static/crown/shell/document-2-css.css";
@@ -174,46 +174,36 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
     } }
 }
 const LIBRARY: &[&str] = &[
-    "library/_line-chart.css",
+    "_line-chart.css",
     "_step-strip.css", "_drive-chiplet.css",
+    "_backup-topology.css", "_explain-cards.css",
     "_stat-tile.css", "_sub-tabs.css", "_switch.css", "_empty-state.css", "_setting-row.css", "_update-card.css",
     "_update-history.css", "_update-modules.css", "_block-gauge.css", "_scale-strip.css",
     "_notification-tile.css",
     "_keys-modal.css",
     "_badge.css",
-    "_breadcrumbs.css",
     "_bubble-card.css",
     "_button.css",
-    "_calendar.css",
     "_card.css",
     "_checkbox.css",
     "_collapsible.css",
     "_choice.css",
     "_detail-sheet.css",
-    "_editable-field.css",
-    "_file-input.css",
     "_headless-disconnect.css",
     "_icon-button.css",
     "_input.css",
-    "_ip-calendar.css",
     "_loading-spinner.css",
     "_modal.css",
     "_schedule-modal.css",
     "_nested-button.css",
     "_pane-frame.css",
-    "_plus-button.css",
-    "_progress-bar.css",
     "_result-line.css",
-    "_row-info-tile.css",
     "_select.css",
     "_skeleton.css",
-    "_slider.css",
     "_slot.css",
     "_status-tile.css",
-    "_table.css",
     "_tabs.css",
     "_text-box.css",
-    "_time-picker.css",
     "_toast.css",
     "_toggle.css",
     "_usage-bar.css",

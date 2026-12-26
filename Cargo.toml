@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 axum = "0.8"
 maud = { version = "0.27", features = ["axum"] }
-xenia-kit = { git = "https://github.com/homeserversltd/xenia-kit", rev = "9767ef7fc4317b9080254a8560f62874856eecaf" }
+xenia-kit = { git = "https://github.com/homeserversltd/xenia-kit", rev = "205c1136f9238876d4b558f79289a19ae68dbe63" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time", "sync"] }

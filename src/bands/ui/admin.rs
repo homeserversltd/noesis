@@ -135,7 +135,7 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                         }
                         div {
                             (Switch { label: "Require PIN".into(), description: Some("Ask for the household PIN before opening Admin and for protected actions.".into()), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
-                            p class="noesis-wifi-feedback" data-pin-feedback role="status" aria-live="polite" {}
+                            p class="noesis-admin-feedback" data-pin-feedback role="status" aria-live="polite" {}
                         }
                     }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
@@ -150,7 +150,7 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                             div class="noesis-bluetooth-controls" data-bluetooth-controls hidden {
                                 template data-bluetooth-row { (bluetooth) }
                                 div data-bluetooth-rows {}
-                                p class="noesis-wifi-feedback" data-bluetooth-feedback role="status" aria-live="polite" {}
+                                p class="noesis-admin-feedback" data-bluetooth-feedback role="status" aria-live="polite" {}
                             }
                         }
                     }
