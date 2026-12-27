@@ -466,7 +466,8 @@
     const requestGeneration = generation;
     const requestWriteVersion = powerWriteVersion;
     try {
-      const response = await fetch(selected === 'internet' ? '/indicator-panels?kind=internet' : '/indicator-panels', { cache: 'no-store', signal });
+      const kind = selected === 'power-meter' ? 'power' : selected === 'internet' ? 'internet' : '';
+      const response = await fetch(kind ? `/indicator-panels?kind=${kind}` : '/indicator-panels', { cache: 'no-store', signal });
       if (!response.ok) throw new Error('unavailable');
       const data = await response.json();
       // A pre-write Power read must not overwrite a confirmed factor.
@@ -491,7 +492,7 @@
     if (selected === 'power-meter' && powerTimer === null) {
       const {signal} = reads ??= new AbortController();
       if (!powerHistory.length) void seedPowerHistory(generation, signal);
-      powerTimer = setInterval(refresh, 1000);
+      powerTimer = setInterval(refresh, 2000);
     }
     void refresh();
   }

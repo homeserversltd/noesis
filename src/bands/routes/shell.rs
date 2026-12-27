@@ -29,33 +29,36 @@ pub(super) async fn index(State(machine): State<Arc<Machine>>) -> Response {
     machine.refresh_forge();
     machine.refresh_notifications();
     machine.refresh_woodpecker();
-    let _ = machine.refresh_internet().await;
-    let _ = machine.refresh_secrets().await;
+    let _ = tokio::join!(machine.refresh_internet(), machine.refresh_secrets());
     page(ui::document(&machine.snapshot(), false), StatusCode::OK)
 }
 
-pub(super) async fn asset(Path(path): Path<String>) -> Response {
+pub(super) async fn asset(Path(path): Path<String>, headers: HeaderMap) -> Response {
     match ui::asset(&path) {
-        Some((mime, bytes)) => ([(header::CONTENT_TYPE, mime), (header::CACHE_CONTROL, "no-cache"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], bytes).into_response(),
+        Some((mime, bytes)) => embedded_asset(mime, bytes, &headers),
         None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
 pub(super) async fn portal_image(Path(filename): Path<String>, headers: HeaderMap) -> Response {
+    let (mime, bytes) = ui::portal_image(&filename);
+    embedded_asset(mime, bytes, &headers)
+}
+
+fn embedded_asset(mime: &'static str, bytes: &'static [u8], headers: &HeaderMap) -> Response {
     use axum::http::HeaderValue;
     use std::{
         collections::HashMap,
         sync::{LazyLock, Mutex},
     };
 
-    let (mime, bytes) = ui::portal_image(&filename);
     type ETags = Mutex<HashMap<(usize, usize), HeaderValue>>;
     static ETAGS: LazyLock<ETags> = LazyLock::new(Default::default);
     // Key by the selected immutable embedded slice, not by the requested name.
     // Misses share the default slice's entry; the cache cannot grow with URLs.
     let etag = ETAGS
         .lock()
-        .expect("portal ETag cache")
+        .expect("embedded ETag cache")
         .entry((bytes.as_ptr() as usize, bytes.len()))
         .or_insert_with(|| {
             // FNV-1a-128 (RFC 9923); compute only on the first use of these bytes.
@@ -72,7 +75,7 @@ pub(super) async fn portal_image(Path(filename): Path<String>, headers: HeaderMa
         .iter()
         .any(|value| {
             let field = value.as_bytes().trim_ascii();
-            // A wildcard matches any selected image; list separators are outside quotes.
+            // A wildcard matches any selected representation; list separators are outside quotes.
             let mut quoted = false;
             field == b"*"
                 || field
@@ -139,10 +142,14 @@ pub(super) async fn events(State(machine): State<Arc<Machine>>) -> Response {
     let mut changes = machine.current.subscribe();
     let stream = async_stream::stream! {
         let _viewer = viewer;
-        let deadline = tokio::time::sleep(Duration::from_secs(30));
+        const LEASE: Duration = Duration::from_secs(300);
+        const HEARTBEAT: Duration = Duration::from_secs(15);
+        let now = tokio::time::Instant::now();
+        let deadline = tokio::time::sleep_until(now + LEASE);
         tokio::pin!(deadline);
-        let mut beat = tokio::time::interval(Duration::from_secs(2));
-        yield Ok::<_, Infallible>(Event::default().event("lease").data("{\"expires_in\":30}"));
+        let mut beat = tokio::time::interval_at(now + HEARTBEAT, HEARTBEAT);
+        beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        yield Ok::<_, Infallible>(Event::default().event("lease").json_data(json!({"expires_in": LEASE.as_secs()})).expect("serializable lease"));
         yield Ok(Event::default().event("state.changed").data("{}"));
         loop {
             tokio::select! {

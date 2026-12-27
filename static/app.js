@@ -23,24 +23,47 @@
     const url = String(value || '#');
     return !/[\s\x00-\x1f\\]/.test(url) && (/^https?:\/\//.test(url) || /^\/(?!\/)/.test(url) || url.startsWith('#')) ? url : '#';
   };
+  const setText = (node, value) => { if (node.textContent !== value) node.textContent = value; };
+  const setHidden = (node, value) => { if (node.hidden !== value) node.hidden = value; };
+  function setAttr(node, name, value) {
+    if (value == null) {
+      if (node.hasAttribute(name)) node.removeAttribute(name);
+    } else if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+  }
   // Opt-in keyed molds keep a form mounted, including its focus and draft.
-  function projectKeyed(node, mold, rows) {
-    const existing = new Map([...node.children].filter(child => child.hasAttribute('data-bind-item'))
-      .map(child => [child.dataset.bindItem, child]));
+  function projectKeyed(node, mold, rows, visit) {
+    const children = [...node.children];
+    const kept = child => child.hasAttribute('data-bind-keep') || child.hasAttribute('data-bind-tail');
+    const existing = new Map();
+    const stale = new Set();
+    for (const child of children) {
+      if (child === mold) continue;
+      if (kept(child)) { visit(child); continue; }
+      stale.add(child);
+      const key = child.dataset.bindItem;
+      if (key && !existing.has(key)) existing.set(key, child);
+    }
+    const ordered = [];
     const seen = new Set();
-    let after = mold;
     if (Array.isArray(rows)) for (const row of rows) {
       const key = resolve(row, node.dataset.bindKey);
       if (typeof key !== 'string' || !key || seen.has(key)) continue;
       seen.add(key);
       const child = existing.get(key) ?? mold.content.firstElementChild.cloneNode(true);
-      existing.delete(key);
-      child.dataset.bindItem = key;
+      stale.delete(child);
+      setAttr(child, 'data-bind-item', key);
       project({children: [child]}, row);
-      if (after.nextElementSibling !== child) after.after(child);
-      after = child;
+      ordered.push(child);
     }
-    existing.forEach(child => child.remove());
+    // Remove stale rows first so a deletion doesn't move surviving siblings.
+    stale.forEach(child => child.remove());
+    let cursor = mold.nextElementSibling;
+    for (const child of ordered) {
+      while (cursor && kept(cursor) && !cursor.hasAttribute('data-bind-tail')) cursor = cursor.nextElementSibling;
+      if (cursor === child) cursor = cursor.nextElementSibling;
+      else if (child.parentNode === node && node.moveBefore) node.moveBefore(child, cursor);
+      else node.insertBefore(child, cursor);
+    }
   }
   // The only renderer after Maud's frame zero: paths and molds, never panes.
   function project(root, state) {
@@ -50,7 +73,7 @@
       if (node.hasAttribute?.('data-bind-each')) {
         const mold = node.querySelector(':scope > template');
         if (!mold) return;
-        if (node.dataset.bindKey) { projectKeyed(node, mold, resolve(state, node.dataset.bindEach)); return; }
+        if (node.dataset.bindKey) { projectKeyed(node, mold, resolve(state, node.dataset.bindEach), visit); return; }
         [...node.children].filter(child => child !== mold && !child.hasAttribute('data-bind-keep')).forEach(child => child.remove());
         [...node.children].filter(child => child.hasAttribute('data-bind-keep')).forEach(visit);
         const tail = node.querySelector(':scope > [data-bind-tail]');
@@ -60,29 +83,29 @@
         });
         return;
       }
-      if (node.hasAttribute?.('data-bind')) node.textContent = text(resolve(state, node.dataset.bind));
-      if (node.hasAttribute?.('data-bind-src')) node.setAttribute('src', safeURL(resolve(state, node.dataset.bindSrc)));
-      if (node.hasAttribute?.('data-bind-url')) node.setAttribute('href', safeURL(resolve(state, node.dataset.bindUrl)));
-      if (node.hasAttribute?.('data-bind-show')) { node.hidden = !resolve(state, node.dataset.bindShow); node.removeAttribute('data-initial-hidden'); }
-      if (node.hasAttribute?.('data-bind-hide')) node.hidden = !!resolve(state, node.dataset.bindHide);
-      if (node.hasAttribute?.('data-bind-class')) node.setAttribute('data-state', text(resolve(state, node.dataset.bindClass)));
+      if (node.hasAttribute?.('data-bind')) setText(node, text(resolve(state, node.dataset.bind)));
+      if (node.hasAttribute?.('data-bind-src')) setAttr(node, 'src', safeURL(resolve(state, node.dataset.bindSrc)));
+      if (node.hasAttribute?.('data-bind-url')) setAttr(node, 'href', safeURL(resolve(state, node.dataset.bindUrl)));
+      if (node.hasAttribute?.('data-bind-show')) { setHidden(node, !resolve(state, node.dataset.bindShow)); setAttr(node, 'data-initial-hidden', null); }
+      if (node.hasAttribute?.('data-bind-hide')) setHidden(node, !!resolve(state, node.dataset.bindHide));
+      if (node.hasAttribute?.('data-bind-class')) setAttr(node, 'data-state', text(resolve(state, node.dataset.bindClass)));
       if (node.hasAttribute?.('data-bind-attr')) node.dataset.bindAttr.split(',').forEach(binding => {
         const [name, path] = binding.split(':'); const value = resolve(state, path);
-        if (value == null) node.removeAttribute(name); else node.setAttribute(name, String(value));
-        if (node.matches('meter') && name === 'value') { node.hidden = value == null; node.removeAttribute('data-initial-hidden'); }
+        setAttr(node, name, value == null ? null : String(value));
+        if (node.matches('meter') && name === 'value') { setHidden(node, value == null); setAttr(node, 'data-initial-hidden', null); }
       });
       if (node.hasAttribute?.('data-assistant-status')) {
         const alive = resolve(state, 'alive.value');
         const warn = alive >= 1 && state.memory?.assistant_needs_local_model === true;
         const reading = warn ? '' : alive == null ? 'Checking assistant…' : alive >= 1 ? '● Assistant ready' : '○ Assistant offline';
         const label = node.querySelector('[data-assistant-reading]');
-        if (label.textContent !== reading) label.textContent = reading;
-        node.dataset.state = warn ? 'warn' : alive >= 1 ? 'ready' : 'idle';
-        node.title = `Processes: ${alive ?? 'unknown'} · Observed: ${resolve(state, 'alive.observed_at') ?? 'unknown'}`;
+        setText(label, reading);
+        setAttr(node, 'data-state', warn ? 'warn' : alive >= 1 ? 'ready' : 'idle');
+        setAttr(node, 'title', `Processes: ${alive ?? 'unknown'} · Observed: ${resolve(state, 'alive.observed_at') ?? 'unknown'}`);
       }
       if (node.hasAttribute?.('data-memory-gpu-sensors')) {
         const sensors = ['gpu_temperature', 'gpu_power', 'gpu_fan'].map(key => state.system?.[key]).filter(Boolean).join(' · ');
-        if (node.textContent !== sensors) node.textContent = sensors;
+        setText(node, sensors);
       }
       [...(node.children || [])].forEach(visit);
     };
@@ -96,8 +119,8 @@
   const connection = document.getElementById('connection-status');
   const connectionFooter = connection.closest('footer');
   function setConnectionStatus(status) {
-    connectionFooter.hidden = status === 'Live';
-    connection.textContent = status;
+    setHidden(connectionFooter, status === 'Live');
+    setText(connection, status);
   }
   function close() {
     source?.close(); source = null;
@@ -110,7 +133,7 @@
       if (inactivityHeadless) return;
       close(); setConnectionStatus('Live updates paused');
       if (!document.hidden) retry = setTimeout(open, 2000);
-    }, 10000);
+    }, 35000);
   }
   async function pull() {
     if (inactivityHeadless) return;
@@ -125,16 +148,12 @@
       project(document, state);
       document.querySelectorAll('[data-stat-tile]').forEach(tile => {
         const meter = tile.querySelector('meter');
-        tile.dataset.state = meter && meter.value >= meter.high ? 'warning' : 'normal';
+        setAttr(tile, 'data-state', meter && meter.value >= meter.high ? 'warning' : 'normal');
         if (!tile.classList.contains('ui-stat-tile--raised')) return;
         // meter.value defaults to zero when the reading is absent.
         const value = meter?.getAttribute('value')?.trim();
         const percent = value ? Number(value) : NaN;
-        if (Number.isFinite(percent)) {
-          tile.dataset.band = percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm';
-        } else {
-          delete tile.dataset.band;
-        }
+        setAttr(tile, 'data-band', Number.isFinite(percent) ? (percent >= 90 ? 'hot' : percent >= 70 ? 'busy' : 'calm') : null);
       });
       document.dispatchEvent(new Event('noesis:projected'));
       // A successful manual refresh does not mean the event stream is connected.

@@ -137,7 +137,7 @@ pub fn modal(state: &Notifications) -> Markup {
         "Notifications", DialogSize::Small, html! {
         p class="notifications-result" data-notification-result role="status" hidden {}
         div class="ui-notification-tiles" data-notifications-view="main" {
-            div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" {
+            div class="ui-notification-tiles__list" data-notifications-list data-bind-each="notifications.rows" data-bind-key="id" {
                 template { (notification(None, false)) }
                 p data-bind-keep data-bind-show="notifications.empty" hidden[!state.empty] { "No notifications." }
                 @for row in &state.rows { (notification(Some(row), false)) }
@@ -147,7 +147,7 @@ pub fn modal(state: &Notifications) -> Markup {
         }
         div class="ui-notification-tiles" data-notifications-view="hidden" hidden {
             div data-notifications-back data-admin-only { (button("Back")) }
-            div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" {
+            div class="ui-notification-tiles__list" data-notifications-hidden-list data-bind-each="notifications.hidden_rows" data-bind-key="id" {
                 template { (notification(None, true)) }
                 p data-bind-keep data-bind-show="notifications.hidden_empty" hidden[!state.hidden_empty] { "Nothing is hidden." }
                 @for row in &state.hidden_rows { (notification(Some(row), true)) }
@@ -213,6 +213,7 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
         feedback: vec![marker("data-notification-feedback")],
     };
     if let Some(row) = value {
+        seats.tile.push(data("data-bind-item", &row.id));
         seats.tile.push(data("data-id", &row.id));
         seats.tile.push(data("data-pin", &row.act_pin));
         seats.act.push(data("data-verb", &row.act_verb));
@@ -230,13 +231,21 @@ fn notification(value: Option<&Notification>, hidden: bool) -> Markup {
             }
         }
     };
-    NotificationTile {
+    let mut tile = NotificationTile {
         tag: value.map(|row| row.tag.clone()).unwrap_or_default(),
         tone: value.map(|row| NoticeTone::from_color(&row.tone)).unwrap_or(NoticeTone::Blue),
         title: value.map(|row| row.title.clone()).unwrap_or_default(),
         body: Some(value.map(|row| row.body.clone()).unwrap_or_default()), fields: Some(fields),
         act: value.filter(|row| row.has_act).map(|row| row.act_label.clone()), hidden, seats,
-    }.render()
+    }.render();
+    if value.is_some_and(|row| !row.has_mark) {
+        // The kit omits the dot for an unmarked tone. Keep the hidden frame
+        // zero mark structurally identical to the mold for later tone changes.
+        let word = "<span class=\"ui-notification-tile__word\"";
+        let at = tile.0.find(word).expect("bound notification mark word");
+        tile.0.insert_str(at, "<span class=\"ui-notification-tile__dot\" aria-hidden=\"true\"></span>");
+    }
+    tile
 }
 fn name_field(value: Option<&Name>) -> Markup {
     html! { label class="ui-input-label" { "Name" input class="ui-input" name="names" value=(value.map(|v| v.name.as_str()).unwrap_or("")) data-bind-attr="value:name" autocomplete="off" required; } }

@@ -94,6 +94,30 @@ pub(super) async fn speed_test(State(machine): State<Arc<Machine>>, headers: Hea
     }
 }
 
+fn power_panel(sample: &Value) -> Result<Value, &'static str> {
+    let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
+    Ok(json!({
+        "watts": power.get("calibratedWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "ts": power.get("ts").filter(|v| !v.is_null()).or_else(|| sample.get("ts")),
+        "rawWatts": power.get("watts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "cpuWatts": power.get("calibratedCpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "rawCpuWatts": power.get("cpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "gpuWatts": power.get("calibratedGpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "rawGpuWatts": power.get("gpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "gpuDevices": power.get("gpuDevices").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
+        "gpuCalibration": power.get("gpuCalibration").filter(|v| v.is_object()).cloned(),
+        "average5": power.pointer("/calibratedAverages/5s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "average30": power.pointer("/calibratedAverages/30s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "average60": power.pointer("/calibratedAverages/60s").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "factor": power.pointer("/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "default": power.pointer("/calibration/default").and_then(Value::as_f64).filter(|v| v.is_finite()),
+        "processor": power.pointer("/calibration/processor").and_then(Value::as_str),
+        "known": power.pointer("/calibration/known").and_then(Value::as_bool),
+        "overridden": power.pointer("/calibration/overridden").and_then(Value::as_bool),
+        "minimum": power.pointer("/calibration/minimum"), "maximum": power.pointer("/calibration/maximum")
+    }))
+}
+
 pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(query): Query<BTreeMap<String, String>>) -> Response {
     if query.get("kind").is_some_and(|kind| kind == "internet") {
         return match machine.refresh_internet().await {
@@ -103,9 +127,12 @@ pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(
     }
     let result = async {
         let sample = machine.client.post_read(caduceus::STATS, None).await?;
+        let power = power_panel(&sample)?;
+        if query.get("kind").is_some_and(|kind| kind == "power") {
+            return Ok(json!({"power": power}));
+        }
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
         let services = sample.get("services").filter(|v| v.is_object()).ok_or("services unavailable")?;
-        let power = sample.get("power").filter(|v| v.is_object()).ok_or("power unavailable")?;
         let rows = services.get("rows").and_then(|v| v.as_array()).ok_or("services unavailable")?;
         let snapshot = machine.snapshot();
         let portal_description = |name: &str| {
@@ -140,24 +167,7 @@ pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(
         Ok::<_, String>(json!({
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
-            "power": {"watts": power.get("calibratedWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "ts": power.get("ts").filter(|v| !v.is_null()).or_else(|| sample.get("ts")),
-                "rawWatts": power.get("watts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "cpuWatts": power.get("calibratedCpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "rawCpuWatts": power.get("cpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "gpuWatts": power.get("calibratedGpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "rawGpuWatts": power.get("gpuWatts").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "gpuDevices": power.get("gpuDevices").filter(|v| v.is_array()).cloned().unwrap_or_else(|| json!([])),
-                "gpuCalibration": power.get("gpuCalibration").filter(|v| v.is_object()).cloned(),
-                "average5": power.pointer("/calibratedAverages/5s").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "average30": power.pointer("/calibratedAverages/30s").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "average60": power.pointer("/calibratedAverages/60s").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "factor": power.pointer("/calibration/factor").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "default": power.pointer("/calibration/default").and_then(Value::as_f64).filter(|v| v.is_finite()),
-                "processor": power.pointer("/calibration/processor").and_then(Value::as_str),
-                "known": power.pointer("/calibration/known").and_then(Value::as_bool),
-                "overridden": power.pointer("/calibration/overridden").and_then(Value::as_bool),
-                "minimum": power.pointer("/calibration/minimum"), "maximum": power.pointer("/calibration/maximum")},
+            "power": power,
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
         }))

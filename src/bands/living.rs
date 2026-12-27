@@ -498,7 +498,9 @@ impl Machine {
 pub struct Viewer(Arc<Machine>);
 impl Drop for Viewer {
     fn drop(&mut self) {
-        self.0.viewers.fetch_sub(1, Ordering::SeqCst);
+        if self.0.viewers.fetch_sub(1, Ordering::SeqCst) == 1 {
+            self.0.activity.notify_one();
+        }
     }
 }
 
@@ -525,16 +527,40 @@ fn on_this_box(key: &str, block: &Value) -> bool {
         _ => true,
     }
 }
-async fn indicators(machine: &Machine, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>)
+const COMMON_PERIOD: Duration = Duration::from_secs(15);
+const SEAT_RETRY: Duration = Duration::from_secs(30);
+
+#[derive(Default)]
+struct StatsCapability {
+    present: bool,
+    last_probe: Option<Instant>,
+}
+impl StatsCapability {
+    fn probe_due(&self) -> bool {
+        !self.present && self.last_probe.is_none_or(|t| t.elapsed() >= SEAT_RETRY)
+    }
+
+    async fn present(&mut self, client: &Client, seat: &Result<Seat, String>) -> bool {
+        if self.probe_due() {
+            self.last_probe = Some(Instant::now());
+            if let Ok(doors) = client.post_read(caduceus::DOORS, None).await {
+                self.present = accept(seat, &doors, caduceus::DOORS).is_ok()
+                    && doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
+                        .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
+            }
+        }
+        self.present
+    }
+}
+
+async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>)
     -> (usize, Vec<Indicator>, Option<InternetObservation>, System, Memory) {
     let client = &machine.client;
     let mut read = machine.next_internet_read();
     let result = async {
-        let doors = client.post_read(caduceus::DOORS, None).await?;
-        accept(doors_seat, &doors, caduceus::DOORS)?;
-        let present = doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
-            .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
-        if !present { return Ok::<_, String>((Vec::new(), None, System::unavailable(), Memory::default())); }
+        if !capability.present(client, doors_seat).await {
+            return Ok::<_, String>((Vec::new(), None, System::unavailable(), Memory::default()));
+        }
         read = machine.next_internet_read();
         let value = client.post_read(caduceus::STATS, None).await?;
         accept(stats_seat, &value, caduceus::STATS)?;
@@ -648,74 +674,111 @@ async fn woodpecker(client: &Client) -> Woodpecker {
     result.unwrap_or_else(|_| Woodpecker::unavailable())
 }
 
+async fn retry_seat(client: &Client, seat: &mut Result<Seat, String>, schema: &'static str, due: bool) {
+    if due && seat.is_err() { *seat = client.seat(schema).await; }
+}
+
 pub async fn collect(machine: Arc<Machine>) {
-    let mut doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await;
-    let mut alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await;
-    let mut portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await;
-    let mut stats_seat = machine.client.seat(caduceus::STATS_SCHEMA).await;
-    let _ = machine.forge_token_seat().await;
-    let mut forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await;
-    let mut notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await;
+    let client = &machine.client;
+    let (mut doors_seat, mut alive_seat, mut portals_seat, mut stats_seat, _, mut forge_seat, mut notifications_seat) = tokio::join!(
+        client.seat(caduceus::DOORS_SCHEMA), client.seat(caduceus::ALIVE_SCHEMA),
+        client.seat(caduceus::PORTALS_SCHEMA), client.seat(caduceus::STATS_SCHEMA),
+        machine.forge_token_seat(), client.seat(caduceus::FORGE_SCHEMA), client.seat(caduceus::NOTIFICATIONS_SCHEMA),
+    );
+    let mut capability = StatsCapability::default();
     let mut last_alive: Option<Instant> = None;
     let mut last_common: Option<Instant> = None;
     let mut last_seats = Instant::now();
     loop {
-        // Demand only: page load and completed submission. Neither viewer
-        // membership, SSE renewal, nor a timed collection tick asks this door.
-        if machine.forge_refresh.swap(false, Ordering::SeqCst) {
-            if forge_seat.is_err() { forge_seat = machine.client.seat(caduceus::FORGE_SCHEMA).await; }
-            let posture = forge(&machine.client, &forge_seat).await;
-            let mut next = (*machine.snapshot()).clone();
-            next.forge = posture;
-            machine.publish(next, None);
-        }
-        if machine.woodpecker_refresh.swap(false, Ordering::SeqCst) {
-            let posture = woodpecker(&machine.client).await;
-            let mut next = (*machine.snapshot()).clone();
-            next.woodpecker = posture;
-            machine.publish(next, None);
-        }
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
         let forced = machine.refresh.swap(false, Ordering::SeqCst);
-        let notifications_due = machine.notifications_refresh.swap(false, Ordering::SeqCst);
-        let common_due = last_common.is_none() || (active && last_common.is_some_and(|t| t.elapsed() >= Duration::from_secs(15))) || forced;
+        let notifications_forced = machine.notifications_refresh.swap(false, Ordering::SeqCst);
         let indicators_forced = machine.indicators_refresh.swap(false, Ordering::SeqCst);
+        let forge_due = machine.forge_refresh.swap(false, Ordering::SeqCst);
+        let woodpecker_forced = machine.woodpecker_refresh.swap(false, Ordering::SeqCst);
+        let common_due = forced || last_common.is_none_or(|t| active && t.elapsed() >= COMMON_PERIOD);
+        let notifications_due = common_due || notifications_forced;
+        let indicators_due = common_due || indicators_forced;
+        let woodpecker_due = woodpecker_forced || (active && common_due);
         let alive_due = active && last_alive.is_none_or(|t| t.elapsed() >= machine.poll);
-        if last_seats.elapsed() >= Duration::from_secs(30) && active {
-            if doors_seat.is_err() { doors_seat = machine.client.seat(caduceus::DOORS_SCHEMA).await; }
-            if alive_seat.is_err() { alive_seat = machine.client.seat(caduceus::ALIVE_SCHEMA).await; }
-            if portals_seat.is_err() { portals_seat = machine.client.seat(caduceus::PORTALS_SCHEMA).await; }
-            if stats_seat.is_err() { stats_seat = machine.client.seat(caduceus::STATS_SCHEMA).await; }
-            last_seats = Instant::now();
+
+        if !(notifications_due || indicators_due || woodpecker_due || alive_due || forge_due
+            || (!active && last_alive.is_some())) {
+            if active {
+                let alive_in = machine.poll.saturating_sub(last_alive.expect("alive not due").elapsed());
+                let common_in = COMMON_PERIOD.saturating_sub(last_common.expect("common not due").elapsed());
+                tokio::select! {
+                    _ = machine.activity.notified() => {},
+                    _ = tokio::time::sleep(alive_in.min(common_in)) => {},
+                }
+            } else {
+                machine.activity.notified().await;
+            }
+            continue;
+        }
+
+        let retry = active && last_seats.elapsed() >= SEAT_RETRY;
+        if retry { last_seats = Instant::now(); }
+        // One pulse runs to completion. A membership change wakes the wait,
+        // never cancels the other reads or creates a second producer.
+        let (notices, portal_rows, chips, worker, hermes, forge_posture) = tokio::join!(
+            async {
+                if !notifications_due { return None; }
+                retry_seat(client, &mut notifications_seat, caduceus::NOTIFICATIONS_SCHEMA, true).await;
+                Some(crate::notifications::read(client, &notifications_seat).await)
+            },
+            async {
+                retry_seat(client, &mut portals_seat, caduceus::PORTALS_SCHEMA, retry).await;
+                if !common_due { return None; }
+                Some(portals(client, &portals_seat).await)
+            },
+            async {
+                tokio::join!(
+                    retry_seat(client, &mut doors_seat, caduceus::DOORS_SCHEMA, !capability.present && retry),
+                    retry_seat(client, &mut stats_seat, caduceus::STATS_SCHEMA, retry),
+                );
+                if !indicators_due || !(capability.present || capability.probe_due()) { return None; }
+                Some(indicators(&machine, &mut capability, &doors_seat, &stats_seat).await)
+            },
+            async { if woodpecker_due { Some(woodpecker(client).await) } else { None } },
+            async {
+                retry_seat(client, &mut alive_seat, caduceus::ALIVE_SCHEMA, retry).await;
+                if !alive_due { return None; }
+                let observation = alive(client, &alive_seat).await;
+                Some((Instant::now(), observation))
+            },
+            async {
+                // Demand only, never part of timed collection.
+                if !forge_due { return None; }
+                retry_seat(client, &mut forge_seat, caduceus::FORGE_SCHEMA, true).await;
+                Some(forge(client, &forge_seat).await)
+            },
+        );
+
+        let active = machine.viewers.load(Ordering::SeqCst) > 0;
+        if notices.is_none() && portal_rows.is_none() && chips.is_none() && worker.is_none()
+            && hermes.is_none() && forge_posture.is_none() && (active || last_alive.is_none()) {
+            continue;
         }
         let mut next = (*machine.snapshot()).clone();
-        // A pulse runs to completion. Notifications only wake the idle wait;
-        // SSE lease turnover cannot drop an in-flight Caduceus request.
-        if common_due || notifications_due {
-            if notifications_seat.is_err() { notifications_seat = machine.client.seat(caduceus::NOTIFICATIONS_SCHEMA).await; }
-            next.notifications = crate::notifications::read(&machine.client, &notifications_seat).await;
-        }
-        if common_due { next.portals = portals(&machine.client, &portals_seat).await; }
+        if let Some(notices) = notices { next.notifications = notices; }
+        if let Some(portals) = portal_rows { next.portals = portals; }
         let mut internet_read = None;
-        if common_due || indicators_forced {
-            let (read, rows, internet, system, memory) = indicators(&machine, &doors_seat, &stats_seat).await;
+        if let Some((read, rows, internet, system, memory)) = chips {
             (next.indicators, next.internet, next.system, next.memory) = (rows, internet, system, memory);
             internet_read = Some(read);
         }
-        if common_due && active { next.woodpecker = woodpecker(&machine.client).await; }
-        if alive_due { next.alive = alive(&machine.client, &alive_seat).await; }
-        if machine.viewers.load(Ordering::SeqCst) == 0 {
+        if let Some(worker) = worker { next.woodpecker = worker; }
+        if let Some(forge) = forge_posture { next.forge = forge; }
+        if !active {
             next.alive = Alive::unavailable("waiting-for-viewer");
             last_alive = None;
-        } else if alive_due {
-            last_alive = Some(Instant::now());
+        } else if let Some((observed, hermes)) = hermes {
+            next.alive = hermes;
+            last_alive = Some(observed);
             machine.retry_secrets();
         }
         machine.publish(next, internet_read);
         if common_due { last_common = Some(Instant::now()); }
-        tokio::select! {
-            _ = machine.activity.notified() => {}
-            _ = tokio::time::sleep(Duration::from_millis(250)) => {}
-        }
     }
 }

@@ -94,7 +94,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                                 seats: vec![marker("data-assistant-si")], ..Button::new("▲ Needs a chat model") })
                         }
                     }
-                    div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" {
+                    div class="header-center" { div class="status-indicators" aria-label="Status indicators" data-bind-each="indicators" data-bind-key="id" {
                         template { (indicator(None)) } @for row in &state.indicators { (indicator(Some(row))) }
                     }
 
@@ -114,7 +114,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 section class="content" {
                     section class="pane active" id="pane-portals" data-pane-panel="portals" data-view-panel="portals" role="tabpanel" aria-labelledby="tab-portals" {
                         div class="portals-tablet" data-portals-viewport {
-                            (PortalGrid { seats: vec![marker("data-portals-grid"), data("data-bind-each", "portals.rows".into())], content: html! {
+                            (PortalGrid { seats: vec![marker("data-portals-grid"), data("data-bind-each", "portals.rows".into()), data("data-bind-key", "slug".into())], content: html! {
                                 template { (portal(None)) }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-show="portals.empty" hidden[!state.portals.empty] { h2 { "Your portals belong here" } p { "Add a portal in Admin Mode to get started." } }
                                 article class="portal-card portal-empty" data-bind-keep data-bind-hide="portals.available" hidden[state.portals.available] { p { "Your portals are not available yet." } }

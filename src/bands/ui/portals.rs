@@ -73,7 +73,7 @@ pub(super) fn portal(value: Option<&Portal>) -> Markup {
             data("data-bind-hide", "native".into()), data("data-bind-attr", "data-slug:slug,data-portal-name:name".into()),
             data("data-slug", value.map(|p| p.slug.as_str()).unwrap_or("").into())],
     };
-    PortalCard {
+    let mut card = PortalCard {
         name: name.into(), description: value.map(|p| p.entry.description.as_str()).unwrap_or("").into(),
         image: value.map(|p| p.icon.as_str()).unwrap_or("/api/portals/images/default.png").into(),
         state: PortalState::Unknown, visible: true, show_name: true,
@@ -88,5 +88,13 @@ pub(super) fn portal(value: Option<&Portal>) -> Markup {
             name: vec![data("data-bind", "name".into())],
             description: vec![data("data-bind", "description".into())],
         },
-    }.render()
+    }.render();
+    // The kit's article seats apply inside its grid-item wrapper, but the
+    // projector keys the wrapper itself so its chrome moves with the card.
+    if let Some(row) = value {
+        let start = card.0.find('>').expect("portal card root tag");
+        let slug = html! { (&row.slug) };
+        card.0.insert_str(start, &format!(" data-bind-item=\"{}\"", slug.0));
+    }
+    card
 }

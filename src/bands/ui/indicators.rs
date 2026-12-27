@@ -163,6 +163,11 @@ pub(super) fn indicator_dialog() -> Markup {
 
 pub(super) fn indicator(value: Option<&Indicator>) -> Markup {
     let label = value.map(|v| v.label.as_str()).unwrap_or("");
+    let mut seats = vec![
+        data("data-indicator", value.map(|v| v.id.clone()).unwrap_or_default()),
+        data("data-bind-attr", "class:class_name,title:label,aria-label:label,data-indicator:id".into()),
+    ];
+    if let Some(row) = value { seats.push(data("data-bind-item", row.id.clone())); }
     IndicatorChip {
         // The kit adds `indicator`; give frame zero the same class list as the live projector.
         kind_class: value.and_then(|v| v.class_name.strip_prefix("indicator ")).map(str::to_owned),
@@ -173,10 +178,7 @@ pub(super) fn indicator(value: Option<&Indicator>) -> Markup {
         badge: Some(html! {
             span class="power-value-small" data-bind-show="is_power" hidden[!value.is_some_and(|v| v.is_power)] { span class="power-value-small-number" data-bind="reading" { (value.map(|v| v.reading.as_str()).unwrap_or("")) } span class="power-value-small-unit" { "W" } }
         }),
-        seats: vec![
-            data("data-indicator", value.map(|v| v.id.clone()).unwrap_or_default()),
-            data("data-bind-attr", "class:class_name,title:label,aria-label:label,data-indicator:id".into()),
-        ],
+        seats,
         ..IndicatorChip::default()
     }.render()
 }
