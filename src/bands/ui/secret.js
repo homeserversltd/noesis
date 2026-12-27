@@ -177,6 +177,7 @@
         const about = form.elements.namedItem('about')?.value || null;
         if (secretValue && (name.includes(secretValue) || (about && about.includes(secretValue)))) {
           clearPasswords(form);
+          window.CrownKeysModal?.syncForm(form);
           secretValue = '';
           feedback.textContent = 'Keep the key value out of its name and description.';
           return;
@@ -184,6 +185,7 @@
         body = { name, about, value: secretValue };
       } else {
         clearPasswords(form);
+        window.CrownKeysModal?.syncForm(form);
         secretValue = '';
         feedback.textContent = 'Choose a key type and try again.';
         return;
