@@ -180,10 +180,10 @@ pub(super) fn admin_password_dialog() -> Markup {
         row("New Admin Password", "new_password", true),
         confirm,
     ] };
-    let warning = Paragraph { text: "Your Admin Password is used for the owner login and the vault. Changing it updates both. Keep your recovery key somewhere safe.".into() };
+    let warning = Paragraph { text: "Updates your owner login (device & SSH), Keyman admin key store, Sunshine remote desktop, and Hermes Dashboard (active sessions reconnect briefly). Your Admin PIN, encrypted vault unlock passphrase, and browser keyring stay separate. Keep your Appliance Skeleton Key sticker on the box somewhere safe.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
-        Button { disabled: true, ..Button::new("Update Password") },
+        Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Update Password") },
     );
     actions.seats.confirm.push(marker("data-admin-password-update"));
     let form = Form { method_post: true, body: html! {
