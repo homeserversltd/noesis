@@ -1,6 +1,6 @@
 use reqwest::{header::HeaderMap, Method, StatusCode, Url};
 use serde_json::Value;
-use std::{sync::{Arc, OnceLock}, time::Duration};
+use std::{sync::{Arc, Mutex, OnceLock}, time::Duration};
 use tokio::sync::Semaphore;
 use crate::config::CaduceusTarget;
 
@@ -176,6 +176,12 @@ pub struct Client {
     is_uds: bool,
     fast_slots: Arc<Semaphore>,
     long_slots: Arc<Semaphore>,
+    transport_failure: Arc<Mutex<Option<TransportFailure>>>,
+}
+
+struct TransportFailure {
+    key: (&'static str, &'static str),
+    suppressed: u64,
 }
 
 pub struct Reply {
@@ -260,13 +266,6 @@ fn request_timeout(path: &str) -> Duration {
     })
 }
 
-// reqwest's error display can include a URL; log only fixed diagnostic labels.
-fn transport_error(err: reqwest::Error, phase: &str, signal: &str) -> String {
-    let cause = if err.is_timeout() { "timeout" } else if err.is_connect() { "unreachable" } else { "transport-failure" };
-    eprintln!("noesis target=caduceus phase={phase} outcome=failed signal={cause}");
-    signal.to_owned()
-}
-
 impl Client {
     pub fn new(target: &CaduceusTarget) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let builder = reqwest::Client::builder().no_proxy()
@@ -288,7 +287,32 @@ impl Client {
         Ok(Self { http, base, is_uds,
             fast_slots: Arc::new(Semaphore::new(16)),
             long_slots: Arc::new(Semaphore::new(4)),
+            transport_failure: Arc::default(),
         })
+    }
+
+    // reqwest's error display can include a URL; log only fixed diagnostic labels.
+    fn transport_error(&self, err: reqwest::Error, phase: &'static str, signal: &str) -> String {
+        let cause = if err.is_timeout() { "timeout" } else if err.is_connect() { "unreachable" } else { "transport-failure" };
+        let key = (phase, cause);
+        let mut failure = self.transport_failure.lock().unwrap_or_else(|err| err.into_inner());
+        match failure.as_mut() {
+            Some(last) if last.key == key => last.suppressed = last.suppressed.saturating_add(1),
+            last => {
+                // Keep the total across cause changes until a complete reply arrives.
+                let suppressed = last.map_or(0, |last| last.suppressed);
+                *failure = Some(TransportFailure { key, suppressed });
+                eprintln!("noesis target=caduceus phase={phase} outcome=failed signal={cause}");
+            }
+        }
+        signal.to_owned()
+    }
+
+    fn transport_recovered(&self) {
+        let mut failure = self.transport_failure.lock().unwrap_or_else(|err| err.into_inner());
+        if let Some(TransportFailure { suppressed, .. }) = failure.take() {
+            eprintln!("noesis target=caduceus phase=send outcome=recovered suppressed={suppressed}");
+        }
     }
 
     pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
@@ -318,7 +342,7 @@ impl Client {
             if let Some(value) = headers.get(name) { request = request.header(name, value); }
         }
         if let Some(body) = body { request = request.header("content-type", "application/json").body(body); }
-        let mut response = request.send().await.map_err(|err| transport_error(err, "send", "caduceus-unreachable"))?;
+        let mut response = request.send().await.map_err(|err| self.transport_error(err, "send", "caduceus-unreachable"))?;
         let status = response.status();
         let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream").to_owned();
@@ -326,10 +350,11 @@ impl Client {
             return Err("caduceus-reply-too-large".into());
         }
         let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|err| transport_error(err, "read", "caduceus-read-failed"))? {
+        while let Some(chunk) = response.chunk().await.map_err(|err| self.transport_error(err, "read", "caduceus-read-failed"))? {
             if bytes.len().saturating_add(chunk.len()) > MAX_REPLY { return Err("caduceus-reply-too-large".into()); }
             bytes.extend_from_slice(&chunk);
         }
+        self.transport_recovered();
         Ok(Reply { status, bytes, content_type })
     }
 
