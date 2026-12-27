@@ -1,6 +1,6 @@
 use crate::living::Document;
 use maud::{html, Markup, DOCTYPE, PreEscaped};
-use xenia_kit::ux::{Button, ButtonTone, Form, Input, Size, ToastKind, VisibleToast};
+use xenia_kit::ux::{Button, ButtonTone, Form, Input, Size, ToastStack};
 use xenia_kit::composite::{BubbleCard, PaneFrame, PaneTone, HeadlessDisconnect, HeadlessDisconnectSeats};
 use xenia_kit::layout::{AddPortalCard, AddPortalOpener, PortalGrid};
 use super::{data, marker};
@@ -73,6 +73,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/crown/choice.js" defer {}
             script src="/static/crown/schedule-modal.js" defer {}
             script src="/static/crown/modal-dismiss.js" defer {}
+            script src="/static/crown/toast.js" defer {}
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
@@ -166,10 +167,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             }
             // Let the kit own dialog display; the app's Admin reveal rule reverts it.
             (update_modals())
-            div class="toast-container" popover="manual" data-noesis-toast-stack aria-live="polite" {}
-            @for (name, kind) in [("info", ToastKind::Info), ("success", ToastKind::Success), ("warning", ToastKind::Warning), ("error", ToastKind::Error)] {
-                template data-noesis-toast-template=(name) { (VisibleToast { kind, message: String::new() }) }
-            }
+            (ToastStack)
         }
     } }
 }

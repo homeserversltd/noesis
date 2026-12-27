@@ -116,9 +116,10 @@
       ? 'No saved networks yet.' : 'Saved networks are unavailable.';
     syncActionControls();
   }
-  async function load(turn, trigger = null) {
+  async function load(turn, trigger = null, rescan = false) {
     const ownsBusy = trigger !== null && !busy;
     if (ownsBusy) { busy = true; activeButton = trigger; syncActionControls(); }
+    if (rescan) window.showNoesisToast('Scanning for Wi-Fi networks…', 'info');
     try {
       try {
         const value = await readRadio(); if (!current(turn)) return;
@@ -128,8 +129,17 @@
         const [s, v, n] = await Promise.all([status, saved, visible]);
         if (!current(turn)) return;
         drawStatus(s); drawSaved(v); drawScan(n);
-        if (value.enabled && !n) feedback.textContent = 'Networks could not be scanned.';
-      } catch (_) { if (current(turn)) { ethernetConnected = false; feedback.textContent = 'Wi-Fi is unavailable.'; } }
+        if (value.enabled && !Array.isArray(n?.result?.entries)) feedback.textContent = 'Networks could not be scanned.';
+        if (rescan) {
+          const scanned = value.enabled && Array.isArray(n?.result?.entries);
+          window.showNoesisToast(scanned ? 'Wi-Fi scan finished.' : 'Could not scan for Wi-Fi networks.', scanned ? 'success' : 'error');
+        }
+      } catch (_) {
+        if (current(turn)) {
+          ethernetConnected = false; feedback.textContent = 'Wi-Fi is unavailable.';
+          if (rescan) window.showNoesisToast(feedback.textContent, 'error');
+        }
+      }
     } finally {
       if (ownsBusy) { busy = false; activeButton = null; syncActionControls(); }
     }
@@ -145,6 +155,7 @@
         const list = status?.result?.entries;
         if (!Array.isArray(list) || list.some(row => !Array.isArray(row) || typeof row[1] !== 'string' || typeof row[2] !== 'string')) {
           feedback.textContent = 'Connection status unavailable. Check the connection before forgetting a network.';
+          window.showNoesisToast(feedback.textContent, 'error');
           return;
         }
         dangerous = list.some(row => /^(wifi|wi-fi|802-11-wireless)$/i.test(row[2]) && row[1] === body.uuid);
@@ -158,15 +169,30 @@
       feedback.textContent = 'Working…';
       const pending = request(path, body); if (path === '/wifi/connect') { body.password = ''; clearJoin(); }
       await pending;
-      if (current(turn)) { feedback.textContent = ''; await load(turn); }
-    } catch (_) { if (current(turn)) feedback.textContent = 'Wi-Fi change could not be confirmed. Check the connection before retrying.'; }
+      if (current(turn)) {
+        const message = {
+          '/wifi/radio': body.enabled ? 'Wi-Fi turned on.' : 'Wi-Fi turned off.',
+          '/wifi/connect': 'Wi-Fi connection request accepted.',
+          '/wifi/disconnect': 'Wi-Fi disconnected.',
+          '/wifi/forget': 'Wi-Fi network forgotten.',
+        }[path];
+        window.showNoesisToast(message, 'success');
+        feedback.textContent = '';
+        await load(turn);
+      }
+    } catch (_) {
+      if (current(turn)) {
+        feedback.textContent = 'Wi-Fi change could not be confirmed. Check the connection before retrying.';
+        window.showNoesisToast(feedback.textContent, 'error');
+      }
+    }
     finally { busy = false; activeButton = null; syncActionControls(); }
   }
   open.querySelector('button').addEventListener('click', () => {
     if (!admin() || dialog.open || busy) return;
     const turn = ++epoch; feedback.textContent = ''; clearJoin(); dialog.showModal(); void load(turn, rescanButton);
   });
-  rescanButton.addEventListener('click', () => { if (!busy && dialog.open) void load(epoch, rescanButton); });
+  rescanButton.addEventListener('click', () => { if (!busy && dialog.open) void load(epoch, rescanButton, true); });
   q('[data-wifi-join-cancel]').addEventListener('click', clearJoin);
   joinSubmit.addEventListener('click', () => { if (selected) void perform('/wifi/connect', {ssid:selected, password:password.value}, false, joinSubmit); });
   function close() {

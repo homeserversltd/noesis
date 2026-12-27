@@ -153,17 +153,20 @@
     closeButton.focus();
     disableRows(true, button);
     feedback.textContent = 'Requesting restart…';
+    window.showNoesisToast(feedback.textContent, 'info');
     let acceptedRestart = false;
     try {
       const response = await attendedPost(`/restart/${encodeURIComponent(name)}`, {}, {redirect: 'error'});
       const value = await response.json();
       const current = () => turn === generation && modal.open && attendanceHeaders() !== null;
       if (!current()) return;
-      if (!response.ok || value.ok !== true) {
+      if (!response.ok || value.ok !== true || value.converged === false) {
         feedback.textContent = restartMessage(value, 'The restart was not accepted. Please try again.');
+        window.showNoesisToast(feedback.textContent, 'error');
         return;
       }
       acceptedRestart = true;
+      window.showNoesisToast('Restart request accepted.', 'success');
       if (face) {
         feedback.textContent = 'Noesis restarting…';
         const controller = connection = new AbortController();
@@ -171,7 +174,10 @@
         if (connection === controller) connection = null;
         if (!current() || controller.signal.aborted) return;
         if (ready) location.reload();
-        else feedback.textContent = 'Noesis did not come back within 90 seconds.';
+        else {
+          feedback.textContent = 'Noesis did not come back within 90 seconds.';
+          window.showNoesisToast(feedback.textContent, 'error');
+        }
       } else {
         feedback.textContent = 'Checking service list…';
         const restartable = await pollRestartable(turn);
@@ -181,9 +187,12 @@
         }
       }
     } catch (_) {
-      if (turn === generation && modal.open) feedback.textContent = acceptedRestart
-        ? `${label} restart was accepted, but the service list could not be refreshed.`
-        : 'Restart result could not be read.';
+      if (turn === generation && modal.open) {
+        feedback.textContent = acceptedRestart
+          ? `${label} restart was accepted, but the service list could not be refreshed.`
+          : 'Restart result could not be read.';
+        window.showNoesisToast(feedback.textContent, 'error');
+      }
     } finally {
       busy = false;
       activeButton = null;

@@ -22,6 +22,7 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/choice.js" { return Some(("text/javascript", xenia_kit::style::CHOICE_SCRIPT.as_bytes())); }
     if path == "crown/schedule-modal.js" { return Some(("text/javascript", xenia_kit::style::SCHEDULE_MODAL_SCRIPT.as_bytes())); }
     if path == "crown/modal-dismiss.js" { return Some(("text/javascript", xenia_kit::style::MODAL_DISMISS_SCRIPT.as_bytes())); }
+    if path == "crown/toast.js" { return Some(("text/javascript", xenia_kit::style::TOAST_SCRIPT.as_bytes())); }
     if let Some(sheet) = path.strip_prefix("crown/").and_then(xenia_kit::style::sheet) {
         return Some(("text/css", sheet.as_bytes()));
     }

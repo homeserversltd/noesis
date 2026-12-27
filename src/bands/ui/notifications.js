@@ -174,6 +174,7 @@
     if (pairDevice) body.device = pairDevice;
     if (flash) body.flash = true;
     setPending(id, activeButton || (flash ? null : row.querySelector('[data-notification-act][data-verb="pair-yes"]')));
+    window.showNoesisToast(flash ? 'Preparing and pairing the backup drive…' : 'Pairing the backup drive…', 'info');
     pauseLists(true);
     sync();
     try {
@@ -193,6 +194,7 @@
           feedback.textContent = 'Said yes. Updating notifications…';
           feedback.hidden = false;
         }
+        window.showNoesisToast('Your backup drive is paired.', 'success');
         pauseLists(false);
         refresh();
       } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates)) {
@@ -212,11 +214,13 @@
         openPairPin(row, signal, pairDevice);
       } else {
         if (flash) updateMode = 'pair';
+        const message = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : messages[signal] || 'Pairing did not go through. Try again.';
         if (feedback) {
-          feedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
-            : messages[signal] || 'Pairing did not go through. Try again.';
+          feedback.textContent = message;
           feedback.hidden = false;
         }
+        window.showNoesisToast(message, 'error');
       }
     } catch (_) {
       if (generation === updateGeneration && feedback) {
@@ -224,6 +228,7 @@
         feedback.textContent = 'This could not be reached. Please try again.';
         feedback.hidden = false;
       }
+      if (generation === updateGeneration && modal.open) window.showNoesisToast('Could not reach the backup pairing service.', 'error');
     } finally {
       setPending(null);
       if (!modal.open || !admin()) { pauseLists(false); refresh(); }
@@ -239,6 +244,7 @@
       pinInput.value = '';
       resultLine.textContent = 'Check the box to confirm you understand all data will be permanently erased.';
       resultLine.hidden = false;
+      window.showNoesisToast(resultLine.textContent, 'error');
       return;
     }
     const id = updateId, generation = updateGeneration;
@@ -251,14 +257,21 @@
       const {response, receipt: answer} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
       resultLine.hidden = false;
-      if (!response.ok) { resultLine.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.' : 'This could not be reached. Please try again.'; return; }
-      if (answer?.verified !== true) { resultLine.textContent = 'That is not your PIN.'; return; }
+      if (!response.ok || answer?.verified !== true) {
+        resultLine.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : !response.ok ? 'PIN verification is unavailable. Try again.' : 'That is not your PIN.';
+        window.showNoesisToast(resultLine.textContent, 'error');
+        return;
+      }
       const row = [...modal.querySelectorAll('[data-notification]')].find(item => item.dataset.id === id);
       updateMode = 'pair-sent';
       setPending(null);
       await pairYes(row, true, pairDevice, activeButton);
     } catch (_) {
-      if (generation === updateGeneration) { resultLine.hidden = false; resultLine.textContent = 'This could not be reached. Please try again.'; }
+      if (generation === updateGeneration) {
+        resultLine.hidden = false; resultLine.textContent = 'This could not be reached. Please try again.';
+        window.showNoesisToast(resultLine.textContent, 'error');
+      }
     } finally {
       pin = '';
       pinInput.value = '';
@@ -270,7 +283,10 @@
   async function act(row, action, activeButton = null) {
     if (!admin() || pending !== null) return;
     const form = row.querySelector('[data-notification-accept]');
-    if (action === 'accept' && !form.reportValidity()) return;
+    if (action === 'accept' && !form.reportValidity()) {
+      window.showNoesisToast('Check the names before accepting this request.', 'error');
+      return;
+    }
     const body = action === 'accept'
       ? { names: [...form.querySelectorAll('input[name="names"]')].map(input => input.value.trim()) } : {};
 
@@ -289,8 +305,10 @@
           .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
         feedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : messages[signal] || 'This request could not be changed. Please try again.';
+          if (admin()) window.showNoesisToast(feedback.textContent, 'error');
       } else {
         feedback.textContent = action === 'accept' ? 'Accepted. Updating notifications…' : 'Done. Updating notifications…';
+        if (admin()) window.showNoesisToast(action === 'accept' ? 'Request accepted.' : 'Notification updated.', 'success');
         // A successful receipt is not a private state transition. The next
         // Caduceus observation supplies Accepted, Dismissed or the empty list.
         pauseLists(false);
@@ -298,6 +316,7 @@
       }
     } catch (_) {
       feedback.textContent = 'This request could not be changed. Please try again.';
+      if (admin()) window.showNoesisToast(feedback.textContent, 'error');
     } finally {
       setPending(null);
       if (!modal.open || !admin()) { pauseLists(false); refresh(); }
@@ -319,15 +338,19 @@
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
           .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
-        if (feedback) feedback.textContent = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+        const message = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : messages[signal] || 'This could not be changed. Please try again.';
+        if (feedback) feedback.textContent = message;
+        if (admin()) window.showNoesisToast(message, 'error');
       } else {
         feedback.textContent = 'Updating notifications…';
+        if (admin()) window.showNoesisToast(verb === 'hide' ? 'Notification hidden.' : 'Notification unhidden.', 'success');
         pauseLists(false);
         refresh();
       }
     } catch (_) {
       if (feedback) feedback.textContent = 'This could not be changed. Please try again.';
+      if (admin()) window.showNoesisToast('Could not change the notification. Please try again.', 'error');
     } finally {
       setPending(null);
       if (!modal.open || (wasAdmin && app.dataset.adminMode !== 'true')) { pauseLists(false); refresh(); }
@@ -384,6 +407,7 @@
     sync();
     resultLine.hidden = false;
     resultLine.textContent = 'Updating…';
+    window.showNoesisToast('Requesting an update…', 'info');
     delete resultLine.dataset.ok;
     let pinRefused = false;
     try {
@@ -393,7 +417,10 @@
         const readable = answer && typeof answer.line === 'string' && answer.line.trim();
         resultLine.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : readable ? answer.line : 'Update now was refused';
-        resultLine.dataset.ok = String(!result.lapsed && response.ok && !!readable && answer.ok === true);
+        const accepted = !result.lapsed && response.ok && !!readable && answer.ok === true && answer.converged !== false;
+        resultLine.dataset.ok = String(accepted);
+        window.showNoesisToast(accepted ? 'Update request accepted.' : 'Could not complete the update request. See the notification for details.',
+          accepted ? 'success' : 'error');
         resultLine.hidden = false;
         pinRefused = typeof answer?.signal === 'string' && answer.signal.startsWith('exousia-pin-');
       }
@@ -401,6 +428,7 @@
       if (generation === updateGeneration && modal.open) {
         resultLine.textContent = 'This could not be reached. Please try again.';
         resultLine.dataset.ok = 'false';
+        window.showNoesisToast(resultLine.textContent, 'error');
         resultLine.hidden = false;
       }
     } finally {

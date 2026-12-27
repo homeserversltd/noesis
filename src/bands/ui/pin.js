@@ -57,6 +57,11 @@
       if (admin() && failed) feedback.textContent = 'The PIN setting could not be changed. Please try again.' +
         (result === 'failed' ? ' The PIN setting is unavailable. Please try again.' : '');
       else if (admin() && result === 'ready') feedback.textContent = '';
+      if (admin()) {
+        const confirmed = !failed && result === 'ready' && known === requested;
+        window.showNoesisToast(confirmed ? (requested ? 'PIN is now required.' : 'PIN is no longer required.') :
+          'Could not confirm the PIN setting.', confirmed ? 'success' : 'error');
+      }
     } else { busy = false; }
   }
   toggle.addEventListener('change', change);

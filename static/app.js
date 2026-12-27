@@ -1,22 +1,6 @@
 (() => {
   'use strict';
   const {attendedPost, disableSwitch, reconnect, sleep} = window.noesisClient;
-  const toastStack = document.querySelector('[data-noesis-toast-stack]');
-  window.showNoesisToast = (message, kind = 'info') => {
-    const template = document.querySelector(`template[data-noesis-toast-template="${['info', 'success', 'warning', 'error'].includes(kind) ? kind : 'info'}"]`);
-    if (!toastStack || !template || !message) return;
-    const toast = template.content.firstElementChild.cloneNode(true);
-    toast.querySelector('.toast-message').textContent = message;
-    toastStack.append(toast);
-    if (toastStack.matches(':popover-open')) toastStack.hidePopover();
-    toastStack.showPopover();
-    const dismiss = () => {
-      toast.remove();
-      if (!toastStack.children.length && toastStack.matches(':popover-open')) toastStack.hidePopover();
-    };
-    toast.addEventListener('click', dismiss, {once: true});
-    setTimeout(dismiss, 5000);
-  };
   const resolve = (state, path) => path.split('.').reduce((value, key) => value?.[key], state);
   const text = value => value == null ? '—' : String(value);
   const safeURL = value => {
@@ -713,8 +697,14 @@
   document.addEventListener('noesis:admin-exit', closeUpdateDialogs);
   function bindUpdateCopy(button, value) {
     button.addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(value); button.textContent = 'Copied'; }
-      catch (_) { button.textContent = 'Copy unavailable'; }
+      try {
+        await navigator.clipboard.writeText(value);
+        button.textContent = 'Copied';
+        window.showNoesisToast('Failure details copied.', 'success');
+      } catch (_) {
+        button.textContent = 'Copy unavailable';
+        window.showNoesisToast('Could not copy the failure details.', 'error');
+      }
     });
   }
   function formatUpdateFailureCopyText(finishedAt, failure) {
@@ -750,7 +740,10 @@
     if (turn !== modulesTurn || !updateModalActive(modulesModal)) return safeModules;
     if (change) {
       const observed = modules?.find(row => row.id === change.id)?.enabled;
-      modulesFeedback.textContent = change.accepted && observed === change.requested ? '' : 'Module change could not be confirmed.';
+      const confirmed = change.accepted && observed === change.requested;
+      modulesFeedback.textContent = confirmed ? '' : 'Module change could not be confirmed.';
+      window.showNoesisToast(confirmed ? (change.requested ? 'Module enabled.' : 'Module disabled.') : modulesFeedback.textContent,
+        confirmed ? 'success' : 'error');
     }
     modulesState.textContent = modules === null ? 'Update modules unavailable.' : modules.length ? '' : 'No update modules found.';
     const safeOn = Array.isArray(safeModules) && safeModules.includes('harmonia');
@@ -792,6 +785,7 @@
     moduleSaving = true;
     syncSafeModeControl();
     modulesFeedback.textContent = 'Saving module settings…';
+    window.showNoesisToast('Saving module settings…', 'info');
     disableModuleBubbles();
     const receipt = await postUpdateJSON(`/update/modules/${encodeURIComponent(id)}`, { enabled: requested });
     moduleSaving = false;
@@ -924,6 +918,9 @@
       updateClock(watch);
     }
   }
+  function watchToast(watch, message, kind) {
+    if (watchCurrent(watch)) window.showNoesisToast(message, kind);
+  }
   function updateClock(watch) {
     if (!watchCurrent(watch) || !watch.clock) return;
     const seconds = Math.floor((performance.now() - watch.started) / 1000);
@@ -943,6 +940,7 @@
     if (!watchCurrent(watch)) return false;
     if (sha === null) {
       watchMessage(watch, 'This page did not come back. Please try again later.');
+      watchToast(watch, 'This page did not come back. Please try again later.', 'error');
       return false;
     }
     if (watch.sourceSha !== null && sha !== watch.sourceSha) {
@@ -979,10 +977,13 @@
       const first = run.failures[0];
       watchMessage(watch, run.outcome === 'ok' ? `The update finished.${count}` :
         first ? `Update failed: ${first.module}: ${first.summary || first.signal}` : 'The update failed.');
+      watchToast(watch, run.outcome === 'ok' ? `The update finished.${count}` : 'The update failed. See Update History for details.',
+        run.outcome === 'ok' ? 'success' : 'error');
       await loadUpdateStatus().status;
       return;
     }
     if (watchCurrent(watch)) watchMessage(watch, 'No result has come yet. The history marks will show it.');
+    watchToast(watch, 'The update result could not be confirmed. Check Update History.', 'error');
   }
   async function updateNowAction() {
     if (!admin() || statusActionBusy || updateWatch || updateNow.disabled) return;
@@ -996,6 +997,7 @@
     spinner.setAttribute('aria-label', 'An update is running');
     updateNow.replaceChildren(spinner);
     watchMessage(watch, 'Requesting an update…');
+    watchToast(watch, 'Requesting an update…', 'info');
     watch.ticking = setInterval(() => updateClock(watch), 1000);
     try {
       const health = readHealth();
@@ -1007,6 +1009,7 @@
       if (!watchCurrent(watch)) return;
       if (!watch.ids) {
         watchMessage(watch, 'Update request could not be confirmed.');
+        watchToast(watch, 'Update request could not be confirmed.', 'error');
         return;
       }
       while (watchCurrent(watch) && statusActionBusy) await sleep(100);
@@ -1019,6 +1022,7 @@
         response = await window.noesisFetchAttended('/update/now', () => ({method:'POST', headers:actionHeaders()}));
       } catch (_) {
         watchMessage(watch, 'This page did not answer. The update may not have started.');
+        watchToast(watch, 'This page did not answer. The update may not have started.', 'error');
         return;
       }
       try {
@@ -1028,6 +1032,7 @@
       if (!watchCurrent(watch)) return;
       if (!(receipt?.state === 'busy' || (accepted && (receipt?.state === 'started' || receipt?.state === 'unknown')))) {
         watchMessage(watch, 'Update request could not be confirmed.');
+        watchToast(watch, 'Update request could not be confirmed.', 'error');
         return;
       }
       statusActionBusy = false;
@@ -1037,6 +1042,7 @@
         ? 'An update was already running. Keep this page open and leave the HomeSI powered on.'
         : 'An update is running. Keep this page open and leave the HomeSI powered on.';
       watchMessage(watch, watch.runningMessage, true);
+      watchToast(watch, receipt.state === 'busy' ? 'An update is already running.' : 'The update is running.', 'info');
       await watchUpdate(watch);
     } finally {
       clearInterval(watch.ticking);
@@ -1056,6 +1062,7 @@
     let accepted = false;
     statusActionBusy = true; disableUpdateControls(true);
     if (!updateWatch) updateFeedback.textContent = 'Saving automatic updates…';
+    window.showNoesisToast('Saving automatic updates…', 'info');
     try {
       const response = await attendedPost('/update/service/toggle', {state: requested ? 'on' : 'off'});
       const receipt = await response.json();
@@ -1065,7 +1072,9 @@
     if (!admin()) return;
     const enabled = await loadUpdateStatus().status;
     if (attempt !== adminAttempt || !admin() || statusActionBusy) return;
-    if (!updateWatch) updateFeedback.textContent = accepted && (enabled === requested || enabled === undefined) ? '' : message;
+    const confirmed = accepted && (enabled === requested || enabled === undefined);
+    if (!updateWatch) updateFeedback.textContent = confirmed ? '' : message;
+    window.showNoesisToast(confirmed ? (requested ? 'Automatic updates turned on.' : 'Automatic updates turned off.') : message, confirmed ? 'success' : 'error');
   }
   updateNow.addEventListener('click', updateNowAction);
   updateCheck.addEventListener('click', async () => {
@@ -1100,6 +1109,7 @@
         (fromBreaker && !updateModalActive(modulesModal))) return;
     const attempt = adminAttempt;
     feedback.textContent = 'Saving Safe mode…';
+    window.showNoesisToast('Saving Safe Mode…', 'info');
     safeModeSave = postUpdateJSON(updateModuleModePath, { module: 'harmonia', mode: requested ? 'safe' : 'developer' });
     disableUpdateControls(true);
     disableModuleBubbles();
@@ -1111,8 +1121,9 @@
     safeModeSave = null;
     disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
     if (attempt !== adminAttempt || !admin() || (fromBreaker && !updateModalActive(modulesModal))) return;
-    feedback.textContent = updateReplyOK(receipt) && observed?.includes('harmonia') === requested
-      ? '' : 'Safe mode change could not be confirmed.';
+    const confirmed = updateReplyOK(receipt) && observed?.includes('harmonia') === requested;
+    feedback.textContent = confirmed ? '' : 'Safe mode change could not be confirmed.';
+    window.showNoesisToast(confirmed ? (requested ? 'Safe Mode turned on.' : 'Safe Mode turned off.') : feedback.textContent, confirmed ? 'success' : 'error');
   }
   updateSafeMode.addEventListener('change', () => updateSafeModeAction(updateSafeMode, updateFeedback));
   modulesBreaker.addEventListener('change', () => updateSafeModeAction(modulesBreaker, modulesFeedback));
@@ -1131,8 +1142,10 @@
     scheduleSave = null;
     scheduleButton.disabled = false;
     if (!admin() || attempt !== adminAttempt) return;
-    if (observed === null) scheduleFeedback.textContent = 'Update schedule change could not be confirmed.';
-    else {
+    if (observed === null) {
+      scheduleFeedback.textContent = 'Update schedule change could not be confirmed.';
+      window.showNoesisToast(scheduleFeedback.textContent, 'error');
+    } else {
       renderUpdateSchedule(observed);
       scheduleFeedback.textContent = 'Schedule saved.';
       window.showNoesisToast('Schedule saved.', 'success');
@@ -1187,8 +1200,8 @@
             const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
             (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
             window.showNoesisToast('This update could not be changed. Please try again.', 'error');
-          } else if (!updateWatch) {
-            updateFeedback.textContent = confirmation;
+          } else {
+            if (!updateWatch) updateFeedback.textContent = confirmation;
             window.showNoesisToast(confirmation, 'success');
           }
         }
@@ -1249,7 +1262,10 @@
     adminModalOpen(false);
     // Dismiss before admin teardown can hide modals and before blocking input.
     closeAllNoesisModals();
-    if (admin()) setAdmin(false);
+    if (admin()) {
+      setAdmin(false);
+      window.showNoesisToast('Exited Admin Mode due to inactivity.', 'info');
+    }
     close();
     setConnectionStatus('Disconnected');
     document.documentElement.dataset.connectionState = 'headless';
@@ -1261,7 +1277,7 @@
     document.addEventListener('keydown', blockHeadlessAction, true);
   }
   function blockHeadlessAction(event) {
-    if (event.target.closest?.('[data-noesis-headless-reload]')) return;
+    if (event.target.closest?.('[data-noesis-headless-reload], [data-coronatio-toast]')) return;
     if (event.type === 'click') event.preventDefault();
     event.stopImmediatePropagation();
   }
@@ -1273,7 +1289,10 @@
     adminButton.dataset.adminState = enabled ? 'logged-in' : 'logged-out'; adminButton.textContent = enabled ? 'Exit Admin Mode' : 'Enter Admin Mode';
     tabBar.classList.toggle('hidden', !enabled);
     if (enabled) {
-      if (entering) document.dispatchEvent(new CustomEvent('noesis:admin-enter', {detail: {pinRequired}}));
+      if (entering) {
+        document.dispatchEvent(new CustomEvent('noesis:admin-enter', {detail: {pinRequired}}));
+        window.showNoesisToast('Entered Admin Mode.', 'success');
+      }
       loadUpdates();
     } else {
       updatesGeneration++; closePortalDialog();
@@ -1457,7 +1476,12 @@
       if (attempt !== adminAttempt) return;
       if (entry.pin_required === false) setAdmin(true, false);
       else adminModalOpen(true);
-    } catch (_) { if (attempt === adminAttempt) adminModalOpen(true); }
+    } catch (_) {
+      if (attempt === adminAttempt) {
+        adminModalOpen(true);
+        window.showNoesisToast('Could not check whether a PIN is required.', 'error');
+      }
+    }
     finally { adminBusy = false; }
   }
   adminForm.addEventListener('submit', async event => {
@@ -1481,7 +1505,13 @@
       const request = attendanceRequest; attendanceRequest = null;
       adminModalOpen(false, false);
       if (request) request.resolve(true); else setAdmin(true);
-    } catch (error) { if (attempt === adminAttempt) { adminFeedback.textContent = error.message === 'refused' ? 'PIN not accepted' : 'Admin Mode is unavailable. Please try again.'; adminInput.focus(); } }
+    } catch (error) {
+      if (attempt === adminAttempt) {
+        adminFeedback.textContent = error.message === 'refused' ? 'PIN not accepted' : 'Admin Mode is unavailable. Please try again.';
+        window.showNoesisToast(adminFeedback.textContent, 'error');
+        adminInput.focus();
+      }
+    }
     finally { body.pin = ''; adminInput.value = ''; adminBusy = false; }
   });
   let changing = false;
@@ -1527,6 +1557,7 @@
       input.after(slot);
     }
     slot.textContent = message; slot.hidden = false;
+    window.showNoesisToast(message, 'error');
   }
   async function change(slug, method, body) {
     if (!admin() || changing) return;
@@ -1549,7 +1580,10 @@
       if (method === 'DELETE') { feedback.textContent = 'Your portal could not be changed. Please try again.'; window.showNoesisToast(feedback.textContent, 'error'); }
       else {
         feedback.textContent = '';
-        if (!current()) return;
+        if (!current()) {
+          window.showNoesisToast('Could not save the portal.', 'error');
+          return;
+        }
         const receipt = failure.receipt || {};
         const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
         if (signal === 'caduceus-portals-slug-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
@@ -1614,7 +1648,13 @@
       if (event.target.closest('[data-noesis-headless-reload]')) window.location.reload();
       return;
     }
-    if (event.target.closest('[data-admin-button]')) { if (admin()) setAdmin(false); else enterAdmin(); return; }
+    if (event.target.closest('[data-admin-button]')) {
+      if (admin()) {
+        setAdmin(false);
+        window.showNoesisToast('Exited Admin Mode.', 'info');
+      } else enterAdmin();
+      return;
+    }
     if (event.target.closest('.assistant-status[data-state="warn"] [data-assistant-si]')) {
       if (admin()) selectTab('si'); else enterAdmin();
       return;

@@ -35,7 +35,12 @@
             const value = await response.json(); if (!response.ok || value.ok === false || value.converged === false) failed = true;
           } catch (_) { failed = true; }
           busy = false;
-          if (admin() && generation === epoch) { await refresh(); feedback.textContent = failed ? 'Bluetooth could not be changed.' : ''; }
+          if (admin() && generation === epoch) {
+            window.showNoesisToast(failed ? 'Bluetooth could not be changed.' : (enabled ? 'Bluetooth turned on.' : 'Bluetooth turned off.'),
+              failed ? 'error' : 'success');
+            await refresh();
+            feedback.textContent = failed ? 'Bluetooth could not be changed.' : '';
+          }
         });
         rows.append(row);
       }

@@ -217,10 +217,21 @@
     const data = receipt ?? {};
     return {ok: response.ok && data.ok === true && data.converged !== false, data, lapsed};
   }
+  const actionCopy = {
+    health: ['Checking drive health…', 'Drive health check finished.'],
+    unlock: ['Unlocking the drive…', 'Drive unlocked.'],
+    eject: ['Ejecting the drive…', 'Drive ejected.'],
+    'drive-eject': ['Ejecting the drive…', 'Drive ejected.'],
+    open: ['Opening the drive…', 'Drive opened.'],
+    sync: ['Starting backup drive sync…', 'Backup drive sync request accepted.'],
+    format: ['Formatting the backup drive…', 'Backup drive formatted.'],
+    wipe: ['Wiping the drive…', 'Drive wiped.'],
+  };
   async function action(name, body, unlockDialog = null) {
     const row = current(); if (!row || busy || !active) return;
     const token = epoch, startingCensus = census;
     busy = true; busyAction = name; drawSheet(); result('Working…');
+    window.showNoesisToast(actionCopy[name][0], 'info');
     const unlockSubmit = unlockDialog?.querySelector('[data-drive-unlock-submit]');
     if (unlockDialog) setLoading(unlockSubmit, true);
     let reply;
@@ -236,16 +247,22 @@
         if (reply.ok) {
           closeDialog(unlockDialog); child = null;
           result('Request completed. Refreshing drive state.');
+          window.showNoesisToast(actionCopy[name][1], 'success');
         } else {
           feedback.textContent = reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
             : signal === 'backup-drive-passphrase-wrong' ? 'That password did not unlock this drive.'
               : signal === 'backup-drive-passphrase-required' ? 'Enter the drive passphrase.'
                 : 'The drive could not be unlocked. Try again.';
+          window.showNoesisToast(feedback.textContent, 'error');
           input.focus();
         }
         return;
       }
       if (name === 'health' && reply.ok) {
+        const status = reply.data.status;
+        window.showNoesisToast(status === 'passed' ? actionCopy.health[1] :
+          status === 'failed' ? 'The drive failed its SMART health check.' : 'The SMART result was unavailable.',
+          status === 'passed' ? 'success' : 'error');
         row.lastHealth = reply.data;
         if (census === startingCensus && census?.devices?.includes(row)) {
           // Do not let a census requested before this receipt overwrite it.
@@ -261,10 +278,20 @@
       }
       if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
-      } else result(reply.ok ? 'Request completed. Refreshing drive state.'
-        : reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
-          : 'The request did not complete. Check the drive and try again.');
-    } catch (_) { if (token === epoch) result('The request could not be completed.'); }
+        window.showNoesisToast('Enter the drive passphrase to unlock it.', 'info');
+      } else {
+        const failure = reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : 'The request did not complete. Check the drive and try again.';
+        result(reply.ok ? 'Request completed. Refreshing drive state.' : failure);
+        window.showNoesisToast(reply.ok ? actionCopy[name][1] : failure, reply.ok ? 'success' : 'error');
+      }
+    } catch (_) {
+      if (token === epoch) {
+        const message = 'The drive request could not be completed.';
+        result(message);
+        window.showNoesisToast(message, 'error');
+      }
+    }
     finally {
       busy = false; busyAction = null;
       if (unlockDialog?.open) setLoading(unlockSubmit, false);
@@ -284,6 +311,7 @@
       input.value = '';
       if (!phrase) {
         text(dialog, '[data-drive-unlock-feedback]', 'Enter the drive passphrase.');
+        window.showNoesisToast('Enter the drive passphrase.', 'error');
         input.focus();
         phrase = '';
         return;
@@ -318,33 +346,50 @@
       if (typed !== selectedName || !phrase) {
         phrase = '';
         text(dialog, '[data-drive-confirm-feedback]', 'Enter the exact device name and Appliance Skeleton Key.');
+        window.showNoesisToast('Enter the exact device name and Appliance Skeleton Key.', 'error');
         if (typed !== selectedName) dialog.querySelector('[data-drive-confirm-name]').focus(); else input.focus();
         return;
       }
       busy = true; busyAction = name; drawSheet(); setLoading(submit, true); dialog.setAttribute('aria-busy', 'true');
       text(dialog, '[data-drive-confirm-feedback]', 'Checking…');
+      window.showNoesisToast('Checking the drive and key…', 'info');
       try {
         const verified = await post('/api/v1/storage/vault/skeleton/verify', {passphrase: phrase});
         if (token !== epoch || child !== dialog || !active) return;
         if (!verified.ok || verified.data.matched !== true) {
           text(dialog, '[data-drive-confirm-feedback]', verified.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
             : 'The Appliance Skeleton Key did not match or could not be verified.');
+            window.showNoesisToast('Could not verify the Appliance Skeleton Key.', 'error');
           input.focus();
           return;
         }
         if (!await readCensus() || token !== epoch || child !== dialog || !current() || current().name !== selectedName || !safeToErase(current())) {
           text(dialog, '[data-drive-confirm-feedback]', 'Drive state changed or is unavailable; action cancelled.');
+          if (token === epoch && child === dialog && dialog.open) window.showNoesisToast('Drive state changed or is unavailable. No erase request was sent.', 'error');
           return;
         }
         const payload = name === 'format' ? {device: `/dev/${selectedName}`, confirmErase: true, skeletonPassphrase: phrase}
           : {device: `/dev/${selectedName}`};
+        window.showNoesisToast(actionCopy[name][0], 'info');
         const reply = await post(`/api/v1/storage/${name === 'wipe' ? 'disk/wipe' : 'backup/drive/format'}`, payload);
         if (token === epoch && child === dialog && dialog.open) {
-          if (reply.ok) { closeDialog(dialog); child = null; result('Request completed. Refreshing drive state.'); }
-          else text(dialog, '[data-drive-confirm-feedback]', reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
-            : 'The request did not complete. Check the drive and try again.');
+          if (reply.ok) {
+            closeDialog(dialog); child = null; result('Request completed. Refreshing drive state.');
+            window.showNoesisToast(actionCopy[name][1], 'success');
+          } else {
+            const message = reply.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+              : 'The request did not complete. Check the drive and try again.';
+            text(dialog, '[data-drive-confirm-feedback]', message);
+            window.showNoesisToast(message, 'error');
+          }
         }
-      } catch (_) { if (token === epoch) text(dialog, '[data-drive-confirm-feedback]', 'The request could not be completed.'); }
+      } catch (_) {
+        if (token === epoch && child === dialog && dialog.open) {
+          const message = 'The drive request could not be completed.';
+          text(dialog, '[data-drive-confirm-feedback]', message);
+          window.showNoesisToast(message, 'error');
+        }
+      }
       finally {
         phrase = ''; input.value = '';
         busy = false; busyAction = null;

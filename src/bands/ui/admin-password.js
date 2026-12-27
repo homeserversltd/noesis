@@ -86,13 +86,18 @@
       });
       const value = await response.json();
       if (!stillOpen()) return;
-      if (response.ok && value?.ok === true) {
+      if (response.ok && value?.ok === true && value.converged !== false) {
         feedback.textContent = value.changed === false ? 'Admin password was not changed.' : 'Admin password updated.';
+        window.showNoesisToast(feedback.textContent, value.changed === false ? 'info' : 'success');
       } else {
         feedback.textContent = unconfirmed;
+        window.showNoesisToast(feedback.textContent, 'error');
       }
     } catch (_) {
-      if (stillOpen()) feedback.textContent = unconfirmed;
+      if (stillOpen()) {
+        feedback.textContent = unconfirmed;
+        window.showNoesisToast(feedback.textContent, 'error');
+      }
     } finally {
       requestBody = '';
       clearPasswords();

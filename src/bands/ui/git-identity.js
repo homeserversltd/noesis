@@ -75,13 +75,12 @@
       });
       const value = await response.json();
       const saved = accepted(response, value);
-      if (saved) {
-        try { window.showNoesisToast?.('Git identity saved.', 'success'); } catch (_) { /* Toasts are optional feedback. */ }
-      }
+      window.showNoesisToast(saved ? 'Git identity saved.' : 'Could not save Git identity.', saved ? 'success' : 'error');
       if (!current(turn)) return;
       feedback.textContent = saved ? 'Saved' : 'Could not save Git identity.';
     } catch (_) {
       if (current(turn)) feedback.textContent = 'Could not save Git identity.';
+      window.showNoesisToast('Could not save Git identity.', 'error');
     } finally {
       saving = false;
       if (current(turn)) disableEditing(false);

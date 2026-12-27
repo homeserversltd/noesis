@@ -376,10 +376,13 @@
   };
   async function unlockDrive(body, withPassphrase) {
     if (!unlockDevice || !viewActive() || busy) {
-      modalStatus.textContent = 'Select a backup drive and try again.'; return;
+      modalStatus.textContent = 'Select a backup drive and try again.';
+      window.showNoesisToast(modalStatus.textContent, 'error');
+      return;
     }
     const turn = generation, device = unlockDevice;
     busy = true; if (liveCard) displayDrive(liveCard);
+    window.showNoesisToast('Unlocking the backup drive…', 'info');
     let receipt = null, succeeded = false, lapsed = false;
     try {
       const result = await attendedReceipt('/backups/drive/unlock', body);
@@ -392,14 +395,18 @@
     if (turn === generation && viewActive() && driveModal.open) {
       const stands = observed.card?.present === true && observed.verify?.legit === true &&
         observed.verify.device === device;
-      if (stands) { passphraseBox.hidden = true; modalStatus.textContent = 'Backup drive ready.'; }
-      else if (!withPassphrase && receipt?.firstMissingSignal === 'backup-drive-passphrase-required') {
+      if (stands) {
+        passphraseBox.hidden = true; modalStatus.textContent = 'Backup drive ready.';
+        window.showNoesisToast(modalStatus.textContent, 'success');
+      } else if (!withPassphrase && receipt?.firstMissingSignal === 'backup-drive-passphrase-required') {
         passphraseBox.hidden = false; passphraseInput.value = ''; passphraseInput.focus();
         modalStatus.textContent = 'Enter the backup drive password.';
+        window.showNoesisToast(modalStatus.textContent, 'info');
       } else {
         modalStatus.textContent = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : succeeded || !observed.card || !observed.verify ? 'The drive state could not be confirmed. Check again.'
             : messages[receipt?.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
+        window.showNoesisToast(modalStatus.textContent, 'error');
       }
     }
     busy = false; if (liveCard) displayDrive(liveCard);
@@ -408,6 +415,7 @@
     if (!viewActive() || busy) return;
     const turn = generation;
     busy = true; drawModal(); modalStatus.textContent = 'Ejecting…';
+    window.showNoesisToast('Ejecting the backup drive…', 'info');
     let succeeded = false, lapsed = false;
     try {
       const result = await attendedReceipt('/backups/drive/eject', {});
@@ -422,12 +430,14 @@
         ? 'Your Admin Mode session could not be renewed. Try again.'
         : succeeded || !observed.card || !observed.verify
           ? 'The drive state could not be confirmed. Check again.' : 'The drive could not be ejected. Try again.';
+      window.showNoesisToast(modalStatus.textContent, stands ? 'success' : 'error');
     }
     busy = false; if (liveCard) displayDrive(liveCard);
   }
-  function pairFeedback(text) {
+  function pairFeedback(text, kind = 'error') {
     feedback.textContent = text;
     if (driveModal.open) modalStatus.textContent = text;
+    window.showNoesisToast(text, kind);
   }
   async function pairYes(flash) {
     if (!activeId || !viewActive() || busy) { pairFeedback('Choose an available backup-drive request and try again.'); return; }
@@ -435,6 +445,7 @@
     const body = {}; if (selectedDevice) body.device = selectedDevice; if (flash) body.flash = true;
     busy = true;
     let lapsed = false;
+    window.showNoesisToast(flash ? 'Preparing and pairing the backup drive…' : 'Pairing the backup drive…', 'info');
     try {
       const result = await attendedReceipt(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
       const {response, receipt} = result;
@@ -442,7 +453,7 @@
       if (turn !== generation || !viewActive()) return;
       const signal = receipt && ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
-        clearDialogs(); pairFeedback('Your backup drive is paired.'); await refresh();
+        clearDialogs(); pairFeedback('Your backup drive is paired.', 'success'); await refresh();
       } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates) && receipt.candidates.length) {
         choices.replaceChildren();
         receipt.candidates.forEach(item => {
@@ -485,6 +496,7 @@
     if (!pinAck?.checked) {
       pinInput.value = '';
       pinFeedback.textContent = 'Check the box to confirm you understand all data will be permanently erased.';
+      window.showNoesisToast(pinFeedback.textContent, 'error');
       return;
     }
     const turn = generation;
@@ -494,12 +506,20 @@
       const result = await attendedReceipt('/exousia/verify', {pin});
       const {response, receipt: answer} = result;
       if (turn !== generation || !viewActive() || !pinDialog.open) return;
-      if (!response.ok) { pinFeedback.textContent = result.lapsed
-        ? 'Your Admin Mode session could not be renewed. Try again.' : 'PIN verification is unavailable. Try again.'; return; }
-      if (answer?.verified !== true) { pinFeedback.textContent = 'That is not your PIN.'; return; }
+      if (!response.ok || answer?.verified !== true) {
+        pinFeedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+          : !response.ok ? 'PIN verification is unavailable. Try again.' : 'That is not your PIN.';
+        window.showNoesisToast(pinFeedback.textContent, 'error');
+        return;
+      }
       closeDialog(pinDialog); busy = false;
       await pairYes(true);
-    } catch (_) { if (turn === generation) pinFeedback.textContent = 'PIN verification is unavailable. Try again.'; }
+    } catch (_) {
+      if (turn === generation && pinDialog.open) {
+        pinFeedback.textContent = 'PIN verification is unavailable. Try again.';
+        window.showNoesisToast(pinFeedback.textContent, 'error');
+      }
+    }
     finally { pin = ''; pinInput.value = ''; busy = false; if (pinAck) pinAck.checked = false; syncPinSubmit(); }
   });
 
@@ -765,12 +785,14 @@
       typedPath.hidden = path === '';
       line(typedMessage, message, ok ? 'line' : 'refusal');
       typedResult.hidden = false;
+      window.showNoesisToast(ok ? message : 'Could not add that folder. Check its path and try again.', ok ? 'success' : 'error');
     }
     addForm.addEventListener('submit', async event => {
       event.preventDefault();
       if (!inView() || !draft || addPath.disabled) return;
       const editing = draft, input = pathInput.value;
       editing.checking = true;
+      window.showNoesisToast('Checking that folder…', 'info');
       clearTypedResult();
       controls();
       try {
@@ -838,6 +860,7 @@
       selectionTurn++;
       controls();
       line(saveFeedback, 'Saving…');
+      window.showNoesisToast('Saving folders for Box Sync…', 'info');
       try {
         const result = await post(selectionPath, {action: 'set', folders: [...editing.folders.values()]});
         if (draft !== editing || !inView()) return;
@@ -846,18 +869,22 @@
         if (folders !== null) {
           selectionTurn++;
           projectSaved(folders); closeChooser(); finished = true;
+          window.showNoesisToast('Box Sync folders saved.', 'success');
         } else if (result.signal === 'box-sync-folders-path-invalid') {
           line(saveFeedback, 'One of these folders cannot be copied. Remove it and try again.', 'refusal');
+          window.showNoesisToast(saveFeedback.textContent, 'error');
         } else {
           selectionTurn++;
           projectSaved(null, result.ok ? readFailed : saveFailed, 'refusal');
           line(saveFeedback, result.forbidden ? renew : saveFailed, 'refusal');
+          window.showNoesisToast(saveFeedback.textContent, 'error');
         }
       } catch (_) {
         if (draft === editing && inView()) {
           homeserverDest.textContent = '';
           selectionTurn++;
           projectSaved(null, saveFailed, 'refusal'); line(saveFeedback, saveFailed, 'refusal');
+          window.showNoesisToast(saveFailed, 'error');
         }
       } finally {
         saving = false; controls();
@@ -887,6 +914,7 @@
       if (!inView() || !linkDialog.open || linking) { linkPin.value = ''; return; }
       if (linkPin.value === '') {
         line(linkFeedback, pinRequired, 'refusal');
+        window.showNoesisToast(pinRequired, 'error');
         linkPin.focus();
         return;
       }
@@ -894,6 +922,7 @@
       let accepted = false;
       linking = true; controls();
       line(linkFeedback, 'Linking…');
+      window.showNoesisToast('Linking Box Sync to HomeServer…', 'info');
       try {
         const pending = post('/api/backups/box-sync/link', {flags: {inlet: {pin: linkPin.value}}});
         linkPin.value = '';
@@ -905,11 +934,16 @@
           linkTurn++;
           clearCopy();
           closeLink();
+          window.showNoesisToast('Box Sync linked to HomeServer.', 'success');
         } else {
           line(linkFeedback, linkFailures.get(result.signal) || (result.forbidden ? renew : linkFailed), 'refusal');
+          window.showNoesisToast(linkFeedback.textContent, 'error');
         }
       } catch (_) {
-        if (inView() && turn === viewTurn && linkDialog.open) line(linkFeedback, linkFailed, 'refusal');
+        if (inView() && turn === viewTurn && linkDialog.open) {
+          line(linkFeedback, linkFailed, 'refusal');
+          window.showNoesisToast(linkFailed, 'error');
+        }
       } finally {
         linking = false; controls(); drawState();
         if (inView()) {
@@ -932,6 +966,7 @@
       const turn = viewTurn;
       copying = true; controls(); drawState();
       showCopy('Copying to HomeServer…');
+      window.showNoesisToast('Copying to HomeServer…', 'info');
       try {
         const result = await post('/api/backups/box-sync/push', {});
         if (turn !== viewTurn || !inView()) return;
@@ -942,8 +977,14 @@
           showCopy(linkFirst, 'refusal');
         } else if (result.signal === 'box-sync-no-folders') showCopy(empty, 'empty');
         else showCopy(result.forbidden ? renew : copyFailures.get(result.signal) || copyUnconfirmed, 'refusal');
+        const copied = result.ok && result.value.outcome === 'ok';
+        window.showNoesisToast(copied ? 'Copied to HomeServer.' : 'Could not copy to HomeServer. See Box Sync for details.',
+          copied ? 'success' : 'error');
       } catch (_) {
-        if (turn === viewTurn && inView()) showCopy(copyUnconfirmed, 'refusal');
+        if (turn === viewTurn && inView()) {
+          showCopy(copyUnconfirmed, 'refusal');
+          window.showNoesisToast(copyUnconfirmed, 'error');
+        }
       } finally {
         copying = false; controls(); drawState();
         if (inView() && turn !== viewTurn) clearCopy();
@@ -978,7 +1019,12 @@
   passphraseForm.addEventListener('submit', event => {
     event.preventDefault();
     let secret = passphraseInput.value; passphraseInput.value = '';
-    if (!driveModal.open || !unlockDevice || busy || !secret) { secret = ''; return; }
+    if (!driveModal.open || !unlockDevice || busy) { secret = ''; return; }
+    if (!secret) {
+      modalStatus.textContent = 'Enter the backup drive password.';
+      window.showNoesisToast(modalStatus.textContent, 'error');
+      return;
+    }
     modalStatus.textContent = 'Unlocking…';
     const body = JSON.stringify({device: unlockDevice, passphrase: secret});
     secret = '';

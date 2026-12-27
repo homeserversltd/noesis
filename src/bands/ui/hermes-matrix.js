@@ -23,9 +23,6 @@
   function setEditable(enabled) {
     controls.forEach(control => { control.disabled = !enabled; });
   }
-  function showToast(message, kind) {
-    try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
-  }
   function showStatus(connection, account, signIn) {
     const labels = [`Chat connection: ${connection}`, `Assistant account: ${account}`, `Saved sign-in: ${signIn}`];
     status.replaceChildren(...labels.map(label => {
@@ -143,15 +140,20 @@
       if (!current(turn)) return;
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         feedback.textContent = 'Matrix settings saved.';
-        showToast('Matrix settings saved.', 'success');
+        window.showNoesisToast('Matrix settings saved.', 'success');
         await readStatus(turn, false);
       } else if (response.status === 423) {
         feedback.textContent = 'Unlock the vault before connecting.';
+        window.showNoesisToast(feedback.textContent, 'error');
       } else {
         feedback.textContent = unconfirmed;
+        window.showNoesisToast(feedback.textContent, 'error');
       }
     } catch (_) {
-      if (current(turn)) feedback.textContent = unconfirmed;
+      if (current(turn)) {
+        feedback.textContent = unconfirmed;
+        window.showNoesisToast(feedback.textContent, 'error');
+      }
     } finally {
       payload = null;
       requestBody = '';

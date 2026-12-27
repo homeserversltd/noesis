@@ -218,6 +218,7 @@
     if (attendance === null) return;
     const turn = generation;
     speedRunning = true; drawSpeed();
+    window.showNoesisToast('Running the internet speed test…', 'info');
     let result;
     try {
       const response = await window.noesisFetchAttended('/indicator-panels/speed-test', () => {
@@ -227,11 +228,14 @@
           headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:'{}'};
       });
       const value = await response.json();
-      if (!response.ok || !['download', 'upload', 'latency'].every(key => typeof value[key] === 'number' && Number.isFinite(value[key]))) throw new Error('unavailable');
+      if (!response.ok || value?.ok === false || value?.converged === false ||
+          !['download', 'upload', 'latency'].every(key => Number.isFinite(value?.[key]))) throw new Error('unavailable');
       result = value;
     } catch (_) { result = 'Speed test could not run. Please try again.'; }
     speedRunning = false;
     if (selected === 'internet' && generation === turn) speedResult = result;
+    const failed = typeof result === 'string';
+    window.showNoesisToast(failed ? result : 'Internet speed test finished.', failed ? 'error' : 'success');
     drawSpeed();
   }
   const boxServices = new Map([
@@ -387,7 +391,9 @@
     if (attendance === null || (resetRequested ? reset.disabled : save.disabled)) return;
     const factor = input.valueAsNumber;
     if (!resetRequested && (!Number.isFinite(factor) || factor < Number(input.min) || factor > Number(input.max) || !input.validity.valid)) {
-      status.textContent = `Enter a factor from ${input.min} to ${input.max}.`; return;
+      status.textContent = `Enter a factor from ${input.min} to ${input.max}.`;
+      window.showNoesisToast(status.textContent, 'error');
+      return;
     }
     const gpu = target === 'gpu';
     const payload = {target};
@@ -397,6 +403,7 @@
     powerWritePending = true;
     syncPowerControls(panel);
     status.textContent = resetRequested ? 'Resetting…' : 'Saving…';
+    window.showNoesisToast(resetRequested ? 'Resetting power calibration…' : 'Saving power calibration…', 'info');
     try {
       const requestPath = resetRequested ? '/power/calibration/reset' : '/power/calibration';
       const requestBody = JSON.stringify(payload);
@@ -407,7 +414,9 @@
           headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body:requestBody};
       });
       const result = await response.json();
-      if (!response.ok || !Number.isFinite(result?.factor) || (gpu && result.target !== 'gpu')) throw new Error('unavailable');
+      if (!response.ok || result?.ok === false || result?.converged === false || !Number.isFinite(result?.factor) ||
+          (gpu && result.target !== 'gpu')) throw new Error('unavailable');
+      window.showNoesisToast(`${gpu ? 'GPU' : 'CPU'} power calibration ${resetRequested ? 'reset' : 'saved'}.`, 'success');
       powerWriteVersion++;
       if (generation === turn) {
         setPowerFactor(input, result.factor);
@@ -449,6 +458,7 @@
       }
       if (selected === 'power-meter') refresh();
     } catch (_) {
+      window.showNoesisToast(failure, 'error');
       if (generation === turn && !panel.querySelector('[data-ui-drilldown-view="settings"]').hidden &&
           document.querySelector('.app')?.dataset.adminMode === 'true') status.textContent = failure;
     }

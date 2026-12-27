@@ -17,9 +17,6 @@
   function attendanceLapsed(response, receipt) {
     return window.noesisIsAttendanceLapsed?.(response.status, receipt) === true;
   }
-  function showToast(message, kind) {
-    try { window.showNoesisToast?.(message, kind); } catch (_) { /* Toasts are optional feedback. */ }
-  }
   function reset() {
     const root = slot.querySelector('[data-keys-modal-root]');
     if (root) window.CrownKeysModal?.reset(root);
@@ -114,15 +111,21 @@
           feedback.textContent = attendanceLapsed(response, receipt)
             ? 'Your Admin Mode session could not be renewed. Try again.'
             : 'The auto-unlock change could not be confirmed. Please try again.';
+          window.showNoesisToast(feedback.textContent, 'error');
         } else if ((response.headers.get('content-type') || '').includes('text/html')) {
           slot.innerHTML = html;
           upgradeNamedAboutInputs();
           feedback.textContent = '';
+          window.showNoesisToast(disable ? 'Vault auto-unlock turned off.' : 'Vault auto-unlock turned on.', 'success');
         } else {
           feedback.textContent = 'The auto-unlock change could not be confirmed. Please try again.';
+          window.showNoesisToast(feedback.textContent, 'error');
         }
       } catch (_) {
-        if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the auto-unlock change.';
+        if (turn === generation && modal.open) {
+          feedback.textContent = 'The box could not confirm the auto-unlock change.';
+          window.showNoesisToast(feedback.textContent, 'error');
+        }
       } finally {
         passphrase = '';
         if (input instanceof HTMLInputElement) input.value = '';
@@ -143,11 +146,16 @@
     let body, secretValue = '';
     if (isDelete) {
       body = { name: form.dataset.keysDeleteName };
-      if (!body.name) return;
+      if (!body.name) {
+        feedback.textContent = 'Choose a key to delete.';
+        window.showNoesisToast(feedback.textContent, 'error');
+        return;
+      }
     } else {
       if (!window.CrownKeysModal?.syncForm(form)) {
         clearPasswords(form);
         feedback.textContent = 'Check the key values and try again.';
+        window.showNoesisToast(feedback.textContent, 'error');
         return;
       }
       secretValue = form.querySelector('[data-keys-secret-primary]').value;
@@ -163,6 +171,7 @@
           secretValue = '';
           window.CrownKeysModal.syncForm(form);
           feedback.textContent = 'Enter your login name and keep your password out of that field.';
+          window.showNoesisToast(feedback.textContent, 'error');
           return;
         }
         // Preserve the existing note that recipe intake reads to find the login email.
@@ -180,6 +189,7 @@
           window.CrownKeysModal?.syncForm(form);
           secretValue = '';
           feedback.textContent = 'Keep the key value out of its name and description.';
+          window.showNoesisToast(feedback.textContent, 'error');
           return;
         }
         body = { name, about, value: secretValue };
@@ -188,6 +198,7 @@
         window.CrownKeysModal?.syncForm(form);
         secretValue = '';
         feedback.textContent = 'Choose a key type and try again.';
+        window.showNoesisToast(feedback.textContent, 'error');
         return;
       }
     }
@@ -202,17 +213,24 @@
       secretValue = '';
       const receipt = await response.json().catch(() => null);
       if (turn !== generation || !modal.open) return;
-      if (!response.ok || receipt?.ok !== true) {
+      if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
         feedback.textContent = attendanceLapsed(response, receipt)
           ? 'Your Admin Mode session could not be renewed. Try again.' : 'The change could not be confirmed. Please try again.';
+        window.showNoesisToast(feedback.textContent, 'error');
         return;
       }
-      showToast(isDelete ? 'Key deleted.' : 'Key saved.', 'success');
+      window.showNoesisToast(isDelete ? 'Key deleted.' : 'Key saved.', 'success');
       const refreshed = await refresh(turn, true);
-      if (modal.open) feedback.textContent = refreshed ? (isDelete ? 'Key deleted.' : 'Key saved.')
-        : 'The change was saved, but the keys could not be refreshed. Try again.';
+      if (turn === generation && modal.open) {
+        feedback.textContent = refreshed ? (isDelete ? 'Key deleted.' : 'Key saved.')
+          : 'The change was saved, but the keys could not be refreshed. Try again.';
+        if (!refreshed) window.showNoesisToast(feedback.textContent, 'error');
+      }
     } catch (_) {
-      if (turn === generation && modal.open) feedback.textContent = 'The box could not confirm the change or refresh the keys.';
+      if (turn === generation && modal.open) {
+        feedback.textContent = 'The box could not confirm the change or refresh the keys.';
+        window.showNoesisToast(feedback.textContent, 'error');
+      }
     } finally {
       secretValue = '';
       clearPasswords(form);

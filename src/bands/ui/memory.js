@@ -295,10 +295,12 @@ ${napFilterInput.value}`;
     button.addEventListener('click', async () => {
       const opening = napOpening;
       if (button.disabled || !currentNapOpening(opening)) return;
-      let feedback = 'Copied to clipboard.';
-      try { await navigator.clipboard.writeText(text()); }
-      catch (_) { feedback = 'Clipboard unavailable. Select and copy the text instead.'; }
-      if (currentNapOpening(opening)) setText(napFilterFeedback, feedback);
+      let copied = false;
+      try { await navigator.clipboard.writeText(text()); copied = true; }
+      catch (_) { /* Clipboard access may be denied by the browser. */ }
+      const message = copied ? 'Copied to clipboard.' : 'Clipboard unavailable. Select and copy the text instead.';
+      if (currentNapOpening(opening)) setText(napFilterFeedback, message);
+      window.showNoesisToast(message, copied ? 'success' : 'error');
     });
   }
   const slotModel = (card, config, slot) => card?.slots?.[slot]?.model ?? config?.value?.slots?.[slot]?.model ?? null;
@@ -646,7 +648,8 @@ ${napFilterInput.value}`;
       onSlotConfirm = async () => {
         const payload = preview();
         if (confirm.disabled) return;
-        const pending = change(`/memory/slot/${slot}`, payload, part('feedback'));
+        const operation = retune ? 'settings' : observed?.model ? 'swap' : 'load';
+        const pending = change(`/memory/slot/${slot}`, payload, part('feedback'), operation);
         preview();
         await pending;
         preview();
@@ -866,17 +869,21 @@ ${napFilterInput.value}`;
     const selected = visit, position = requested;
     kanbanChanging = true; ++assistantTurn; syncKanban(); syncActions();
     setText(kanbanFeedback, 'Saving task board automation…');
+    window.showNoesisToast('Saving task board automation…', 'info');
     try {
       const {value, error} = await memoryAction('/memory/hermes-kanban-manager', 'POST', {position}, attendance,
         'Could not confirm the task board change.', value => value?.ok === true && ['ours', 'theirs', 'none', 'mixed'].includes(kanbanReceipt(value).position));
       if (!active() || selected !== visit) return;
       if (error) {
         setText(kanbanFeedback, sentence({signal: kanbanSignal(value)}, error));
+        window.showNoesisToast('Could not confirm the task board change.', 'error');
       } else {
         const state = kanbanReceipt(value);
         renderKanban(state);
         setText(kanbanFeedback, state.position === position ? 'Task board automation saved.'
           : 'The reported mode differs from your selection. Please check the status.');
+        const confirmed = state.position === position;
+        window.showNoesisToast(kanbanFeedback.textContent, confirmed ? 'success' : 'error');
       }
     } finally {
       ++assistantTurn; kanbanChanging = false; syncKanban(); syncActions();
@@ -896,6 +903,7 @@ ${napFilterInput.value}`;
     ++assistantTurn;
     setBusy(true);
     hermesFeedback.textContent = hermesDialogFeedback.textContent = 'Changing the assistant model…';
+    window.showNoesisToast('Changing the assistant model…', 'info');
     try {
       const {value, error} = await memoryAction('/memory/hermes-local-brain', 'POST',
         {use_local_brain: requested, restart_gateway: restart}, attendance, 'Could not confirm the assistant model change.');
@@ -903,7 +911,10 @@ ${napFilterInput.value}`;
         ? (value?.mutationPerformed === true && value.firstMissingSignal === 'hermes-local-brain-gateway-restart-failed'
           ? 'The model changed, but the assistant could not restart.' : error)
         : (value.gateway_restarted === true ? 'Model changed and the assistant restarted.' : 'Model changed. The assistant was not restarted.');
-      if (active() && visit === selected) hermesFeedback.textContent = hermesDialogFeedback.textContent = message;
+      if (active() && visit === selected) {
+        hermesFeedback.textContent = hermesDialogFeedback.textContent = message;
+        window.showNoesisToast(error ? 'Could not complete the assistant model change. Check the status.' : message, error ? 'error' : 'success');
+      }
       await refresh();
     } finally { ++assistantTurn; setBusy(false); refreshAssistant(); }
   }
@@ -915,6 +926,7 @@ ${napFilterInput.value}`;
     const selected = visit;
     setBusy(true);
     feedback.textContent = 'Unloading everything except Text-to-Text…';
+    window.showNoesisToast('Unloading everything except Text-to-Text…', 'info');
     const cleared = [], messages = [];
     try {
       for (const slot of slots) {
@@ -929,22 +941,35 @@ ${napFilterInput.value}`;
       }
       if (cleared.length) messages.unshift(`Unloaded ${cleared.map(slotLabel).join(', ')}.`);
       await refresh();
-      if (active() && visit === selected) feedback.textContent = messages.join(' ');
+      if (active() && visit === selected) {
+        feedback.textContent = messages.join(' ');
+        const complete = cleared.length === slots.length;
+        window.showNoesisToast(complete ? 'Other memory slots cleared.' : 'Could not clear every memory slot. Check the results.',
+          complete ? 'success' : 'error');
+      }
     } finally { setBusy(false); }
   }
-  async function change(path, payload, report = feedback) {
+  const slotActionCopy = {
+    load: ['Loading the model…', 'Model loaded.'],
+    swap: ['Swapping the model…', 'Model swapped.'],
+    eject: ['Ejecting the model…', 'Model ejected.'],
+    settings: ['Applying slot settings…', 'Slot settings applied.'],
+  };
+  async function change(path, payload, report = feedback, operation = payload.model === null ? 'eject' : 'load') {
     // No action, including eject, may reach Caduceus without a successful GPU card read.
     if (!active() || busy || !current?.card?.ok) return;
     const attendance = window.noesisAttendanceHeaders();
     if (attendance === null) return;
     const selected = visit;
     const fromSheet = saveSheetBody.contains(report);
+    const [action, success] = slotActionCopy[operation];
     if (fromSheet) report.hidden = false;
     const showFeedback = message => {
       report.textContent = message;
       if (fromSheet) feedback.textContent = message;
     };
     setBusy(true); showFeedback('Working…');
+    window.showNoesisToast(action, 'info');
     const unavailable = 'Memory could not be changed. Please try again.';
     let message = '', invalidSettings = false;
     try {
@@ -967,7 +992,11 @@ ${napFilterInput.value}`;
     try {
       // C1 rejects 422 settings before entering the write transaction; leave them editable.
       if (!invalidSettings) await refresh();
-      if (active() && visit === selected) showFeedback(message);
+      if (active() && visit === selected) {
+        showFeedback(message);
+        window.showNoesisToast(message ? (invalidSettings ? 'Check the slot settings and try again.' : unavailable) : success,
+          message ? 'error' : 'success');
+      }
     } finally { setBusy(false); }
   }
   async function setNapAutomatic() {
@@ -982,16 +1011,21 @@ ${napFilterInput.value}`;
     const turn = ++napRead;
     setBusy(true);
     setText(napFeedback, 'Saving your Nap setting…');
+    window.showNoesisToast('Saving automatic Nap…', 'info');
     try {
       const unavailable = "Couldn't confirm the change to automatic Nap. Try again.";
       const {value, error} = await memoryAction('/memory/nap', 'PUT', {enabled}, attendance, unavailable, isNapStatus);
       if (!currentNapOpening(opening) || !showingNap() || turn !== napRead) return;
       if (error) {
         setText(napFeedback, error);
+        window.showNoesisToast('Could not confirm the change to automatic Nap.', 'error');
       } else {
         renderNap(value);
         setText(napFeedback, value.registration === null ? "Automatic Nap isn't set up on this box."
           : napEnabled ? 'Nap runs automatically.' : 'Automatic Nap is paused. You can still run it by hand.');
+        const confirmed = value.registration !== null && napEnabled === enabled;
+        window.showNoesisToast(confirmed ? napFeedback.textContent : 'Could not confirm the change to automatic Nap.',
+          confirmed ? 'success' : 'error');
       }
     } finally {
       finishNapChange(!currentNapOpening(opening) || turn !== napRead);
@@ -1008,9 +1042,14 @@ ${napFilterInput.value}`;
     if (!currentNapOpening(opening) || napFilterView.hidden || napFilterSave.disabled) return;
     let filter;
     try { filter = JSON.parse(napFilterInput.value); }
-    catch (_) { setText(napFilterFeedback, 'This is not valid JSON. Fix the text and try again.'); return; }
+    catch (_) {
+      setText(napFilterFeedback, 'This is not valid JSON. Fix the text and try again.');
+      window.showNoesisToast(napFilterFeedback.textContent, 'error');
+      return;
+    }
     if (!isFilterObject(filter)) {
       setText(napFilterFeedback, 'Enter a JSON object, such as {} for no filter rules.');
+      window.showNoesisToast(napFilterFeedback.textContent, 'error');
       return;
     }
     const attendance = window.noesisAttendanceHeaders();
@@ -1019,6 +1058,7 @@ ${napFilterInput.value}`;
     napChanging = true;
     setBusy(true);
     setText(napFilterFeedback, 'Saving filter rules…');
+    window.showNoesisToast('Saving Nap filter rules…', 'info');
     try {
       const unavailable = 'Could not confirm the filter was saved. Please try again.';
       const {value, error, status} = await memoryAction('/memory/nap', 'PUT',
@@ -1027,16 +1067,19 @@ ${napFilterInput.value}`;
       if (!currentNapOpening(opening)) return;
       if (!showingNap() || turn !== napRead) {
         setText(napFilterFeedback, 'Could not confirm the save. Your draft has been kept.');
+        window.showNoesisToast(napFilterFeedback.textContent, 'error');
         return;
       }
       if (error) {
         setText(napFilterFeedback, status === 422
           ? 'Use lists of non-empty strings for text and source rules, and a whole number above zero for max_batch.'
           : error);
+        window.showNoesisToast(status === 422 ? 'Check the Nap filter rules and try again.' : unavailable, 'error');
       } else {
         renderNap(value);
         renderNapFilter(value.filter);
         setText(napFilterFeedback, value.filter === null ? 'Filter cleared.' : 'Filter rules saved.');
+        window.showNoesisToast(napFilterFeedback.textContent, 'success');
       }
     } finally {
       finishNapChange(!currentNapOpening(opening) || turn !== napRead);
@@ -1049,12 +1092,14 @@ ${napFilterInput.value}`;
     if (attendance === null) return;
     setBusy(true);
     napFeedback.textContent = 'Running Nap…';
+    window.showNoesisToast('Running Nap…', 'info');
     try {
       const {value, error} = await memoryAction('/memory/nap', 'POST', {payload:{}}, attendance, 'Could not confirm the Nap result.');
       if (currentNapOpening(opening) && showingNap()) {
         const {judged, folded, stale} = value || {};
         napFeedback.textContent = error || ([judged, folded, stale].every(Number.isInteger)
           ? `Nap finished: checked ${judged} memories and set aside ${folded} repeats and ${stale} out-of-date ones. Nothing was deleted.` : 'Nap finished.');
+        window.showNoesisToast(error ? 'Could not confirm the Nap result.' : 'Nap finished.', error ? 'error' : 'success');
       }
     } finally { setBusy(false); }
     refreshNap();
