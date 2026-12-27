@@ -45,7 +45,7 @@ pub(super) async fn portal_image(Path(filename): Path<String>, headers: HeaderMa
     embedded_asset(mime, bytes, &headers)
 }
 
-fn embedded_asset(mime: &'static str, bytes: &'static [u8], headers: &HeaderMap) -> Response {
+pub(super) fn embedded_asset(mime: &'static str, bytes: &'static [u8], headers: &HeaderMap) -> Response {
     use axum::http::HeaderValue;
     use std::{
         collections::HashMap,

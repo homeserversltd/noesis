@@ -87,15 +87,15 @@ pub fn router(machine: Arc<Machine>) -> Router {
             backup_post(&machine, caduceus::BACKUP_BOX_SYNC_LINK, &headers, body).await
         }))
         .route("/api/backups/box-sync/last-copy", get(backup_last_copy))
-        .route("/static/backups.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../ui/backups.js"))
+        .route("/static/backups.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/backups.js").as_bytes(), &headers)
         }))
-        .route("/static/drives.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], ui::DRIVES_JS)
+        .route("/static/drives.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", ui::DRIVES_JS.as_bytes(), &headers)
         }))
         .route(gate::VAULT_UNLOCK_PATH, post(vault_unlock))
-        .route("/static/vault.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../ui/vault.js"))
+        .route("/static/vault.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/vault.js").as_bytes(), &headers)
         }))
         .route("/state", get(state)).route("/events", get(events))
         .route("/indicator-panels", get(indicator_panels))
@@ -179,20 +179,20 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/exousia/verify", post(crate::notifications::verify))
         .route("/api/portals/images/{*filename}", get(portal_image))
         .route("/static/{*asset}", get(asset))
-        .route("/static/app.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], ui::APP_JS)
+        .route("/static/app.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", ui::APP_JS.as_bytes(), &headers)
         }))
-        .route("/static/app.css", get(|| async {
-            ([(header::CONTENT_TYPE, "text/css; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../../../static/app.css"))
+        .route("/static/app.css", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/css; charset=utf-8", include_str!("../../../static/app.css").as_bytes(), &headers)
         }))
-        .route("/static/restart.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../ui/restart.js"))
+        .route("/static/restart.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/restart.js").as_bytes(), &headers)
         }))
-        .route("/static/git-identity.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../ui/git-identity.js"))
+        .route("/static/git-identity.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/git-identity.js").as_bytes(), &headers)
         }))
-        .route("/static/hermes-matrix.js", get(|| async {
-            ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8"), (header::CACHE_CONTROL, "no-cache")], include_str!("../ui/hermes-matrix.js"))
+        .route("/static/hermes-matrix.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/hermes-matrix.js").as_bytes(), &headers)
         }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)

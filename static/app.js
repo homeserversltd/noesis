@@ -36,20 +36,25 @@
     const kept = child => child.hasAttribute('data-bind-keep') || child.hasAttribute('data-bind-tail');
     const existing = new Map();
     const stale = new Set();
+    const unkeyed = [];
     for (const child of children) {
       if (child === mold) continue;
       if (kept(child)) { visit(child); continue; }
       stale.add(child);
       const key = child.dataset.bindItem;
       if (key && !existing.has(key)) existing.set(key, child);
+      else unkeyed.push(child);
     }
     const ordered = [];
     const seen = new Set();
+    let unkeyedIndex = 0;
     if (Array.isArray(rows)) for (const row of rows) {
-      const key = resolve(row, node.dataset.bindKey);
-      if (typeof key !== 'string' || !key || seen.has(key)) continue;
-      seen.add(key);
-      const child = existing.get(key) ?? mold.content.firstElementChild.cloneNode(true);
+      const value = resolve(row, node.dataset.bindKey);
+      const key = typeof value === 'string' && value && !seen.has(value) ? value : null;
+      if (key !== null) seen.add(key);
+      // A legacy row without a unique key still projects, by position.
+      const prior = key === null ? unkeyed[unkeyedIndex++] : existing.get(key);
+      const child = prior ?? mold.content.firstElementChild.cloneNode(true);
       stale.delete(child);
       setAttr(child, 'data-bind-item', key);
       project({children: [child]}, row);
