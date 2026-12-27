@@ -290,7 +290,7 @@
       if (changed || seen) {
         const times = document.createElement('small');
         times.className = 'muted';
-        times.textContent = [changed && `Changed by HomeServer ${changed}`, seen && `Seen here ${seen}`].filter(Boolean).join(' · ');
+        times.textContent = [changed && `Updated ${changed}`, seen && `Seen here ${seen}`].filter(Boolean).join(' · ');
         path.after(times);
       }
       const sentence = card.querySelector('.ui-update-card__sentence');
