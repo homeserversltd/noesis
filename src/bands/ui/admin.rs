@@ -131,6 +131,9 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                             div data-admin-password-open {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
                             }
+                            div data-admin-pin-change-open {
+                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(change_admin_pin_dialog_id()), ..Button::new("Change Admin PIN") })
+                            }
                             div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Git Identity") }) }
                         }
                         div {
@@ -194,6 +197,40 @@ pub(super) fn admin_password_dialog() -> Markup {
         (actions)
     }, ..Form::default() };
     Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium, form.render())
+        .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
+}
+
+fn change_admin_pin_dialog_id() -> DialogId {
+    DialogId::new("noesis-change-admin-pin").expect("static dialog id")
+}
+
+pub(super) fn change_admin_pin_dialog() -> Markup {
+    let row = |label: &str, name: &str| SettingRow {
+        label: label.into(),
+        field: Some(SettingField { name: name.into(), maxlength: Some(512), new_password: false, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut confirm = row("Confirm New PIN", "confirm_pin");
+    confirm.seats = SettingRowSeats {
+        status: vec![marker("data-admin-pin-match")],
+        feedback: vec![marker("data-admin-pin-feedback")],
+    };
+    let rows = SettingRows { label: "Change Admin PIN fields".into(), rows: vec![
+        row("Current PIN", "current_pin"),
+        row("New PIN", "new_pin"),
+        confirm,
+    ] };
+    let note = Paragraph { text: "Changes your household Admin PIN for entering Admin Mode on this box. This is separate from your Admin Password, encrypted vault unlock passphrase, and the Appliance Skeleton Key sticker on the box.".into() };
+    let mut actions = ActionRow::new(
+        Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
+        Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Change PIN") },
+    );
+    actions.seats.confirm.push(marker("data-admin-pin-submit"));
+    let form = Form { method_post: true, action: Some("/admin-pin".into()), autocomplete: Some("off".into()), body: html! {
+        div data-dialog-form-fields { (note) (rows) }
+        (actions)
+    }, ..Form::default() };
+    Dialog::new(change_admin_pin_dialog_id(), "Change Admin PIN", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 

@@ -159,6 +159,114 @@ pub(super) async fn admin_password_write(
     refuse(reply.status, "admin-password-refused")
 }
 
+#[derive(serde::Deserialize)]
+struct AdminPinInput {
+    #[serde(rename = "currentPin", alias = "current_pin")]
+    current_pin: caduceus::Secret,
+    #[serde(rename = "newPin", alias = "new_pin")]
+    new_pin: caduceus::Secret,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminPinReceipt {
+    ok: bool,
+    code: Option<caduceus::Secret>,
+    first_missing_signal: Option<caduceus::Secret>,
+}
+
+pub(super) async fn admin_pin_write(
+    State(machine): State<Arc<Machine>>,
+    headers: HeaderMap,
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> Response {
+    let respond = |status, value| (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response();
+    let refuse = |status, signal: &'static str| respond(status, json!({"ok":false,"firstMissingSignal":signal,"signal":signal}));
+    if !mutation_allowed(&headers) {
+        return refuse(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    if headers.get("x-noesis-admin-mode").is_none_or(|mode| mode != "1") {
+        return refuse(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+    }
+    let Some(attendance) = headers.get("x-caduceus-attendance").and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 512) else {
+        return refuse(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+    };
+    let Some(document_id) = headers.get("x-caduceus-document").and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 512) else {
+        return refuse(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+    };
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return refuse(rejection.status(), "admin-pin-request-invalid"),
+    };
+    let input = caduceus::Secret::from_json_object::<AdminPinInput>(&body);
+    drop(body);
+    let Some(input) = input else {
+        return refuse(StatusCode::BAD_REQUEST, "admin-pin-fields-required");
+    };
+    let current_pin = input.current_pin.as_str();
+    let new_pin = input.new_pin.as_str();
+    if current_pin.is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "exousia-pin-required");
+    }
+    if new_pin.is_empty() {
+        return refuse(StatusCode::BAD_REQUEST, "exousia-pin-new-required");
+    }
+    if current_pin.len() > 512 || new_pin.len() > 512 {
+        return refuse(StatusCode::BAD_REQUEST, "admin-pin-invalid");
+    }
+
+    let capacity = 6 * (attendance.len() + 2 * document_id.len() + current_pin.len() + new_pin.len()) + 160;
+    let payload = caduceus::Secret::json(&BTreeMap::from([
+        ("attendance", attendance),
+        ("documentId", document_id),
+        ("documentIncarnation", document_id),
+        ("currentPin", current_pin),
+        ("newPin", new_pin),
+    ]), capacity);
+    drop(input);
+    let started = std::time::Instant::now();
+    let Ok(reply) = machine.client.post_secret(caduceus::ADMIN_PIN_CHANGE, payload, &headers).await else {
+        eprintln!("noesis who=owner verb=POST target=admin-pin outcome=unavailable http_status=503 duration_ms={} signal=admin-pin-unavailable", started.elapsed().as_millis());
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, "admin-pin-unavailable");
+    };
+    let bytes = caduceus::Secret(reply.bytes);
+    let receipt = serde_json::from_slice::<AdminPinReceipt>(bytes.as_ref()).ok();
+    if receipt.as_ref().is_some_and(|value| reply.status.is_success() && value.ok) {
+        eprintln!("noesis who=owner verb=POST target=admin-pin outcome=accepted http_status={} duration_ms={} signal=none", reply.status.as_u16(), started.elapsed().as_millis());
+        return respond(reply.status, json!({"ok":true,"firstMissingSignal":"none"}));
+    }
+
+    // Project only fixed schema signal words; never echo upstream text or PIN bytes.
+    let raw_signal = receipt.as_ref()
+        .and_then(|value| value.first_missing_signal.as_ref().or(value.code.as_ref()))
+        .map(caduceus::Secret::as_ref)
+        .filter(|s| !s.is_empty() && *s != b"none");
+    let (status, signal) = match raw_signal {
+        Some(b"exousia-pin-wrong") => (StatusCode::UNAUTHORIZED, "exousia-pin-wrong"),
+        Some(b"exousia-pin-new-required") => (StatusCode::BAD_REQUEST, "exousia-pin-new-required"),
+        Some(b"exousia-pin-required") => (StatusCode::BAD_REQUEST, "exousia-pin-required"),
+        Some(b"caduceus-attendance-not-current") => (
+            if reply.status == StatusCode::UNAUTHORIZED { reply.status } else { StatusCode::FORBIDDEN },
+            "caduceus-attendance-not-current",
+        ),
+        Some(b"caduceus-attendance-document-incarnation-mismatch") => (StatusCode::FORBIDDEN, "caduceus-attendance-document-incarnation-mismatch"),
+        Some(b"caduceus-attendance-documentId-missing"
+            | b"caduceus-attendance-documentIncarnation-missing"
+            | b"caduceus-attendance-attendance-missing") => (StatusCode::FORBIDDEN, "noesis-admin-attendance-required"),
+        Some(b"exousia-pin-not-yet-provisioned") => (StatusCode::CONFLICT, "exousia-pin-not-yet-provisioned"),
+        Some(b"exousia-config-unreadable") => (StatusCode::SERVICE_UNAVAILABLE, "exousia-config-unreadable"),
+        Some(b"caduceus-attendance-unavailable") => (StatusCode::SERVICE_UNAVAILABLE, "caduceus-attendance-unavailable"),
+        Some(b"caduceus-attendance-change-failed") => (StatusCode::INTERNAL_SERVER_ERROR, "caduceus-attendance-change-failed"),
+        Some(b"caduceus-blocking-task-join-failed") => (StatusCode::INTERNAL_SERVER_ERROR, "caduceus-blocking-task-join-failed"),
+        _ if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => (reply.status, "noesis-admin-attendance-required"),
+        _ if reply.status == StatusCode::LOCKED => (reply.status, "face-stage-vault"),
+        _ if reply.status.is_redirection() || (reply.status.is_success() && receipt.is_none()) => (StatusCode::BAD_GATEWAY, "admin-pin-reply-invalid"),
+        _ => (if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY }, "admin-pin-refused"),
+    };
+    eprintln!("noesis who=owner verb=POST target=admin-pin outcome=refused http_status={} duration_ms={} signal={signal}", status.as_u16(), started.elapsed().as_millis());
+    refuse(status, signal)
+}
+
 pub(super) async fn hermes_matrix_explain(State(machine): State<Arc<Machine>>) -> Response {
     let url = manual_page_url(&machine, "homesi/matrix.md").await;
     page(ui::hermes_matrix_explain_fragment(Some(url.as_deref())), StatusCode::OK)

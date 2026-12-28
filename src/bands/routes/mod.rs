@@ -44,7 +44,7 @@ use memory::{
 };
 use admin::{
     pin_required_write, git_identity_read, git_identity_write, hermes_matrix_read,
-    hermes_matrix_connect, admin_password_write, hermes_matrix_explain,
+    hermes_matrix_connect, admin_password_write, admin_pin_write, hermes_matrix_explain,
 };
 use network::{
     wifi_read, wifi_status, wifi_saved, wifi_scan, wifi_connect, wifi_disconnect, wifi_forget,
@@ -164,6 +164,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
         .route("/hermes-matrix", get(hermes_matrix_read).post(hermes_matrix_connect))
         .route("/admin-password", post(admin_password_write))
+        .route("/admin-pin", post(admin_pin_write))
         .route("/sunshine/status", post(sunshine::proxy))
         .route("/sunshine/pair", post(sunshine::proxy))
         .route("/sunshine/unpair", post(sunshine::proxy))
@@ -194,6 +195,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/static/git-identity.js", get(|headers: HeaderMap| async move {
             shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/git-identity.js").as_bytes(), &headers)
+        }))
+        .route("/static/admin-pin.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/admin-pin.js").as_bytes(), &headers)
         }))
         .route("/static/hermes-matrix.js", get(|headers: HeaderMap| async move {
             shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/hermes-matrix.js").as_bytes(), &headers)

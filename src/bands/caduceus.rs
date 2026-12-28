@@ -68,6 +68,7 @@ pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
+pub const ADMIN_PIN_CHANGE: &str = "/api/v1/appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance";
 pub const ATTENDANCE_LIMIT: &str = "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds";
 pub const VAULT_UNLOCK_NAMED: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
 pub const VAULT_AUTO_UNLOCK: &str = "/api/v1/storage/vault-unlock/set-vault-auto-unlock-posture-on-or-off";
@@ -264,6 +265,7 @@ fn request_timeout(path: &str) -> Duration {
         BACKUP_DRIVE_SYNC => 305,
         KEYMAN_SECRET_DELETE => 62,
         ADMIN_PASSWORD => 310,
+        ADMIN_PIN_CHANGE => 15,
         // Sunshine status can check service activity and make two sequential local HTTPS reads.
         HERMES_MATRIX_READ | SUNSHINE_STATUS | SUNSHINE_PAIR | SUNSHINE_UNPAIR => 15,
         HERMES_MATRIX_CONNECT => 240,

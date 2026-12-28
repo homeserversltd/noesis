@@ -12,7 +12,7 @@ use super::indicators::{indicator_dialog, indicator, notifications_indicator};
 use super::secrets::secrets_dialog;
 use super::portals::{add_portal_dialog, portals_gate, portal};
 use super::admin::{
-    git_identity_dialog, admin_tabs, admin_password_dialog, wifi_dialog, hermes_matrix_dialog, sunshine_dialog,
+    git_identity_dialog, admin_tabs, admin_password_dialog, change_admin_pin_dialog, wifi_dialog, hermes_matrix_dialog, sunshine_dialog,
 };
 use super::memory::memory_panel;
 use super::updates::update_modals;
@@ -77,6 +77,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             script src="/static/app.js" defer {}
             script src="/static/restart.js" defer {}
             script src="/static/git-identity.js" defer {}
+            script src="/static/admin-pin.js" defer {}
             script src="/static/hermes-matrix.js" defer {}
             script src="/static/sunshine.js" defer {}
             script src="/static/backups.js" defer {}
@@ -157,6 +158,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 (secrets_dialog())
                 (git_identity_dialog())
                 (admin_password_dialog())
+                (change_admin_pin_dialog())
                 (hermes_matrix_dialog())
                 (wifi_dialog())
                 (sunshine_dialog())

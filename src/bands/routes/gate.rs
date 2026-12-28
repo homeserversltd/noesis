@@ -68,6 +68,23 @@ pub(super) async fn stage_guard(State(machine): State<Arc<Machine>>, request: Re
         }
         // Only Caduceus validates the attendance token against its document.
     }
+    if request.method() == Method::POST && path == "/admin-pin" {
+        let headers = request.headers();
+        if !mutation_allowed(headers) {
+            return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+        }
+        if headers.get("x-noesis-admin-mode").is_none_or(|mode| mode != "1") {
+            return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+        }
+        let attended = ["x-caduceus-attendance", "x-caduceus-document"].into_iter().all(|name| {
+            headers.get(name).and_then(|value| value.to_str().ok())
+                .is_some_and(|value| !value.is_empty() && value.len() <= 512)
+        });
+        if !attended {
+            return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+        }
+        // Only Caduceus validates the attendance token against its document.
+    }
     // These handlers validate locally before any vault stage check.
     if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/hermes-matrix") {
         return next.run(request).await;
