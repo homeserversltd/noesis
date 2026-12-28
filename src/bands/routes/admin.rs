@@ -45,6 +45,44 @@ pub(super) async fn hermes_matrix_read(State(machine): State<Arc<Machine>>) -> R
     hermes_matrix_reply(machine.client.post_read_reply(caduceus::HERMES_MATRIX_READ, None).await)
 }
 
+#[derive(serde::Deserialize)]
+struct HermesMatrixConnectInput {
+    homeserver: Option<String>,
+    #[serde(default, deserialize_with = "caduceus::Secret::present_string")]
+    bot_username: Option<caduceus::Secret>,
+    #[serde(default, deserialize_with = "caduceus::Secret::present_string")]
+    bot_password: Option<caduceus::Secret>,
+    #[serde(default, deserialize_with = "caduceus::Secret::present_string")]
+    access_token: Option<caduceus::Secret>,
+    allowed_users: Option<String>,
+    allow_all_users: Option<bool>,
+}
+
+#[derive(serde::Serialize)]
+struct HermesMatrixConnectPayload<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    homeserver: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot_username: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot_password: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    access_token: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allowed_users: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allow_all_users: Option<bool>,
+}
+
+#[derive(serde::Deserialize)]
+struct HermesMatrixConnectReceipt {
+    ok: bool,
+    converged: Option<bool>,
+    #[serde(rename = "firstMissingSignal", alias = "first_missing_signal")]
+    first_missing_signal: Option<caduceus::Secret>,
+    signal: Option<caduceus::Secret>,
+}
+
 pub(super) async fn hermes_matrix_connect(
     State(machine): State<Arc<Machine>>,
     headers: HeaderMap,
@@ -57,14 +95,73 @@ pub(super) async fn hermes_matrix_connect(
         Ok(body) => body,
         Err(rejection) => return hermes_matrix_refusal(rejection.status(), "hermes-matrix-request-invalid"),
     };
+    let input = caduceus::Secret::from_json_object::<HermesMatrixConnectInput>(&body);
+    drop(body);
+    let Some(input) = input else {
+        return hermes_matrix_refusal(StatusCode::BAD_REQUEST, "hermes-matrix-request-invalid");
+    };
     match stage(&machine).await {
         Ok(false) => (),
         Ok(true) => return hermes_matrix_refusal(StatusCode::LOCKED, "face-stage-vault"),
         Err(_) => return stage_unavailable(),
     }
-    let secret = caduceus::Secret(body.to_vec());
-    drop(body);
-    hermes_matrix_reply(machine.client.post_secret(caduceus::HERMES_MATRIX_CONNECT, secret, &headers).await)
+    let homeserver = input.homeserver.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    let bot_username = input.bot_username.as_ref().map(caduceus::Secret::as_str).map(str::trim).filter(|s| !s.is_empty());
+    let bot_password = input.bot_password.as_ref().map(caduceus::Secret::as_str).filter(|s| !s.trim().is_empty());
+    let access_token = input.access_token.as_ref().map(caduceus::Secret::as_str).filter(|s| !s.trim().is_empty());
+    let allowed_users = input.allowed_users.as_deref().map(str::trim);
+    let outgoing = HermesMatrixConnectPayload {
+        homeserver,
+        bot_username,
+        bot_password,
+        access_token,
+        allowed_users,
+        allow_all_users: input.allow_all_users,
+    };
+    let text_len = [homeserver, bot_username, bot_password, access_token, allowed_users]
+        .into_iter().flatten().map(str::len).sum::<usize>();
+    let payload = caduceus::Secret::json(&outgoing, 6 * text_len + 160);
+    drop(input);
+    let started = std::time::Instant::now();
+    let Ok(reply) = machine.client.post_secret(caduceus::HERMES_MATRIX_CONNECT, payload, &headers).await else {
+        eprintln!("noesis who=owner verb=POST target=hermes-matrix outcome=unavailable http_status=503 duration_ms={} signal=hermes-matrix-unavailable", started.elapsed().as_millis());
+        return hermes_matrix_refusal(StatusCode::SERVICE_UNAVAILABLE, "hermes-matrix-unavailable");
+    };
+    let bytes = caduceus::Secret(reply.bytes);
+    let receipt = serde_json::from_slice::<HermesMatrixConnectReceipt>(bytes.as_ref()).ok();
+    if let Some(value) = receipt.as_ref().filter(|value| reply.status.is_success() && value.ok && value.converged != Some(false)) {
+        eprintln!("noesis who=owner verb=POST target=hermes-matrix outcome=accepted http_status={} duration_ms={} signal=none", reply.status.as_u16(), started.elapsed().as_millis());
+        return (reply.status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
+            "ok": true,
+            "converged": value.converged.unwrap_or(true),
+            "firstMissingSignal": null,
+        }))).into_response();
+    }
+    let raw_signal = receipt.as_ref().and_then(|value| {
+        [value.first_missing_signal.as_ref(), value.signal.as_ref()]
+            .into_iter()
+            .flatten()
+            .map(caduceus::Secret::as_ref)
+            .find(|s| !s.is_empty() && *s != b"none")
+    });
+    let (status, signal) = match raw_signal {
+        Some(b"hermes-matrix-login-failed") => (
+            if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::UNAUTHORIZED },
+            "hermes-matrix-login-failed",
+        ),
+        _ if reply.status == StatusCode::LOCKED => (StatusCode::LOCKED, "face-stage-vault"),
+        _ if reply.status.is_redirection() || (reply.status.is_success() && receipt.is_none()) => (StatusCode::BAD_GATEWAY, "hermes-matrix-reply-invalid"),
+        _ => (
+            if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY },
+            "hermes-matrix-refused",
+        ),
+    };
+    eprintln!("noesis who=owner verb=POST target=hermes-matrix outcome=refused http_status={} duration_ms={} signal={signal}", status.as_u16(), started.elapsed().as_millis());
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "ok": false,
+        "firstMissingSignal": signal,
+        "signal": signal,
+    }))).into_response()
 }
 
 fn hermes_matrix_reply(result: Result<caduceus::Reply, String>) -> Response {

@@ -355,7 +355,7 @@ pub(super) fn hermes_matrix_dialog() -> Markup {
         seats: vec![marker("data-hermes-matrix-form")],
         body: html! {
             div data-dialog-form-fields {
-                (Paragraph { text: "Message your assistant from Agora or any Matrix chat app, at home or away when remote access is enabled. In a one-to-one chat it always replies. In a group room, mention Hermes by name to get a reply.".into() })
+                (Paragraph { text: "Message your assistant from Agora or any Matrix chat app, at home or away when remote access is enabled. In a one-to-one chat it always replies. In a group room, mention Hermes by name to get a reply. HomeSI signs in once as its own device, so signing out of Agora in a browser never disconnects Hermes.".into() })
                 div class="ui-inline-explain-head" {
                     div data-hermes-matrix-explain { (hermes_matrix_dot(None)) }
                     div data-hermes-matrix-guide {}
@@ -374,7 +374,23 @@ pub(super) fn hermes_matrix_dialog() -> Markup {
                     ..Input::default()
                 })
                 (Input {
-                    label: Some("Assistant sign-in token (optional)".into()),
+                    label: Some("Bot username".into()),
+                    name: Some("bot_username".into()),
+                    autocomplete: Some("off".into()),
+                    placeholder: Some("hermes".into()),
+                    spellcheck: Some(false),
+                    ..Input::default()
+                })
+                (Input {
+                    label: Some("Bot password".into()),
+                    name: Some("bot_password".into()),
+                    kind: Some("password".into()),
+                    autocomplete: Some("new-password".into()),
+                    placeholder: Some("Leave blank to keep the saved sign-in".into()),
+                    ..Input::default()
+                })
+                (Input {
+                    label: Some("Access token (advanced / optional)".into()),
                     name: Some("access_token".into()),
                     kind: Some("password".into()),
                     autocomplete: Some("new-password".into()),
