@@ -108,6 +108,10 @@ pub const RUYI_SEAT: &str = "/api/v1/ruyi?seat=1";
 pub const NOTIFICATION_HIDE: &str = "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-on-by-its-id";
 pub const NOTIFICATION_UNHIDE: &str = "/api/v1/appliance/household-notification-ledger/set-one-household-notification-hidden-off-by-its-id";
 pub const NOTIFICATION_ACCEPT: &str = "/api/v1/appliance/household-notification-ledger/admit-one-house-link-up-notification-by-its-id";
+pub const SUNSHINE_STATUS: &str = "/api/v1/screen/sunshine-status";
+pub const SUNSHINE_PAIR: &str = "/api/v1/screen/sunshine-pair";
+pub const SUNSHINE_UNPAIR: &str = "/api/v1/screen/sunshine-unpair";
+
 const MAX_REPLY: usize = 4 * 1024 * 1024;
 const STAFF_RECEIPT_SCHEMA: &str = "caduceus.staff.receipt.v1";
 const FAST_TIMEOUT: Duration = Duration::from_secs(4);
@@ -260,7 +264,8 @@ fn request_timeout(path: &str) -> Duration {
         BACKUP_DRIVE_SYNC => 305,
         KEYMAN_SECRET_DELETE => 62,
         ADMIN_PASSWORD => 310,
-        HERMES_MATRIX_READ => 15,
+        // Sunshine status can check service activity and make two sequential local HTTPS reads.
+        HERMES_MATRIX_READ | SUNSHINE_STATUS | SUNSHINE_PAIR | SUNSHINE_UNPAIR => 15,
         HERMES_MATRIX_CONNECT => 240,
         _ => return FAST_TIMEOUT,
     })

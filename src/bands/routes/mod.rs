@@ -1,4 +1,5 @@
 mod admin;
+mod sunshine;
 mod backups;
 mod common;
 mod gate;
@@ -163,6 +164,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
         .route("/hermes-matrix", get(hermes_matrix_read).post(hermes_matrix_connect))
         .route("/admin-password", post(admin_password_write))
+        .route("/sunshine/status", post(sunshine::proxy))
+        .route("/sunshine/pair", post(sunshine::proxy))
+        .route("/sunshine/unpair", post(sunshine::proxy))
         .route("/pin/required", post(pin_required_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
@@ -193,6 +197,9 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .route("/static/hermes-matrix.js", get(|headers: HeaderMap| async move {
             shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/hermes-matrix.js").as_bytes(), &headers)
+        }))
+        .route("/static/sunshine.js", get(|headers: HeaderMap| async move {
+            shell::embedded_asset("text/javascript; charset=utf-8", include_str!("../ui/sunshine.js").as_bytes(), &headers)
         }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)

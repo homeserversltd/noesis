@@ -3,7 +3,7 @@ use crate::living::{Document, Meter};
 use maud::{html, Markup};
 use xenia_kit::ux::{
     ActionRow, Badge, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats, DialogSize,
-    Form, Input, Size,
+    Form, Input, Select, Size,
 };
 use xenia_kit::composite::{
     EmptyState, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats,
@@ -147,6 +147,9 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                             div data-wifi-open hidden {
                                 (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(wifi_dialog_id()), ..Button::new("Wi-Fi") })
                             }
+                            (Button { button_type: true, tone: Some(ButtonTone::Secondary),
+                                crown_dialog_open: Some(sunshine_dialog_id()), seats: vec![marker("data-sunshine-open")],
+                                ..Button::new("Remote Desktop") })
                             div class="noesis-bluetooth-controls" data-bluetooth-controls hidden {
                                 template data-bluetooth-row { (bluetooth) }
                                 div data-bluetooth-rows {}
@@ -237,6 +240,67 @@ pub(super) fn wifi_dialog() -> Markup {
     Dialog::new(wifi_dialog_id(), "Wi-Fi", DialogSize::Medium, html! {
         div class="noesis-wifi-dialog" { (adapter) (available) (saved)
             p data-wifi-feedback role="status" aria-live="polite" {} }
+    }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
+}
+
+fn sunshine_dialog_id() -> DialogId {
+    DialogId::new("noesis-sunshine-dialog").expect("static dialog id")
+}
+
+pub(super) fn sunshine_dialog() -> Markup {
+    let pin = Input {
+        label: Some("Moonlight PIN".into()), kind: Some("text".into()),
+        maxlength: Some(4), autocomplete: Some("off".into()), placeholder: Some("1234".into()),
+        compact: true, seats: vec![marker("data-sunshine-pin")], ..Input::default()
+    };
+    let name = Input {
+        label: Some("Device Name".into()), value: Some("HomeTV".into()),
+        seats: vec![marker("data-sunshine-name")], ..Input::default()
+    };
+    let password = Form {
+        method_post: true, autocomplete: Some("off".into()),
+        seats: vec![marker("data-sunshine-password-form")], body: html! {
+            (InlineControlRow { items: html! {
+                (Input { label: Some("Appliance Password".into()), kind: Some("password".into()),
+                    autocomplete: Some("off".into()), seats: vec![marker("data-sunshine-password")], ..Input::default() })
+                (Button::new("Show Devices"))
+            }, ..Default::default() })
+        }, ..Form::default()
+    };
+    let pair = Form {
+        method_post: true, autocomplete: Some("off".into()),
+        seats: vec![marker("data-sunshine-pair-form")], body: html! {
+            div data-sunshine-choices hidden {
+                (Select { label: "Pairing request".into(), seats: vec![marker("data-sunshine-select")], ..Default::default() })
+            }
+            (InlineControlRow { items: html! { (pin) (name) }, ..Default::default() })
+            (ActionRow::new(Button::dismiss("Close"), Button {
+                disabled: true, seats: vec![marker("data-sunshine-pair")], ..Button::new("Pair")
+            }))
+        }, ..Form::default()
+    };
+    let connection = BubbleCard { title: "Sunshine".into(), body: html! {
+        div data-sunshine-state { (Paragraph { text: "Checking Sunshine…".into() }) }
+        div data-sunshine-waiting { (Paragraph { text: "Checking for Moonlight requests…".into() }) }
+        div data-sunshine-unlock hidden { (password) }
+        (pair)
+    }, ..Default::default() };
+    let row = ManagedRow {
+        name: String::new(), source: None, source_links: vec![],
+        action: Button { button_type: true, tone: Some(ButtonTone::Danger), size: Some(Size::Small),
+            seats: vec![marker("data-sunshine-unpair")], ..Button::new("Unpair") },
+        seats: ManagedRowSeats { name: vec![marker("data-sunshine-client-name")], ..Default::default() },
+    };
+    let devices = BubbleCard { title: "Paired Devices".into(), body: html! {
+        template data-sunshine-client { (row) }
+        (ManagedRows { label: "Paired Devices".into(), rows: vec![], seats: vec![marker("data-sunshine-devices")] })
+        div data-sunshine-empty hidden { (Paragraph { text: "No devices are paired yet.".into() }) }
+    }, ..Default::default() };
+    Dialog::new(sunshine_dialog_id(), "Remote Desktop", DialogSize::Medium, html! {
+        (connection) (devices)
+        div role="status" aria-live="polite" {
+            (Paragraph { text: String::new() })
+        }
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 
