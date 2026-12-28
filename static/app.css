@@ -98,6 +98,14 @@ body:has(dialog:modal) { overflow: hidden; }
 #memory-max-dialog:has([data-memory-nap-view="filter"]:not([hidden])) > .crown-dialog__actions { display: none; }
 #memory-save-dialog .ui-detail-sheet__subtitle { overflow-wrap: anywhere; }
 :is(#box-sync-link, #backups-pin, #admin-pin, #admin-drive-confirm, #admin-drive-unlock, #memory-save-dialog) .ui-input--compact { max-inline-size: 14rem; }
+#memory-save-dialog [data-memory-kv-grid] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--theme-spacing-sm); }
+#memory-save-dialog [data-memory-advanced-group] { display: grid; gap: var(--theme-spacing-sm); }
+#memory-save-dialog [data-memory-advanced-group] > h4 { margin: var(--theme-spacing-xs) 0 0; font-size: var(--font-size-sm); font-weight: 600; color: var(--text-secondary); }
+#memory-save-dialog [data-memory-host-warning] { display: grid; gap: var(--theme-spacing-xs); padding: var(--theme-spacing-sm); border-radius: var(--border-radius); background: color-mix(in srgb, var(--warning) 10%, transparent); border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent); }
+#memory-save-dialog [data-memory-host-warning] > p { margin: 0; font-size: var(--font-size-sm); color: var(--text-secondary); }
+@media (max-width: 34rem) {
+  #memory-save-dialog [data-memory-kv-grid] { grid-template-columns: minmax(0, 1fr); }
+}
 .noesis-admin-panes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

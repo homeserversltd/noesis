@@ -20,6 +20,7 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
     if path == "crown/apple-touch-icon.png" { return Some(("image/png", xenia_kit::style::NOESIS_APPLE_TOUCH_ICON_PNG)); }
     if path == "crown/explain.js" { return Some(("text/javascript", xenia_kit::style::EXPLAIN_SCRIPT.as_bytes())); }
     if path == "crown/choice.js" { return Some(("text/javascript", xenia_kit::style::CHOICE_SCRIPT.as_bytes())); }
+    if path == "crown/slider.js" { return Some(("text/javascript", xenia_kit::style::SLIDER_SCRIPT.as_bytes())); }
     if path == "crown/schedule-modal.js" { return Some(("text/javascript", xenia_kit::style::SCHEDULE_MODAL_SCRIPT.as_bytes())); }
     if path == "crown/modal-dismiss.js" { return Some(("text/javascript", xenia_kit::style::MODAL_DISMISS_SCRIPT.as_bytes())); }
     if path == "crown/toast.js" { return Some(("text/javascript", xenia_kit::style::TOAST_SCRIPT.as_bytes())); }

@@ -3,14 +3,14 @@ use crate::living::Document;
 use maud::{html, Markup};
 use xenia_kit::ux::{
     ActionRow, ActionRowSeats, Button, ButtonTone, Checkbox, Dialog, DialogId, DialogSeats,
-    DialogSize, EditableTextBox, Input, LinkButton, Select, SelectOption, Size, Tone,
+    DialogSize, EditableTextBox, Input, LinkButton, Select, SelectOption, Size, Slider, Tone,
 };
 use xenia_kit::composite::{
     BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble,
-    EmptyState, MarkTone, RoleMark, ScaleTone, SettingRow, SettingRowSeats, SettingRows,
-    StatusMark, Switch, BubbleCard, DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats,
-    DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone, DetailSheet, DetailFact, DetailGroup,
-    DetailSheetSeats, DetailStatus,
+    EmptyState, MarkTone, RangeField, RangeFieldSeats, RoleMark, ScaleTone, SettingRow,
+    SettingRowSeats, SettingRows, StatusMark, Switch, BubbleCard, DrillDown, DrillDownRow,
+    DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone,
+    DetailSheet, DetailFact, DetailGroup, DetailSheetSeats, DetailStatus,
 };
 use super::{data, marker};
 
@@ -256,6 +256,90 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
         ..Default::default()
     };
     let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
+    let kv_types = [
+        ("f32", "f32"), ("f16", "f16"), ("bf16", "bf16"), ("q8_0", "q8_0"), ("q5_1", "q5_1"),
+        ("q5_0", "q5_0"), ("q4_1", "q4_1"), ("q4_0", "q4_0"), ("iq4_nl", "iq4_nl"),
+    ];
+    let ui_choices = [("true", "Enabled"), ("false", "Disabled")];
+    let pooling_choices = [
+        ("none", "None"), ("mean", "Mean"), ("cls", "CLS"), ("last", "Last"), ("rank", "Rank"),
+    ];
+    let ctx_field = RangeField {
+        label: "Context window (tokens)".into(),
+        slider: Slider { min: 0, max: 1, value: 0, step: Some(1), ..Default::default() },
+        input: Input {
+            id: Some("memory-ctx-input".into()),
+            kind: Some("number".into()),
+            min: Some("1".into()),
+            step: Some("1".into()),
+            required: true,
+            compact: true,
+            ..Default::default()
+        },
+        min_label: Some("1".into()),
+        reset_label: Some("Model default".into()),
+        reset_hidden: true,
+        seats: RangeFieldSeats {
+            root: seat("data-memory-ctx-field"),
+            slider: seat("data-memory-ctx-slider"),
+            input: vec![data("data-memory-setting", "ctx".into())],
+            reset: seat("data-memory-ctx-reset"),
+            min_label: seat("data-memory-ctx-min"),
+            max_label: seat("data-memory-ctx-max"),
+            ceiling_label: seat("data-memory-ctx-ceiling"),
+            hint: seat("data-memory-ctx-hint"),
+        },
+        ..Default::default()
+    };
+    let sheet_gauge = BlockGauge {
+        name: "Card preview".into(),
+        seats: BlockGaugeSeats {
+            gauge: seat("data-memory-sheet-gauge"),
+            reading: seat("data-memory-sheet-reading"),
+            preview: seat("data-memory-sheet-preview"),
+        },
+        cells: vec![BlockGaugeCell {
+            seats: seat("data-memory-sheet-cell"),
+            release_seats: seat("data-memory-sheet-release"),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let advanced_settings = CollapsibleBubble {
+        title: "Advanced settings".into(),
+        line: "Using defaults".into(),
+        open: false,
+        seats: seat("data-memory-advanced"),
+        body: html! {
+            div class="ux-stack" {
+                section data-memory-advanced-group {
+                    h4 { "Memory & performance" }
+                    (runtime_select("Flash attention", "flash_attn", "Default", &modes))
+                    (Input { label: Some("Batch size".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "batch".into())], ..Default::default() })
+                    (Input { label: Some("Micro-batch size".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "ubatch".into())], ..Default::default() })
+                    (Input { label: Some("Parallel requests".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default (1)".into()), compact: true, seats: vec![data("data-memory-setting", "parallel".into())], ..Default::default() })
+                    (Input { label: Some("RAM cache limit (MiB)".into()), kind: Some("number".into()), min: Some("0".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "cache_ram".into())], ..Default::default() })
+                }
+                section data-memory-advanced-group {
+                    h4 { "Model behavior" }
+                    div data-memory-setting-roles="brain" hidden {
+                        (Input { label: Some("Reasoning budget (tokens)".into()), kind: Some("number".into()), min: Some("-1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "reasoning_budget".into())], ..Default::default() })
+                    }
+                    (Input { label: Some("Model alias".into()), kind: Some("text".into()), maxlength: Some(128), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "alias".into())], ..Default::default() })
+                }
+                section data-memory-advanced-group {
+                    h4 { "Network & access" }
+                    (Input { label: Some("Bind address (IPv4)".into()), kind: Some("text".into()), maxlength: Some(45), placeholder: Some("Default (127.0.0.1)".into()), compact: true, seats: vec![data("data-memory-setting", "host".into())], ..Default::default() })
+                    (runtime_select("Server web interface", "ui", "Default (enabled)", &ui_choices))
+                    aside data-memory-host-warning role="note" hidden {
+                        (StatusMark::new(MarkTone::Moving, "Network access"))
+                        p data-memory-host-warning-message {}
+                    }
+                }
+            }
+        },
+        ..Default::default()
+    };
     let sheet_actions = ActionRow {
         seats: ActionRowSeats { confirm: seat("data-memory-sheet-slot"), ..Default::default() },
         ..ActionRow::new(Button::dismiss("Cancel"), Button { button_type: true, disabled: true, ..Button::new("Load") })
@@ -276,16 +360,19 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                 }
                 fieldset class="ui-detail-sheet__group ux-stack" data-memory-sheet-settings hidden {
                     legend class="ui-detail-sheet__group-label" { "Runtime settings" }
-                    (Input { label: Some("Context window (tokens)".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), required: true, compact: true, seats: vec![data("data-memory-setting", "ctx".into())], ..Default::default() })
-                    div class="ux-stack" data-memory-setting-role="brain" hidden {
+                    (ctx_field)
+                    (sheet_gauge)
+                    div data-memory-kv-grid {
+                        (runtime_select("KV cache — Key", "cache_type_k", "Default (f16)", &kv_types))
+                        (runtime_select("KV cache — Value", "cache_type_v", "Default (f16)", &kv_types))
+                    }
+                    div data-memory-setting-roles="brain" hidden {
                         (runtime_select("Reasoning", "reasoning", "Default", &modes))
-                        (Input { label: Some("Reasoning budget (tokens)".into()), kind: Some("number".into()), min: Some("-1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "reasoning_budget".into())], ..Default::default() })
-                        (runtime_select("KV cache", "cache", "Default (f16)", &[("f16", "f16"), ("q8_0", "q8_0"), ("q4_0", "q4_0")]))
-                        (runtime_select("Flash attention", "flash_attn", "Default", &modes))
                     }
-                    div data-memory-setting-role="embed" hidden {
-                        (runtime_select("Pooling", "pooling", "Model default", &[("none", "None"), ("mean", "Mean"), ("cls", "CLS"), ("last", "Last")]))
+                    div data-memory-setting-roles="embed rerank" hidden {
+                        (runtime_select("Pooling", "pooling", "Model default", &pooling_choices))
                     }
+                    (advanced_settings)
                 }
                 p class="ui-input-error" data-memory-sheet-feedback role="status" hidden {}
             }
