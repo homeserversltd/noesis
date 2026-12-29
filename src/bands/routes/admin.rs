@@ -25,6 +25,36 @@ pub(super) async fn pin_required_write(State(machine): State<Arc<Machine>>, head
     }
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SudoModeInput {
+    passwordless_sudo: bool,
+}
+
+pub(super) async fn sudo_mode_read(State(machine): State<Arc<Machine>>) -> Response {
+    sudo_mode_reply(machine.client.request(Method::GET, caduceus::SUDO_MODE, None, &HeaderMap::new()).await)
+}
+
+pub(super) async fn sudo_mode_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    // Require a JSON object (Serde also accepts positional sequences for structs).
+    if body.iter().copied().find(|byte| !byte.is_ascii_whitespace()) != Some(b'{') {
+        return refusal(StatusCode::BAD_REQUEST, "noesis-sudo-mode-invalid");
+    }
+    let Ok(SudoModeInput { passwordless_sudo }) = serde_json::from_slice(&body) else {
+        return refusal(StatusCode::BAD_REQUEST, "noesis-sudo-mode-invalid");
+    };
+    let payload = json!({"passwordless_sudo": passwordless_sudo}).to_string().into_bytes();
+    sudo_mode_reply(machine.client.request(Method::POST, caduceus::SUDO_MODE, Some(payload), &headers).await)
+}
+
+fn sudo_mode_reply(result: Result<caduceus::Reply, String>) -> Response {
+    match result {
+        Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
+        Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "sudo-setting-unavailable"),
+    }
+}
+
 pub(super) async fn git_identity_read(State(machine): State<Arc<Machine>>) -> Response {
     git_identity_reply(machine.client.post_read_reply(caduceus::GIT_IDENTITY_READ, None).await)
 }

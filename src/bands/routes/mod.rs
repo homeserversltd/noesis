@@ -46,6 +46,7 @@ use memory::{
 use admin::{
     pin_required_write, git_identity_read, git_identity_write, hermes_matrix_read,
     hermes_matrix_connect, admin_password_write, admin_pin_write, hermes_matrix_explain,
+    sudo_mode_read, sudo_mode_write,
 };
 use network::{
     wifi_read, wifi_status, wifi_saved, wifi_scan, wifi_connect, wifi_disconnect, wifi_forget,
@@ -171,6 +172,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/sunshine/pair", post(sunshine::proxy))
         .route("/sunshine/unpair", post(sunshine::proxy))
         .route("/pin/required", post(pin_required_write))
+        .route("/sudo/mode", get(sudo_mode_read).post(sudo_mode_write))
         .route("/api/v1/attendance/open", post(attendance_open))
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/secret/{name}", post(builtin_secret))

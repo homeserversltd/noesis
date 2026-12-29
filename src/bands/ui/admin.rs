@@ -140,6 +140,10 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                             (Switch { label: "Require PIN".into(), description: Some("Ask for the household PIN before opening Admin and for protected actions.".into()), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
                             p class="noesis-admin-feedback" data-pin-feedback role="status" aria-live="polite" {}
                         }
+                        div {
+                            (Switch { label: "Passwordless sudo".into(), description: Some("Allow sudo on the owner account without entering your account password.".into()), disabled: true, seats: vec![marker("data-sudo-switch")], ..Default::default() })
+                            p class="noesis-admin-feedback" data-sudo-feedback role="status" aria-live="polite" {}
+                        }
                     }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-connections-title" { "Connections" } }

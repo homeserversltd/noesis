@@ -66,6 +66,7 @@ pub const UPDATE_SERVICE_TOGGLE: &str = "/api/v1/update/service/toggle";
 pub const UPDATE_MODULE_MODE: &str = "/api/v1/update/module-mode";
 pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
+pub const SUDO_MODE: &str = "/api/v1/access/sudo/mode";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const ADMIN_PIN_CHANGE: &str = "/api/v1/appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance";
