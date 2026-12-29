@@ -192,6 +192,7 @@ const LIBRARY: &[&str] = &[
     "_collapsible.css",
     "_choice.css",
     "_detail-sheet.css",
+    "_field-help.css",
     "_headless-disconnect.css",
     "_icon-button.css",
     "_input.css",

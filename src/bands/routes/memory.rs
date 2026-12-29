@@ -55,6 +55,16 @@ pub(super) async fn memory_read(machine: &Machine, kind: &str) -> Response {
         return memory_proxy(machine, Method::POST, caduceus::LOCAL_AI_CONFIG,
             Some(json!({"path":"local_ai"}).to_string().into_bytes()), &HeaderMap::new()).await;
     }
+    if kind == "schema" {
+        return match machine.client.seat_value(caduceus::LOCAL_AI_SCHEMA).await {
+            Ok(seat) => ([(header::CACHE_CONTROL, "no-store")], Json(seat)).into_response(),
+            Err(_) => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                [(header::CACHE_CONTROL, "no-store")],
+                Json(json!({"ok":false,"signal":"memory-schema-unavailable"})),
+            ).into_response(),
+        };
+    }
     let path = match kind {
         "card" => caduceus::LOCAL_AI_CARD,
         "library" => caduceus::LOCAL_AI_LIBRARY,

@@ -83,6 +83,7 @@ pub const POWER_CALIBRATION_RESET: &str = "/api/v1/appliance/power-calibration/r
 pub const SECRETS_REGISTER: &str = LOCAL_AI_CONFIG;
 pub const LOCAL_AI_SLOT: &str = "/api/v1/local-ai/slot";
 pub const LOCAL_AI_NAP: &str = "/api/v1/local-ai/nap";
+pub const LOCAL_AI_SCHEMA: &str = "appliance.local_ai.v1";
 pub const WIFI_RADIO_READ: &str = "/api/v1/network/networkmanager-wifi/read-the-wifi-radio-posture-present-and-enabled";
 pub const WIFI_RADIO_ON: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-on";
 pub const WIFI_RADIO_OFF: &str = "/api/v1/network/networkmanager-wifi/set-the-wifi-radio-off";
@@ -378,13 +379,18 @@ impl Client {
         self.request(Method::POST, path, body.map(|value| value.to_string().into_bytes()), &HeaderMap::new()).await
     }
 
-    pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
+    pub async fn seat_value(&self, id: &'static str) -> Result<Value, String> {
         let reply = self.post_read(SCHEMA, Some(serde_json::json!({"id": id}))).await?;
         let value = reply.get("seat").filter(|seat| seat.is_object())
             .ok_or_else(|| format!("caduceus-schema-seat-foreign:{id}"))?;
         if value.get("schema").and_then(Value::as_str) != Some(id) {
             return Err(format!("caduceus-schema-seat-foreign:{id}"));
         }
+        Ok(value.clone())
+    }
+
+    pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
+        let value = self.seat_value(id).await?;
         let required = value.get("required").and_then(Value::as_array)
             .filter(|fields| !fields.is_empty()).ok_or_else(|| format!("caduceus-schema-seat-kernel-missing:{id}"))?
             .iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()

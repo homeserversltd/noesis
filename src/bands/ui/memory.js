@@ -52,6 +52,7 @@
   const saveSheetBody = saveDialog.querySelector('[data-memory-sheet-body]');
   const app = document.querySelector('.app');
   const roles = { 'text-to-text': 'brain', 'embedding': 'embed', 'speech-to-text': 'ear', 'reranking': 'rerank', 'vision': 'eye', 'text-to-speech': 'mouth' };
+  const roleOfSlot = Object.fromEntries(Object.entries(roles).map(([role, slot]) => [slot, role]));
   const slotLabels = {brain: 'Text-to-Text', ear: 'Voice-to-Text', embed: 'Search', rerank: 'Ranking', eye: 'Image-to-Text', mouth: 'Text-to-Voice'};
   const slotLabel = slot => slotLabels[slot] ?? slot;
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
@@ -126,6 +127,10 @@
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     switch (value?.signal || value?.firstMissingSignal || value?.error) {
       case 'local-ai-no-gpu': return 'No graphics card on this box.';
+      case 'local-ai-speech-projector-ambiguous-or-missing': return 'Voice-to-Text needs one matching projector file on the shelf.';
+      case 'local-ai-speech-projector-invalid': return 'The Voice-to-Text projector file could not be read.';
+      case 'local-ai-vision-projector-ambiguous-or-missing': return 'Image-to-Text needs one matching projector file on the shelf.';
+      case 'local-ai-vision-projector-invalid': return 'The Image-to-Text projector file could not be read.';
       case 'drive_required': return 'The second drive is missing. Reconnect it to use Nap.';
       case 'memory-edition-off': return 'Memory Max is not built into this box.';
       case 'memory-slot-unavailable': return 'That model slot is not available on this box.';
@@ -466,11 +471,42 @@ ${napFilterInput.value}`;
     return row.querySelector('.ui-setting-row__control button');
   }
 
-  function dimensionWarning(save, card) {
+  const poolingNames = ['none', 'mean', 'cls', 'last', 'rank'];
+  function normalizePooling(value) {
+    if (Number.isInteger(value) && value >= 0 && value < poolingNames.length) return poolingNames[value];
+    if (typeof value === 'string') {
+      const trimmed = value.trim().toLowerCase();
+      if (poolingNames.includes(trimmed)) return trimmed;
+    }
+    return null;
+  }
+
+  function formatSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return null;
+    return bytes >= gib ? `${(bytes / gib).toFixed(1)} GiB` : `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  }
+
+  function embedVectorWarning(save, card, configured, proposedPooling) {
     const embed = card?.slots?.embed;
-    const before = embed?.embedding_length, after = save.sheet?.embedding_length;
-    return save.role === 'embedding' && embed?.model && positiveInt(before) && positiveInt(after) && before !== after
-      ? `Search fingerprint size changes from ${dims(before)} to ${dims(after)}. Memories already saved may need to be re-indexed.` : '';
+    if (save?.role !== 'embedding' || !embed?.model) return '';
+    if (embed.model !== save.file) {
+      const before = embed.embedding_length, after = save.sheet?.embedding_length;
+      const dimPart = positiveInt(before) && positiveInt(after) && before !== after
+        ? `Search fingerprint size changes from ${dims(before)} to ${dims(after)}. `
+        : '';
+      return `${dimPart}Swapping the Search model will not delete existing saved memories, but they will become stale until you choose to re-index them.`;
+    }
+    const persisted = Object.hasOwn(embed, 'pooling') ? (embed.pooling ?? null) : (configured?.pooling ?? null);
+    const proposed = proposedPooling ?? null;
+    if (persisted === proposed) return '';
+    const declared = normalizePooling(save.sheet?.pooling_type);
+    const beforeEff = normalizePooling(persisted) ?? declared;
+    const afterEff = normalizePooling(proposed) ?? declared;
+    if (beforeEff && afterEff && beforeEff === afterEff) return '';
+    if (beforeEff && afterEff && beforeEff !== afterEff) {
+      return `Pooling changes from ${beforeEff} to ${afterEff}. Existing saved memories will not be deleted, but they will become stale until you choose to re-index them.`;
+    }
+    return 'Changing pooling on this Search model may make search fingerprints incompatible. Existing saved memories will not be deleted, but may need owner-confirmed re-indexing.';
   }
 
   const kvSixteenths = {
@@ -482,10 +518,196 @@ ${napFilterInput.value}`;
     1, 512, 1024, 2048, 4096, 8192, 16384, 24576, 32768, 49152, 65536, 98304,
     131072, 196608, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216,
   ];
-  const advancedKeys = ['flash_attn', 'batch', 'ubatch', 'parallel', 'cache_ram', 'reasoning_budget', 'alias', 'host', 'ui'];
+  const advancedKeys = [
+    'flash_attn', 'batch', 'ubatch', 'parallel', 'cache_ram',
+    'gpu_layers', 'kv_offload', 'mmap', 'threads', 'threads_batch', 'cpu_moe', 'n_cpu_moe', 'swa_full',
+    'reasoning_budget', 'reasoning_format', 'jinja', 'chat_template', 'alias',
+    'temp', 'top_p', 'top_k', 'min_p', 'repeat_penalty', 'repeat_last_n',
+    'presence_penalty', 'frequency_penalty', 'seed', 'n_predict',
+    'rope_scaling', 'rope_scale', 'rope_freq_base', 'rope_freq_scale',
+    'yarn_orig_ctx', 'yarn_ext_factor', 'yarn_attn_factor', 'yarn_beta_fast', 'yarn_beta_slow',
+    'host', 'ui',
+  ];
+  const yarnKeys = ['yarn_orig_ctx', 'yarn_ext_factor', 'yarn_attn_factor', 'yarn_beta_fast', 'yarn_beta_slow'];
+  const ropeNoneConflictKeys = ['rope_scale', 'rope_freq_scale', ...yarnKeys];
   const maxCtxCeiling = 16_777_216;
   const maxSheetExcessCells = 64;
   let cleanupSaveSheet = null;
+  let schemaCache = null;
+  let schemaInFlight = null;
+  let schemaFailed = false;
+
+  async function fetchSchema(force = false) {
+    if (schemaCache && !force) return schemaCache;
+    if (schemaInFlight) return schemaInFlight;
+    schemaInFlight = (async () => {
+      try {
+        const result = await read('schema', {}, AbortSignal.timeout(5000));
+        if (result.ok && result.value.schema === 'appliance.local_ai.v1'
+          && result.value.parameters && typeof result.value.parameters === 'object') {
+          schemaCache = result.value;
+          schemaFailed = false;
+          return schemaCache;
+        }
+      } catch (_) { /* Keep schema notice retryable without blocking dialog use. */ }
+      schemaFailed = true;
+      return null;
+    })();
+    try {
+      return await schemaInFlight;
+    } finally {
+      schemaInFlight = null;
+    }
+  }
+
+  function syncChatTemplateOptions(select, schema) {
+    const names = schema?.parameters?.chat_template?.enum;
+    if (!select || !Array.isArray(names)) return;
+    const existing = new Set([...select.options].map(option => option.value));
+    for (const item of names) {
+      if (typeof item !== 'string' || !item || existing.has(item)) continue;
+      const option = document.createElement('option');
+      option.value = item;
+      option.textContent = item;
+      select.append(option);
+      existing.add(item);
+    }
+  }
+
+  function declaredHelpText(key, save) {
+    const header = save?.sheet;
+    if (key === 'ctx' && positiveInt(header?.context_length)) {
+      return `Model declares: ${digits.format(header.context_length)} tokens`;
+    }
+    if (key === 'pooling') {
+      const pooling = normalizePooling(header?.pooling_type);
+      return pooling ? `Model declares: ${pooling}` : '';
+    }
+    if (key === 'reasoning' && typeof header?.reasoning_capable === 'boolean') {
+      return `Model declares: ${header.reasoning_capable ? 'supported' : 'not detected'}`;
+    }
+    return '';
+  }
+
+  function bindFieldHelp(fieldset, schema, slot, save) {
+    const notice = fieldset.querySelector('[data-memory-schema-notice]');
+    if (notice) notice.hidden = !schemaFailed || !!schema;
+    const role = roleOfSlot[slot];
+    const overrides = schema?.model_types?.[role]?.parameter_overrides;
+    const changeCosts = schema?.change_costs;
+    for (const helpNode of fieldset.querySelectorAll('[data-memory-help]')) {
+      const key = helpNode.dataset.memoryHelp;
+      const base = schema?.parameters?.[key];
+      const override = overrides?.[key];
+      const merged = (base || override) ? { ...(base || {}), ...(override || {}) } : null;
+      const setPart = (part, text) => {
+        const node = helpNode.querySelector(`[data-memory-help-part="${part}"]`);
+        if (node) setText(node, text);
+      };
+      setPart('description', merged && typeof merged.description === 'string' ? merged.description : '');
+      setPart('declared', declaredHelpText(key, save));
+      setPart('primitive', merged && typeof merged.primitive_meaning === 'string' ? merged.primitive_meaning : '');
+      const costKey = merged && typeof merged.change_cost === 'string' ? merged.change_cost : '';
+      const costText = costKey && typeof changeCosts?.[costKey] === 'string' ? changeCosts[costKey] : '';
+      setPart('cost', costText);
+      const warningNode = helpNode.closest('.ui-field')?.querySelector('[data-memory-help-part="warning"]');
+      if (warningNode) {
+        const warningText = merged?.stales_vectors === true && typeof merged.warning === 'string' ? merged.warning : '';
+        setText(warningNode, warningText);
+      }
+    }
+  }
+
+  function effectiveValueText(value) {
+    if (typeof value === 'boolean') return value ? 'Enabled' : 'Disabled';
+    if (typeof value === 'number') return Number.isFinite(value) ? String(value) : '';
+    if (typeof value === 'string') return value;
+    return value == null ? '' : String(value);
+  }
+
+  function appendEffectiveRow(dl, label, value) {
+    const text = effectiveValueText(value);
+    if (!text) return false;
+    const row = document.createElement('div');
+    const dt = document.createElement('dt');
+    const dd = document.createElement('dd');
+    dt.textContent = label;
+    dd.textContent = text;
+    row.append(dt, dd);
+    dl.append(row);
+    return true;
+  }
+
+  function renderEffectiveSection(sheet, observed, retune) {
+    const section = sheet.querySelector('[data-memory-sheet-effective]');
+    const eff = observed?.effective;
+    if (!section || !eff || typeof eff !== 'object' || (!retune && !observed?.model && eff.status === 'empty')) {
+      if (section) section.hidden = true;
+      return;
+    }
+    const statusHost = section.querySelector('[data-memory-sheet-effective-status]');
+    const mark = statusHost?.querySelector('.ui-status-mark');
+    const word = mark?.querySelector('.ui-status-mark__word');
+    const badges = {
+      running: ['good', 'Running'],
+      loading: ['moving', 'Loading'],
+      stopped: ['idle', 'Stopped'],
+      unreachable: ['stopped', 'Unavailable'],
+      empty: ['idle', 'Empty'],
+    };
+    const [tone, label] = badges[eff.status] ?? ['idle', typeof eff.status === 'string' && eff.status ? eff.status : 'Unknown'];
+    if (mark) mark.dataset.tone = tone;
+    if (word) word.textContent = label;
+
+    const servedDl = section.querySelector('[data-memory-sheet-effective-served]');
+    servedDl.replaceChildren();
+    const served = eff.served && typeof eff.served === 'object' ? eff.served : null;
+    if (served) {
+      if (typeof served.model === 'string' && served.model.trim()) appendEffectiveRow(servedDl, 'Model', served.model);
+      if (positiveInt(served.ctx_total)) {
+        const ctxText = positiveInt(served.parallel) && served.parallel > 1 && positiveInt(served.ctx_per_slot)
+          ? `${digits.format(served.ctx_total)} tokens (${digits.format(served.ctx_per_slot)} × ${served.parallel})`
+          : `${digits.format(served.ctx_total)} tokens`;
+        appendEffectiveRow(servedDl, 'Context', ctxText);
+      } else if (positiveInt(served.ctx_per_slot)) {
+        appendEffectiveRow(servedDl, 'Context', `${digits.format(served.ctx_per_slot)} tokens per slot`);
+      }
+      if (typeof served.alias === 'string' && served.alias.trim()) appendEffectiveRow(servedDl, 'Alias', served.alias);
+      if (typeof served.ui === 'boolean') appendEffectiveRow(servedDl, 'Web UI', served.ui);
+      if (typeof served.build_info === 'string' && served.build_info.trim()) appendEffectiveRow(servedDl, 'Server build', served.build_info);
+    }
+
+    const launchedGroup = section.querySelector('[data-memory-sheet-effective-launched-group]');
+    const launchedDl = section.querySelector('[data-memory-sheet-effective-launched]');
+    launchedDl.replaceChildren();
+    let launchedCount = 0;
+    if (eff.launched && typeof eff.launched === 'object') {
+      for (const [key, value] of Object.entries(eff.launched)) {
+        if (value === null || value === undefined) continue;
+        if (appendEffectiveRow(launchedDl, key, value)) launchedCount++;
+      }
+    }
+    launchedDl.hidden = launchedGroup.hidden = launchedCount === 0;
+
+    const divAside = section.querySelector('[data-memory-sheet-effective-divergences]');
+    const divList = section.querySelector('[data-memory-sheet-effective-divergence-list]');
+    divList.replaceChildren();
+    const divs = Array.isArray(eff.divergences) ? eff.divergences : [];
+    for (const item of divs) {
+      if (!item || typeof item !== 'object') continue;
+      const li = document.createElement('li');
+      const kindLabel = item.kind === 'override' ? 'Override' : 'Mismatch';
+      const fieldName = typeof item.field === 'string' ? item.field : 'setting';
+      const expSrc = typeof item.expected_source === 'string' ? item.expected_source : 'expected';
+      const obsSrc = typeof item.observed_source === 'string' ? item.observed_source : 'observed';
+      const expVal = item.expected == null ? 'default' : effectiveValueText(item.expected);
+      const obsVal = item.observed == null ? 'default' : effectiveValueText(item.observed);
+      li.textContent = `${kindLabel} · ${fieldName}: ${expSrc} ${expVal}, ${obsSrc} ${obsVal}`;
+      divList.append(li);
+    }
+    divAside.hidden = divList.childElementCount === 0;
+    section.hidden = false;
+  }
 
   function kvScale(type) {
     if (type == null || type === '') return 32n;
@@ -497,39 +719,41 @@ ${napFilterInput.value}`;
       && Number.isSafeInteger(save?.kv_v_bytes_per_ctx) && save.kv_v_bytes_per_ctx >= 0;
   }
 
-  function candidateEstimate(save, ctx, k, v) {
+  function candidateEstimate(save, ctx, k, v, kvOffload) {
     if (!positiveInt(save?.file_bytes) || !positiveInt(ctx)) return null;
     const split = hasSplitKv(save);
     const legacy = Number.isSafeInteger(save?.kv_bytes_per_ctx) && save.kv_bytes_per_ctx >= 0;
     if (!split && !legacy) return null;
     const keyScale = kvScale(k), valueScale = kvScale(v);
     if (keyScale === null || valueScale === null) return null;
-    // Match Caduceus/sbin rounding order: round up KV bytes, then round up to whole 1 GiB blocks.
-    const kvBytes = split
-      ? (BigInt(ctx) * (BigInt(save.kv_k_bytes_per_ctx) * keyScale + BigInt(save.kv_v_bytes_per_ctx) * valueScale) + 31n) / 32n
-      : (BigInt(ctx) * BigInt(save.kv_bytes_per_ctx) * (keyScale + valueScale) + 63n) / 64n;
+    // Match Caduceus/sbin rounding order: zero KV when kv_offload is explicitly false, then round up to whole 1 GiB blocks.
+    const kvBytes = kvOffload === false ? 0n
+      : split
+        ? (BigInt(ctx) * (BigInt(save.kv_k_bytes_per_ctx) * keyScale + BigInt(save.kv_v_bytes_per_ctx) * valueScale) + 31n) / 32n
+        : (BigInt(ctx) * BigInt(save.kv_bytes_per_ctx) * (keyScale + valueScale) + 63n) / 64n;
     const totalBytes = BigInt(save.file_bytes) + kvBytes;
     const blocks = (totalBytes + blockBytes - 1n) / blockBytes;
     return { kvBytes, totalBytes, blocks };
   }
 
-  function candidateBlocks(save, ctx, k, v) {
-    return candidateEstimate(save, ctx, k, v)?.blocks ?? null;
+  function candidateBlocks(save, ctx, k, v, kvOffload) {
+    return candidateEstimate(save, ctx, k, v, kvOffload)?.blocks ?? null;
   }
 
-  function computeVramMaxCtx(save, maxCtx, room, k, v) {
-    const minBlocks = candidateBlocks(save, 1, k, v);
+  function computeVramMaxCtx(save, maxCtx, room, k, v, kvOffload) {
+    const minBlocks = candidateBlocks(save, 1, k, v, kvOffload);
     if (minBlocks === null) return null;
     if (minBlocks > room) return 0;
+    if (kvOffload === false) return maxCtx;
     const split = hasSplitKv(save);
     if ((split && save.kv_k_bytes_per_ctx === 0 && save.kv_v_bytes_per_ctx === 0)
       || (!split && save.kv_bytes_per_ctx === 0)) return maxCtx;
-    const maxBlocks = candidateBlocks(save, maxCtx, k, v);
+    const maxBlocks = candidateBlocks(save, maxCtx, k, v, kvOffload);
     if (maxBlocks !== null && maxBlocks <= room) return maxCtx;
     let lo = 1, hi = maxCtx;
     while (lo < hi) {
       const mid = lo + Math.floor((hi - lo + 1) / 2);
-      const est = candidateBlocks(save, mid, k, v);
+      const est = candidateBlocks(save, mid, k, v, kvOffload);
       if (est !== null && est <= room) lo = mid;
       else hi = mid - 1;
     }
@@ -705,12 +929,23 @@ ${napFilterInput.value}`;
       if (!retune && before != null) control.options[0].textContent += ` (keeps ${before})`;
       control.value = preferred(key, value => typeof value === 'string' && hasOption(control, value), allowRecommended) ?? '';
     }
-    function prefillNumber(key, control, accepts) {
+    function prefillBool(key, control, allowRecommended = false) {
       const before = slotValue(key);
-      const value = preferred(key, accepts, true);
+      if (!retune && typeof before === 'boolean') control.options[0].textContent += ` (keeps ${before ? 'enabled' : 'disabled'})`;
+      const value = preferred(key, item => typeof item === 'boolean', allowRecommended);
+      control.value = value === true ? 'true' : value === false ? 'false' : '';
+    }
+    function prefillNumber(key, control, accepts, allowRecommended = true) {
+      const before = slotValue(key);
+      const value = preferred(key, accepts, allowRecommended);
       control.value = value != null ? String(value) : '';
       if (!retune && before != null) control.placeholder = `Default (keeps ${before})`;
     }
+
+    const isIntRange = (min, max) => value => Number.isSafeInteger(value) && value >= min && (max === undefined || value <= max);
+    const isFloat = accepts => value => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 3.4028234663852886e38 && accepts(value);
+    const isYarnExt = isFloat(v => v === -1 || (v >= 0 && v <= 1));
+    const isYarnPos = isFloat(v => v === -1 || v > 0);
 
     const cacheK = field('cache_type_k');
     const cacheV = field('cache_type_v');
@@ -721,8 +956,38 @@ ${napFilterInput.value}`;
     const ubatch = field('ubatch');
     const parallel = field('parallel');
     const cacheRam = field('cache_ram');
+    const gpuLayers = field('gpu_layers');
+    const kvOffload = field('kv_offload');
+    const mmap = field('mmap');
+    const threads = field('threads');
+    const threadsBatch = field('threads_batch');
+    const cpuMoe = field('cpu_moe');
+    const nCpuMoe = field('n_cpu_moe');
+    const swaFull = field('swa_full');
     const budget = field('reasoning_budget');
+    const reasoningFormat = field('reasoning_format');
+    const jinja = field('jinja');
+    const chatTemplate = field('chat_template');
     const alias = field('alias');
+    const temp = field('temp');
+    const topP = field('top_p');
+    const topK = field('top_k');
+    const minP = field('min_p');
+    const repeatPenalty = field('repeat_penalty');
+    const repeatLastN = field('repeat_last_n');
+    const presencePenalty = field('presence_penalty');
+    const frequencyPenalty = field('frequency_penalty');
+    const seed = field('seed');
+    const nPredict = field('n_predict');
+    const ropeScaling = field('rope_scaling');
+    const ropeScale = field('rope_scale');
+    const ropeFreqBase = field('rope_freq_base');
+    const ropeFreqScale = field('rope_freq_scale');
+    const yarnOrigCtx = field('yarn_orig_ctx');
+    const yarnExtFactor = field('yarn_ext_factor');
+    const yarnAttnFactor = field('yarn_attn_factor');
+    const yarnBetaFast = field('yarn_beta_fast');
+    const yarnBetaSlow = field('yarn_beta_slow');
     const host = field('host');
     const ui = field('ui');
 
@@ -735,8 +1000,42 @@ ${napFilterInput.value}`;
     prefillNumber('batch', batch, positiveInt);
     prefillNumber('ubatch', ubatch, positiveInt);
     prefillNumber('parallel', parallel, positiveInt);
-    prefillNumber('cache_ram', cacheRam, value => Number.isSafeInteger(value) && value >= 0);
-    if (isRoleActive(budget)) prefillNumber('reasoning_budget', budget, value => Number.isSafeInteger(value) && value >= -1);
+    prefillNumber('cache_ram', cacheRam, isIntRange(0));
+
+    prefillNumber('gpu_layers', gpuLayers, isIntRange(0, 65535), false);
+    prefillBool('kv_offload', kvOffload, false);
+    prefillBool('mmap', mmap, false);
+    prefillNumber('threads', threads, isIntRange(1, 256), false);
+    prefillNumber('threads_batch', threadsBatch, isIntRange(1, 256), false);
+    if (isRoleActive(cpuMoe)) prefillBool('cpu_moe', cpuMoe, false);
+    if (isRoleActive(nCpuMoe)) prefillNumber('n_cpu_moe', nCpuMoe, isIntRange(0, 65535), false);
+    if (isRoleActive(swaFull)) prefillBool('swa_full', swaFull, true);
+
+    if (isRoleActive(budget)) prefillNumber('reasoning_budget', budget, isIntRange(-1));
+    if (isRoleActive(reasoningFormat)) prefillSelect('reasoning_format', reasoningFormat, false);
+    if (isRoleActive(jinja)) prefillBool('jinja', jinja, false);
+    if (isRoleActive(chatTemplate)) prefillSelect('chat_template', chatTemplate, false);
+
+    if (isRoleActive(temp)) prefillNumber('temp', temp, isFloat(v => v >= 0), true);
+    if (isRoleActive(topP)) prefillNumber('top_p', topP, isFloat(v => v >= 0 && v <= 1), true);
+    if (isRoleActive(minP)) prefillNumber('min_p', minP, isFloat(v => v >= 0 && v <= 1), true);
+    if (isRoleActive(repeatPenalty)) prefillNumber('repeat_penalty', repeatPenalty, isFloat(v => v > 0), true);
+    if (isRoleActive(presencePenalty)) prefillNumber('presence_penalty', presencePenalty, isFloat(v => v >= -2 && v <= 2), true);
+    if (isRoleActive(frequencyPenalty)) prefillNumber('frequency_penalty', frequencyPenalty, isFloat(v => v >= -2 && v <= 2), true);
+    if (isRoleActive(topK)) prefillNumber('top_k', topK, isIntRange(0), true);
+    if (isRoleActive(repeatLastN)) prefillNumber('repeat_last_n', repeatLastN, isIntRange(-1), true);
+    if (isRoleActive(seed)) prefillNumber('seed', seed, isIntRange(-1, 4294967294), false);
+    if (isRoleActive(nPredict)) prefillNumber('n_predict', nPredict, isIntRange(-1), false);
+
+    if (isRoleActive(ropeScaling)) prefillSelect('rope_scaling', ropeScaling, true);
+    if (isRoleActive(ropeScale)) prefillNumber('rope_scale', ropeScale, isFloat(v => v > 0), true);
+    if (isRoleActive(ropeFreqBase)) prefillNumber('rope_freq_base', ropeFreqBase, isFloat(v => v > 0), true);
+    if (isRoleActive(ropeFreqScale)) prefillNumber('rope_freq_scale', ropeFreqScale, isFloat(v => v > 0), true);
+    if (isRoleActive(yarnOrigCtx)) prefillNumber('yarn_orig_ctx', yarnOrigCtx, isIntRange(0), true);
+    if (isRoleActive(yarnExtFactor)) prefillNumber('yarn_ext_factor', yarnExtFactor, isYarnExt, true);
+    if (isRoleActive(yarnAttnFactor)) prefillNumber('yarn_attn_factor', yarnAttnFactor, isYarnPos, true);
+    if (isRoleActive(yarnBetaFast)) prefillNumber('yarn_beta_fast', yarnBetaFast, isYarnPos, true);
+    if (isRoleActive(yarnBetaSlow)) prefillNumber('yarn_beta_slow', yarnBetaSlow, isYarnPos, true);
 
     const beforeAlias = slotValue('alias');
     alias.value = retune && typeof beforeAlias === 'string' ? beforeAlias : '';
@@ -749,10 +1048,7 @@ ${napFilterInput.value}`;
       ? `Default (keeps ${beforeHost})`
       : `Default (${inheritedHost})`;
 
-    const beforeUi = slotValue('ui');
-    if (!retune && typeof beforeUi === 'boolean') ui.options[0].textContent += ` (keeps ${beforeUi ? 'enabled' : 'disabled'})`;
-    const prefUi = preferred('ui', value => typeof value === 'boolean', false);
-    ui.value = prefUi === true ? 'true' : prefUi === false ? 'false' : '';
+    prefillBool('ui', ui, false);
 
     let stops = buildCtxStops(maxCtx, save.ctx, null);
     let dragging = false;
@@ -773,9 +1069,9 @@ ${napFilterInput.value}`;
 
     let lastStopArgs = null;
 
-    function applyStopsAndCeiling(room, effectiveK, effectiveV, ctxValue) {
-      lastStopArgs = { room, effectiveK, effectiveV, ctxValue };
-      const vramMaxCtx = computeVramMaxCtx(save, maxCtx, room, effectiveK, effectiveV);
+    function applyStopsAndCeiling(room, effectiveK, effectiveV, ctxValue, effectiveKvOffload) {
+      lastStopArgs = { room, effectiveK, effectiveV, ctxValue, effectiveKvOffload };
+      const vramMaxCtx = computeVramMaxCtx(save, maxCtx, room, effectiveK, effectiveV, effectiveKvOffload);
       if (dragging) {
         deferredStopUpdate = true;
       } else {
@@ -817,8 +1113,21 @@ ${napFilterInput.value}`;
     function readInt(control, accepts) {
       const raw = control.value;
       if (raw === '') return { value: null, invalid: false };
-      const valid = control.validity.valid && accepts(control.valueAsNumber);
-      return { value: valid ? control.valueAsNumber : null, invalid: !valid };
+      const num = control.valueAsNumber;
+      const valid = control.validity.valid && accepts(num);
+      return { value: valid ? (Object.is(num, -0) ? 0 : num) : null, invalid: !valid };
+    }
+
+    function readFloat(control, accepts) {
+      const raw = control.value;
+      if (raw === '') return { value: null, invalid: false };
+      const num = Number(raw);
+      const valid = control.validity.valid && isFloat(accepts)(num);
+      return { value: valid ? (Object.is(num, -0) ? 0 : num) : null, invalid: !valid };
+    }
+
+    function readBool(control) {
+      return control.value === 'true' ? true : control.value === 'false' ? false : null;
     }
 
     function readState() {
@@ -837,30 +1146,67 @@ ${napFilterInput.value}`;
         if (!errorMessage) errorMessage = msg;
         advancedError = true;
       };
+      const readActiveInt = (key, control, accepts, msg) => {
+        if (!isRoleActive(control)) return;
+        const result = readInt(control, accepts);
+        if (result.invalid) setAdvError(msg);
+        else setFlag(payload, key, result.value);
+      };
+      const readActiveFloat = (key, control, accepts, msg) => {
+        if (!isRoleActive(control)) return;
+        const result = readFloat(control, accepts);
+        if (result.invalid) setAdvError(msg);
+        else setFlag(payload, key, result.value);
+      };
+      const readActiveBool = (key, control) => {
+        if (!isRoleActive(control)) return;
+        setFlag(payload, key, readBool(control));
+      };
+      const readActiveSelect = (key, control) => {
+        if (!isRoleActive(control)) return;
+        setFlag(payload, key, control.value === '' ? null : control.value);
+      };
 
       setFlag(payload, 'flash_attn', flash.value === '' ? null : flash.value);
+      readActiveInt('batch', batch, positiveInt, 'Enter a whole batch size of 1 or more, or leave it blank.');
+      readActiveInt('ubatch', ubatch, positiveInt, 'Enter a whole micro-batch size of 1 or more, or leave it blank.');
+      readActiveInt('parallel', parallel, positiveInt, 'Enter a whole parallel requests count of 1 or more, or leave it blank.');
+      readActiveInt('cache_ram', cacheRam, isIntRange(0), 'Enter a whole RAM cache limit of 0 or more, or leave it blank.');
 
-      const batchRead = readInt(batch, positiveInt);
-      if (batchRead.invalid) setAdvError('Enter a whole batch size of 1 or more, or leave it blank.');
-      else setFlag(payload, 'batch', batchRead.value);
+      readActiveInt('gpu_layers', gpuLayers, isIntRange(0, 65535), 'Enter a whole GPU layers count from 0 to 65535, or leave it blank.');
+      readActiveBool('kv_offload', kvOffload);
+      readActiveBool('mmap', mmap);
+      readActiveInt('threads', threads, isIntRange(1, 256), 'Enter a whole CPU threads count from 1 to 256, or leave it blank.');
+      readActiveInt('threads_batch', threadsBatch, isIntRange(1, 256), 'Enter a whole CPU batch threads count from 1 to 256, or leave it blank.');
+      readActiveBool('cpu_moe', cpuMoe);
+      readActiveInt('n_cpu_moe', nCpuMoe, isIntRange(0, 65535), 'Enter a whole expert layers count from 0 to 65535, or leave it blank.');
+      readActiveBool('swa_full', swaFull);
 
-      const ubatchRead = readInt(ubatch, positiveInt);
-      if (ubatchRead.invalid) setAdvError('Enter a whole micro-batch size of 1 or more, or leave it blank.');
-      else setFlag(payload, 'ubatch', ubatchRead.value);
+      readActiveInt('reasoning_budget', budget, isIntRange(-1), 'Enter a whole reasoning budget of −1 or more, or leave it blank.');
+      readActiveSelect('reasoning_format', reasoningFormat);
+      readActiveBool('jinja', jinja);
+      readActiveSelect('chat_template', chatTemplate);
 
-      const parallelRead = readInt(parallel, positiveInt);
-      if (parallelRead.invalid) setAdvError('Enter a whole parallel requests count of 1 or more, or leave it blank.');
-      else setFlag(payload, 'parallel', parallelRead.value);
+      readActiveFloat('temp', temp, v => v >= 0, 'Enter a temperature of 0 or more, or leave it blank.');
+      readActiveFloat('top_p', topP, v => v >= 0 && v <= 1, 'Enter a top-p value from 0 to 1, or leave it blank.');
+      readActiveFloat('min_p', minP, v => v >= 0 && v <= 1, 'Enter a min-p value from 0 to 1, or leave it blank.');
+      readActiveFloat('repeat_penalty', repeatPenalty, v => v > 0, 'Enter a repeat penalty greater than 0, or leave it blank.');
+      readActiveFloat('presence_penalty', presencePenalty, v => v >= -2 && v <= 2, 'Enter a presence penalty from −2 to 2, or leave it blank.');
+      readActiveFloat('frequency_penalty', frequencyPenalty, v => v >= -2 && v <= 2, 'Enter a frequency penalty from −2 to 2, or leave it blank.');
+      readActiveInt('top_k', topK, isIntRange(0), 'Enter a whole top-k value of 0 or more, or leave it blank.');
+      readActiveInt('repeat_last_n', repeatLastN, isIntRange(-1), 'Enter a whole repeat penalty window of −1 or more, or leave it blank.');
+      readActiveInt('seed', seed, isIntRange(-1, 4294967294), 'Enter a whole seed from −1 to 4294967294, or leave it blank.');
+      readActiveInt('n_predict', nPredict, isIntRange(-1), 'Enter a whole reply token limit of −1 or more, or leave it blank.');
 
-      const cacheRamRead = readInt(cacheRam, value => Number.isSafeInteger(value) && value >= 0);
-      if (cacheRamRead.invalid) setAdvError('Enter a whole RAM cache limit of 0 or more, or leave it blank.');
-      else setFlag(payload, 'cache_ram', cacheRamRead.value);
-
-      if (isRoleActive(budget)) {
-        const budgetRead = readInt(budget, value => Number.isSafeInteger(value) && value >= -1);
-        if (budgetRead.invalid) setAdvError('Enter a whole reasoning budget of −1 or more, or leave it blank.');
-        else setFlag(payload, 'reasoning_budget', budgetRead.value);
-      }
+      readActiveSelect('rope_scaling', ropeScaling);
+      readActiveFloat('rope_scale', ropeScale, v => v > 0, 'Enter a context scale factor greater than 0, or leave it blank.');
+      readActiveFloat('rope_freq_base', ropeFreqBase, v => v > 0, 'Enter a position frequency base greater than 0, or leave it blank.');
+      readActiveFloat('rope_freq_scale', ropeFreqScale, v => v > 0, 'Enter a position frequency scale greater than 0, or leave it blank.');
+      readActiveFloat('yarn_ext_factor', yarnExtFactor, v => v === -1 || (v >= 0 && v <= 1), 'Enter −1 or a YaRN extrapolation factor from 0 to 1, or leave it blank.');
+      readActiveFloat('yarn_attn_factor', yarnAttnFactor, v => v === -1 || v > 0, 'Enter −1 or a YaRN attention factor greater than 0, or leave it blank.');
+      readActiveFloat('yarn_beta_fast', yarnBetaFast, v => v === -1 || v > 0, 'Enter −1 or a YaRN fast beta greater than 0, or leave it blank.');
+      readActiveFloat('yarn_beta_slow', yarnBetaSlow, v => v === -1 || v > 0, 'Enter −1 or a YaRN slow beta greater than 0, or leave it blank.');
+      readActiveInt('yarn_orig_ctx', yarnOrigCtx, isIntRange(0), 'Enter a whole YaRN original context of 0 or more, or leave it blank.');
 
       const rawAlias = alias.value;
       const aliasInvalid = rawAlias !== '' && !isValidAlias(rawAlias);
@@ -872,15 +1218,28 @@ ${napFilterInput.value}`;
       if (hostInvalid) setAdvError('Enter a valid IPv4 bind address (for example 127.0.0.1 or 0.0.0.0), or leave it blank.');
       else setFlag(payload, 'host', rawHost === '' ? null : rawHost);
 
-      const uiRaw = ui.value;
-      const uiValue = uiRaw === 'true' ? true : uiRaw === 'false' ? false : null;
-      setFlag(payload, 'ui', uiValue);
+      setFlag(payload, 'ui', readBool(ui));
 
       const effective = key => Object.hasOwn(payload, key) ? payload[key] : slotValue(key);
       const effectiveFlash = effective('flash_attn');
       const effectiveValueCache = effective('cache_type_v');
       if (effectiveFlash === 'off' && quantizedVTypes.has(effectiveValueCache)) {
         setAdvError('Quantized Value KV cache requires Flash attention to be On or Auto.');
+      }
+      if (isRoleActive(cpuMoe) && effective('cpu_moe') === true
+        && Number.isSafeInteger(effective('n_cpu_moe')) && effective('n_cpu_moe') > 0) {
+        setAdvError('Choose either Run expert weights on CPU or a positive Expert layers on CPU count, not both.');
+      }
+      if (isRoleActive(ropeScale) && effective('rope_scale') != null && effective('rope_freq_scale') != null) {
+        setAdvError('Set either Context scale factor or Position frequency scale, not both.');
+      }
+      if (isRoleActive(ropeScaling)) {
+        const scaling = effective('rope_scaling');
+        if (scaling === 'none' && ropeNoneConflictKeys.some(key => effective(key) != null)) {
+          setAdvError('Context scaling method is None; clear scaling and YaRN fields or choose Linear or YaRN.');
+        } else if (scaling === 'linear' && yarnKeys.some(key => effective(key) != null)) {
+          setAdvError('YaRN fields require Context scaling method to be YaRN or Default.');
+        }
       }
 
       const effectiveHost = hostInvalid ? null : effective('host');
@@ -927,8 +1286,8 @@ ${napFilterInput.value}`;
       dragging = false;
       if (deferredStopUpdate && lastStopArgs) {
         deferredStopUpdate = false;
-        const { room, effectiveK, effectiveV, ctxValue } = lastStopArgs;
-        applyStopsAndCeiling(room, effectiveK, effectiveV, ctxValue);
+        const { room, effectiveK, effectiveV, ctxValue, effectiveKvOffload } = lastStopArgs;
+        applyStopsAndCeiling(room, effectiveK, effectiveV, ctxValue, effectiveKvOffload);
       }
     };
     const onResetClick = () => {
@@ -989,13 +1348,27 @@ ${napFilterInput.value}`;
     const blockText = (need, ctx) => `${blockCount(need)}${positiveInt(ctx) ? ` at ${digits.format(ctx)} context` : ''}`;
     const need = blocksOf(save.blocks);
     const type = header?.file_type, pooling = header?.pooling_type;
+    let mmprojFact = null;
+    if (slot === 'ear' || slot === 'eye') {
+      if (typeof save.mmproj === 'string' && save.mmproj.trim()) {
+        const pSize = formatSize(save.mmproj_bytes);
+        mmprojFact = pSize ? `${save.mmproj.trim()} · ${pSize}` : save.mmproj.trim();
+      } else if (Object.hasOwn(save, 'mmproj') && save.mmproj === null) {
+        mmprojFact = 'Missing (required)';
+      } else {
+        mmprojFact = 'Unavailable';
+      }
+    }
+    const diskBytes = Number.isFinite(save.file_bytes) && save.file_bytes > 0 ? save.file_bytes : save.bytes;
     const facts = {
       vectors: positiveInt(header?.embedding_length) ? dims(header.embedding_length) : null,
-      pooling: Number.isInteger(pooling) ? ['none', 'mean', 'cls', 'last', 'rank'][pooling] ?? `type ${pooling}`
-        : typeof pooling === 'string' ? pooling : null,
-      reasoning: typeof header?.reasoning_capable === 'boolean' ? (header.reasoning_capable ? 'Supported' : 'Not detected') : null,
+      pooling: slot === 'embed' || slot === 'rerank'
+        ? (normalizePooling(pooling) ?? (Number.isInteger(pooling) ? `type ${pooling}` : (typeof pooling === 'string' && pooling.trim() ? pooling.trim() : null)))
+        : null,
+      reasoning: slot === 'brain' && typeof header?.reasoning_capable === 'boolean' ? (header.reasoning_capable ? 'Supported' : 'Not detected') : null,
+      mmproj: mmprojFact,
       architecture: save.architecture,
-      bytes: Number.isFinite(save.bytes) ? `${(save.bytes / gib).toFixed(1)} GiB` : null,
+      bytes: formatSize(diskBytes),
       blocks: need === null ? null : blockText(need, save.ctx),
       parameters: header?.size_label,
       context: positiveInt(header?.context_length) ? `${digits.format(header.context_length)} tokens` : null,
@@ -1019,34 +1392,66 @@ ${napFilterInput.value}`;
       node.textContent = text;
       node.hidden = sidecar.hidden = false;
     }
-    const warning = dimensionWarning(save, card);
-    part('dim-warning').hidden = !warning;
-    part('dim-message').textContent = warning;
+    renderEffectiveSection(sheet, observed, retune);
 
     const statusMark = part('status').querySelector('.ui-status-mark');
     const statusWord = statusMark.querySelector('.ui-status-mark__word');
     statusWord.textContent = status;
     const confirm = saveDialog.querySelector('[data-memory-sheet-slot]');
+    const dimWarning = part('dim-warning');
+    const dimMessage = part('dim-message');
+    const applyWarning = text => {
+      dimWarning.hidden = !text;
+      if (dimMessage.textContent !== text) dimMessage.textContent = text;
+      if (text) confirm.setAttribute('aria-describedby', dimMessage.id);
+      else confirm.removeAttribute('aria-describedby');
+    };
     confirm.disabled = true;
     confirm.textContent = 'Load';
-    confirm.removeAttribute('aria-describedby');
-    if (warning) confirm.setAttribute('aria-describedby', part('dim-message').id);
+    applyWarning(embedVectorWarning(save, card, configured, observed ? (slotValue('pooling') ?? null) : null));
     if (retune) confirm.textContent = 'Apply settings';
     else if (observed?.model) confirm.textContent = 'Swap in';
     if (canTune) {
       const settings = part('settings');
       const controller = editSlotSettings(settings, save, slot, slotValue, configured, retune);
-      cleanupSaveSheet = controller.dispose;
+      let sheetAlive = true;
+      const chatTemplateSelect = settings.querySelector('[data-memory-setting="chat_template"]');
+      const applySchema = schema => {
+        if (!sheetAlive) return;
+        syncChatTemplateOptions(chatTemplateSelect, schema);
+        bindFieldHelp(settings, schema, slot, save);
+      };
+      applySchema(schemaCache);
+      if (!schemaCache) {
+        void fetchSchema(false).then(applySchema);
+      }
+      const schemaRetry = settings.querySelector('[data-memory-schema-retry]');
+      const onSchemaRetry = () => {
+        if (!schemaRetry || schemaRetry.disabled) return;
+        schemaRetry.disabled = true;
+        void fetchSchema(true).then(next => {
+          schemaRetry.disabled = false;
+          applySchema(next);
+        });
+      };
+      schemaRetry?.addEventListener('click', onSchemaRetry);
+      cleanupSaveSheet = () => {
+        sheetAlive = false;
+        schemaRetry?.removeEventListener('click', onSchemaRetry);
+        controller.dispose();
+      };
       const updateGauge = drawSheetGauge(part('gauge'), card, slot, observed, replacing);
       const room = BigInt(Math.min(blocksOf(card.total_blocks) ?? Infinity,
         (blocksOf(card.free_blocks) ?? 0) + (blocksOf(observed.blocks) ?? 0)));
       statusMark.setAttribute('aria-live', 'polite');
       function preview() {
         const { payload, errorMessage, advancedError, maxCtx, effective } = controller.readState();
-        const estimate = payload.ctx === null ? null : candidateEstimate(save, payload.ctx, effective('cache_type_k'), effective('cache_type_v'));
+        applyWarning(embedVectorWarning(save, card, configured, effective('pooling')));
+        const kvOff = effective('kv_offload');
+        const estimate = payload.ctx === null ? null : candidateEstimate(save, payload.ctx, effective('cache_type_k'), effective('cache_type_v'), kvOff);
         const blocks = estimate?.blocks ?? null;
         const over = blocks !== null && blocks > room ? blocks - room : 0n;
-        controller.applyStopsAndCeiling(room, effective('cache_type_k'), effective('cache_type_v'), payload.ctx);
+        controller.applyStopsAndCeiling(room, effective('cache_type_k'), effective('cache_type_v'), payload.ctx, kvOff);
         updateGauge(estimate, over);
         blockFact.textContent = blocks === null ? 'Unavailable' : blockText(blocks, payload.ctx);
         const line = payload.ctx === null ? `Enter a whole context size from 1 to ${digits.format(maxCtx)} tokens.`
@@ -1120,6 +1525,7 @@ ${napFilterInput.value}`;
           const record = card.slots[slot];
           const save = library.find(item => item.file === held.model && roles[item.role] === slot) ?? {
             file: held.model, role: record?.role, blocks: held.blocks, ctx: record?.ctx,
+            mmproj: record?.mmproj,
             sheet: {embedding_length: record?.embedding_length}, selectable: false,
           };
           const opener = clone('save-opener');
@@ -1174,7 +1580,7 @@ ${napFilterInput.value}`;
       const button = writeRow(row, slot, opener, status);
       if (held?.model) button.textContent = 'Swap in';
       button.dataset.memorySave = index; button.disabled = !allowed;
-      if (dimensionWarning(save, card)) {
+      if (embedVectorWarning(save, card, conf?.value?.slots?.[slot], null)) {
         button.setAttribute('aria-haspopup', 'dialog');
         button.setAttribute('aria-controls', saveDialog.id);
       }
@@ -1529,7 +1935,7 @@ ${napFilterInput.value}`;
     if (save && !save.disabled) {
       const item = current?.library?.value?.saves?.[Number(save.dataset.memorySave)], slot = roles[item?.role];
       if (item && slot) {
-        if (dimensionWarning(item, current?.card?.value)) save.closest('[data-memory-preview-row]').querySelector('[data-memory-save-opener]').click();
+        if (embedVectorWarning(item, current?.card?.value, current?.config?.value?.slots?.[slot], null)) save.closest('[data-memory-preview-row]').querySelector('[data-memory-save-opener]').click();
         else change(`/memory/slot/${slot}`, {model:item.file});
       }
     }

@@ -7,10 +7,10 @@ use xenia_kit::ux::{
 };
 use xenia_kit::composite::{
     BlockGauge, BlockGaugeCell, BlockGaugeSeats, Choice, ChoiceOption, CollapsibleBubble,
-    EmptyState, MarkTone, RangeField, RangeFieldSeats, RoleMark, ScaleTone, SettingRow,
-    SettingRowSeats, SettingRows, StatusMark, Switch, BubbleCard, DrillDown, DrillDownRow,
-    DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats, PaneFrame, PaneTone,
-    DetailSheet, DetailFact, DetailGroup, DetailSheetSeats, DetailStatus,
+    EmptyState, FieldHelp, FieldHelpSeats, FieldWithHelp, MarkTone, RangeField, RangeFieldSeats,
+    RoleMark, ScaleTone, SettingRow, SettingRowSeats, SettingRows, StatusMark, Switch, BubbleCard,
+    DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats,
+    PaneFrame, PaneTone, DetailSheet, DetailFact, DetailGroup, DetailSheetSeats, DetailStatus,
 };
 use super::{data, marker};
 
@@ -234,6 +234,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
         groups: vec![DetailGroup {
             label: "File facts".into(),
             facts: [("Vectors", "vectors"), ("Pooling", "pooling"), ("Reasoning", "reasoning"),
+                ("Projector", "mmproj"),
                 ("Architecture", "architecture"), ("Size on disk", "bytes"), ("Blocks on this card", "blocks"),
                 ("Parameters", "parameters"), ("Trained context", "context"), ("Quantization", "quantisation"),
                 ("License", "licence")].into_iter().map(|(label, key)| DetailFact {
@@ -249,11 +250,82 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
         },
         ..Default::default()
     };
-    let runtime_select = |label: &str, key: &str, default: &str, options: &[(&str, &str)]| Select {
-        label: label.into(), seats: vec![data("data-memory-setting", key.into())],
-        choices: std::iter::once(SelectOption { value: String::new(), label: default.into(), ..Default::default() })
-            .chain(options.iter().map(|(value, word)| SelectOption { value: (*value).into(), label: (*word).into(), ..Default::default() })).collect(),
+    let field_help = |key: &str, label: &str| FieldHelp {
+        id: Some(format!("memory-help-{key}")),
+        aria_label: Some(format!("Explain {label}")),
+        seats: FieldHelpSeats {
+            root: vec![data("data-memory-help", key.into())],
+            description: vec![data("data-memory-help-part", "description".into())],
+            declared: vec![data("data-memory-help-part", "declared".into())],
+            primitive_meaning: vec![data("data-memory-help-part", "primitive".into())],
+            change_cost: vec![data("data-memory-help-part", "cost".into())],
+            warning: vec![data("data-memory-help-part", "warning".into())],
+            ..Default::default()
+        },
         ..Default::default()
+    };
+    let runtime_select = |label: &str, key: &str, default: &str, options: &[(&str, &str)]| {
+        let input_id = format!("memory-setting-{key}");
+        let help = field_help(key, label);
+        let control = Select {
+            id: Some(input_id.clone()),
+            aria_describedby: help.id.clone(),
+            seats: vec![data("data-memory-setting", key.into())],
+            choices: std::iter::once(SelectOption { value: String::new(), label: default.into(), ..Default::default() })
+                .chain(options.iter().map(|(value, word)| SelectOption { value: (*value).into(), label: (*word).into(), ..Default::default() })).collect(),
+            ..Default::default()
+        };
+        FieldWithHelp {
+            label: label.into(),
+            label_for: Some(input_id),
+            help,
+            control: control.render(),
+            ..Default::default()
+        }
+    };
+    let runtime_number = |label: &str, key: &str, placeholder: &str, min: Option<&str>, max: Option<&str>, step: &str| {
+        let input_id = format!("memory-setting-{key}");
+        let help = field_help(key, label);
+        let control = Input {
+            id: Some(input_id.clone()),
+            kind: Some("number".into()),
+            min: min.map(str::to_owned),
+            max: max.map(str::to_owned),
+            step: Some(step.into()),
+            placeholder: Some(placeholder.into()),
+            aria_describedby: help.id.clone(),
+            compact: true,
+            seats: vec![data("data-memory-setting", key.into())],
+            ..Default::default()
+        };
+        FieldWithHelp {
+            label: label.into(),
+            label_for: Some(input_id),
+            help,
+            control: control.render(),
+            ..Default::default()
+        }
+    };
+    let runtime_text = |label: &str, key: &str, placeholder: &str, maxlength: usize| {
+        let input_id = format!("memory-setting-{key}");
+        let help = field_help(key, label);
+        let control = Input {
+            id: Some(input_id.clone()),
+            kind: Some("text".into()),
+            maxlength: Some(maxlength),
+            placeholder: Some(placeholder.into()),
+            aria_describedby: help.id.clone(),
+            compact: true,
+            seats: vec![data("data-memory-setting", key.into())],
+            ..Default::default()
+        };
+        FieldWithHelp {
+            label: label.into(),
+            label_for: Some(input_id),
+            help,
+            control: control.render(),
+            ..Default::default()
+        }
     };
     let modes = [("auto", "Auto"), ("on", "On"), ("off", "Off")];
     let kv_types = [
@@ -264,6 +336,25 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
     let pooling_choices = [
         ("none", "None"), ("mean", "Mean"), ("cls", "CLS"), ("last", "Last"), ("rank", "Rank"),
     ];
+    let reasoning_format_choices = [
+        ("none", "None"), ("deepseek", "deepseek"), ("deepseek-legacy", "deepseek-legacy"),
+    ];
+    let rope_scaling_choices = [
+        ("none", "None"), ("linear", "Linear"), ("yarn", "YaRN"),
+    ];
+    let chat_template_names = [
+        "bailing", "bailing-think", "bailing2", "chatglm3", "chatglm4", "chatml", "command-r",
+        "deepseek", "deepseek-ocr", "deepseek2", "deepseek3", "exaone-moe", "exaone3", "exaone4",
+        "falcon3", "gemma", "gigachat", "glmedge", "gpt-oss", "granite", "granite-4.0",
+        "granite-4.1", "grok-2", "hunyuan-dense", "hunyuan-moe", "hunyuan-vl", "kimi-k2",
+        "llama2", "llama2-sys", "llama2-sys-bos", "llama2-sys-strip", "llama3", "llama4",
+        "megrez", "minicpm", "mistral-v1", "mistral-v3", "mistral-v3-tekken", "mistral-v7",
+        "mistral-v7-tekken", "monarch", "openchat", "orion", "pangu-embedded", "phi3", "phi4",
+        "rwkv-world", "seed_oss", "smolvlm", "solar-open", "vicuna", "vicuna-orca", "yandex",
+        "zephyr",
+    ];
+    let chat_template_choices: Vec<(&str, &str)> = chat_template_names.iter().map(|name| (*name, *name)).collect();
+    let ctx_help = field_help("ctx", "Context window (tokens)");
     let ctx_field = RangeField {
         label: "Context window (tokens)".into(),
         slider: Slider { min: 0, max: 1, value: 0, step: Some(1), ..Default::default() },
@@ -272,10 +363,12 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
             kind: Some("number".into()),
             min: Some("1".into()),
             step: Some("1".into()),
+            aria_describedby: ctx_help.id.clone(),
             required: true,
             compact: true,
             ..Default::default()
         },
+        help: Some(ctx_help),
         min_label: Some("1".into()),
         reset_label: Some("Model default".into()),
         reset_hidden: true,
@@ -315,21 +408,64 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                 section data-memory-advanced-group {
                     h4 { "Memory & performance" }
                     (runtime_select("Flash attention", "flash_attn", "Default", &modes))
-                    (Input { label: Some("Batch size".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "batch".into())], ..Default::default() })
-                    (Input { label: Some("Micro-batch size".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "ubatch".into())], ..Default::default() })
-                    (Input { label: Some("Parallel requests".into()), kind: Some("number".into()), min: Some("1".into()), step: Some("1".into()), placeholder: Some("Default (1)".into()), compact: true, seats: vec![data("data-memory-setting", "parallel".into())], ..Default::default() })
-                    (Input { label: Some("RAM cache limit (MiB)".into()), kind: Some("number".into()), min: Some("0".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "cache_ram".into())], ..Default::default() })
+                    (runtime_number("Batch size", "batch", "Default", Some("1"), None, "1"))
+                    (runtime_number("Micro-batch size", "ubatch", "Default", Some("1"), None, "1"))
+                    (runtime_number("Parallel requests", "parallel", "Default (1)", Some("1"), None, "1"))
+                    (runtime_number("RAM cache limit (MiB)", "cache_ram", "Default", Some("0"), None, "1"))
                 }
                 section data-memory-advanced-group {
-                    h4 { "Model behavior" }
-                    div data-memory-setting-roles="brain" hidden {
-                        (Input { label: Some("Reasoning budget (tokens)".into()), kind: Some("number".into()), min: Some("-1".into()), step: Some("1".into()), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "reasoning_budget".into())], ..Default::default() })
+                    h4 { "Hardware & offload" }
+                    (runtime_number("GPU layers", "gpu_layers", "Default (all)", Some("0"), Some("65535"), "1"))
+                    (runtime_select("Keep context cache on GPU", "kv_offload", "Default", &ui_choices))
+                    (runtime_select("Memory-map model file", "mmap", "Default", &ui_choices))
+                    (runtime_number("CPU threads", "threads", "Default", Some("1"), Some("256"), "1"))
+                    (runtime_number("CPU batch threads", "threads_batch", "Default", Some("1"), Some("256"), "1"))
+                    div class="ux-stack" data-memory-setting-roles="brain eye" hidden {
+                        (runtime_select("Run expert weights on CPU", "cpu_moe", "Default", &ui_choices))
+                        (runtime_number("Expert layers on CPU", "n_cpu_moe", "Default", Some("0"), Some("65535"), "1"))
+                        (runtime_select("Full sliding-window cache", "swa_full", "Default", &ui_choices))
                     }
-                    (Input { label: Some("Model alias".into()), kind: Some("text".into()), maxlength: Some(128), placeholder: Some("Default".into()), compact: true, seats: vec![data("data-memory-setting", "alias".into())], ..Default::default() })
+                }
+                section data-memory-advanced-group {
+                    h4 { "Chat & reasoning" }
+                    div class="ux-stack" data-memory-setting-roles="brain" hidden {
+                        (runtime_number("Reasoning budget (tokens)", "reasoning_budget", "Default", Some("-1"), None, "1"))
+                        (runtime_select("Reasoning output format", "reasoning_format", "Default", &reasoning_format_choices))
+                    }
+                    div class="ux-stack" data-memory-setting-roles="brain eye" hidden {
+                        (runtime_select("Use Jinja chat templates", "jinja", "Default", &ui_choices))
+                        (runtime_select("Built-in chat template", "chat_template", "Default", &chat_template_choices))
+                    }
+                    (runtime_text("Model alias", "alias", "Default", 128))
+                }
+                section data-memory-advanced-group data-memory-setting-roles="brain eye" hidden {
+                    h4 { "Sampling defaults" }
+                    (runtime_number("Default temperature", "temp", "Default", Some("0"), None, "any"))
+                    (runtime_number("Default top-p", "top_p", "Default", Some("0"), Some("1"), "any"))
+                    (runtime_number("Default min-p", "min_p", "Default", Some("0"), Some("1"), "any"))
+                    (runtime_number("Default repeat penalty", "repeat_penalty", "Default", Some("0"), None, "any"))
+                    (runtime_number("Default presence penalty", "presence_penalty", "Default", Some("-2"), Some("2"), "any"))
+                    (runtime_number("Default frequency penalty", "frequency_penalty", "Default", Some("-2"), Some("2"), "any"))
+                    (runtime_number("Default top-k", "top_k", "Default", Some("0"), None, "1"))
+                    (runtime_number("Repeat penalty window", "repeat_last_n", "Default", Some("-1"), None, "1"))
+                    (runtime_number("Default random seed", "seed", "Default", Some("-1"), Some("4294967294"), "1"))
+                    (runtime_number("Default reply token limit", "n_predict", "Default", Some("-1"), None, "1"))
+                }
+                section data-memory-advanced-group data-memory-setting-roles="brain eye" hidden {
+                    h4 { "RoPE & YaRN scaling" }
+                    (runtime_select("Context scaling method", "rope_scaling", "Default", &rope_scaling_choices))
+                    (runtime_number("Context scale factor", "rope_scale", "Default", Some("0"), None, "any"))
+                    (runtime_number("Position frequency base", "rope_freq_base", "Default", Some("0"), None, "any"))
+                    (runtime_number("Position frequency scale", "rope_freq_scale", "Default", Some("0"), None, "any"))
+                    (runtime_number("YaRN extrapolation factor", "yarn_ext_factor", "Default", Some("-1"), Some("1"), "any"))
+                    (runtime_number("YaRN attention factor", "yarn_attn_factor", "Default", Some("-1"), None, "any"))
+                    (runtime_number("YaRN fast beta", "yarn_beta_fast", "Default", Some("-1"), None, "any"))
+                    (runtime_number("YaRN slow beta", "yarn_beta_slow", "Default", Some("-1"), None, "any"))
+                    (runtime_number("YaRN original context", "yarn_orig_ctx", "Default", Some("0"), None, "1"))
                 }
                 section data-memory-advanced-group {
                     h4 { "Network & access" }
-                    (Input { label: Some("Bind address (IPv4)".into()), kind: Some("text".into()), maxlength: Some(45), placeholder: Some("Default (127.0.0.1)".into()), compact: true, seats: vec![data("data-memory-setting", "host".into())], ..Default::default() })
+                    (runtime_text("Bind address (IPv4)", "host", "Default (127.0.0.1)", 45))
                     (runtime_select("Server web interface", "ui", "Default (enabled)", &ui_choices))
                     aside data-memory-host-warning role="note" hidden {
                         (StatusMark::new(MarkTone::Moving, "Network access"))
@@ -354,12 +490,31 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                     p data-memory-sheet-summary hidden {}
                     p data-memory-sheet-notes hidden {}
                 }
+                section class="ui-detail-sheet__group" data-memory-sheet-effective hidden {
+                    div class="ui-field-head" {
+                        p class="ui-detail-sheet__group-label" { "Active on server" }
+                        span data-memory-sheet-effective-status { (StatusMark::new(MarkTone::Idle, "Unknown")) }
+                    }
+                    dl data-memory-sheet-effective-served {}
+                    div data-memory-sheet-effective-launched-group hidden {
+                        p { "Launch arguments" }
+                        dl data-memory-sheet-effective-launched hidden {}
+                    }
+                    aside data-memory-sheet-effective-divergences role="note" hidden {
+                        (StatusMark::new(MarkTone::Moving, "Active settings differ"))
+                        ul data-memory-sheet-effective-divergence-list {}
+                    }
+                }
                 aside class="ui-detail-sheet__group" data-memory-sheet-dim-warning role="note" hidden {
-                    (StatusMark::new(MarkTone::Moving, "Vector count change"))
+                    (StatusMark::new(MarkTone::Moving, "Search vectors will change"))
                     p id="memory-save-dimension-message" data-memory-sheet-dim-message {}
                 }
                 fieldset class="ui-detail-sheet__group ux-stack" data-memory-sheet-settings hidden {
                     legend class="ui-detail-sheet__group-label" { "Runtime settings" }
+                    div data-memory-schema-notice role="status" hidden {
+                        p { "Explanations unavailable." }
+                        (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: seat("data-memory-schema-retry"), ..Button::new("Retry") })
+                    }
                     (ctx_field)
                     (sheet_gauge)
                     div data-memory-kv-grid {
