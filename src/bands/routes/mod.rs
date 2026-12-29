@@ -38,6 +38,7 @@ use backups::{
     backup_drive_eject, backup_drive_unlock, backup_last_copy, backup_post,
 };
 use memory::{
+    memory_hermes_checkin_read, memory_hermes_checkin_set,
     memory_hermes_kanban_manager_read, memory_hermes_kanban_manager_set,
     memory_hermes_local_brain_read, memory_hermes_local_brain_set, memory_read, memory_slot,
     memory_nap, memory_nap_toggle, nap_guide,
@@ -149,6 +150,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         // Literal paths take precedence over /memory/{kind}.
         .route("/memory/hermes-local-brain", get(memory_hermes_local_brain_read).post(memory_hermes_local_brain_set))
         .route("/memory/hermes-kanban-manager", get(memory_hermes_kanban_manager_read).post(memory_hermes_kanban_manager_set))
+        .route("/memory/hermes-checkin", get(memory_hermes_checkin_read).post(memory_hermes_checkin_set))
         .route("/memory/nap", post(memory_nap).get(|State(machine): State<Arc<Machine>>| async move {
             memory_read(&machine, "nap").await
         }).put(memory_nap_toggle))

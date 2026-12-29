@@ -302,7 +302,45 @@ pub struct Memory {
     pub assistant_model: Option<String>,
     pub assistant_needs_local_model: bool,
     pub assistant_kanban: Option<String>,
+    pub assistant_checkin: Option<String>,
 }
+
+fn checkin_description(checkin: &Value) -> Option<String> {
+    if checkin["ok"].as_bool() != Some(true) { return None; }
+    if !checkin["enabled"].as_bool()? { return Some("Off".into()); }
+
+    let time = checkin["time"].as_str()?;
+    let [h1, h2, b':', m1, m2] = time.as_bytes() else { return None; };
+    if ![h1, h2, m1, m2].into_iter().all(u8::is_ascii_digit) { return None; }
+    let hour = (h1 - b'0') * 10 + (h2 - b'0');
+    let minute = (m1 - b'0') * 10 + (m2 - b'0');
+    if hour > 23 || minute > 59 { return None; }
+    let meridiem = if hour < 12 { "AM" } else { "PM" };
+    let clock = format!("{}:{minute:02} {meridiem}", (hour + 11) % 12 + 1);
+    let cadence = match checkin["frequency"].as_str()? {
+        "daily" => "Daily".into(),
+        "weekdays" => "Weekdays".into(),
+        "weekly" => {
+            let days = checkin["days"].as_array()?;
+            let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+            let mut selected = [false; 7];
+            for day in days {
+                let day = usize::try_from(day.as_u64()?).ok()?;
+                *selected.get_mut(day)? = true;
+            }
+            if days.is_empty() { return None; }
+            names.into_iter().zip(selected).filter_map(|(name, on)| on.then_some(name))
+                .collect::<Vec<_>>().join(", ")
+        }
+        "monthly" => {
+            let day = checkin["day_of_month"].as_u64().filter(|day| (1..=28).contains(day))?;
+            format!("Day {day} of each month")
+        }
+        _ => return None,
+    };
+    Some(format!("{cadence} at {clock}"))
+}
+
 impl Memory {
     fn from_sample(value: &Value) -> Self {
         let library = &value["local_ai_library"];
@@ -333,12 +371,15 @@ impl Memory {
                 "none" => Some("Off · manual only"), "mixed" => Some("These settings disagree. Open Settings and pick one mode to fix it."), _ => None,
             }).map(str::to_owned)
         } else if kanban.is_object() { Some("Can't read task board status right now.".into()) } else { None };
+        let checkin = &assistant["checkin"];
+        let assistant_checkin = checkin.is_object().then(|| checkin_description(checkin)
+            .unwrap_or_else(|| "Can't read check-in status right now.".into()));
         Self {
             rev: library.get("rev").and_then(Value::as_u64),
             refreshing: library.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
             assistant_rev: assistant.get("rev").and_then(Value::as_u64),
             assistant_refreshing: assistant.get("refreshing").and_then(Value::as_bool).unwrap_or(false),
-            assistant_model, assistant_needs_local_model, assistant_kanban,
+            assistant_model, assistant_needs_local_model, assistant_kanban, assistant_checkin,
         }
     }
 }

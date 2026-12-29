@@ -102,6 +102,7 @@ pub const HERMES_MATRIX_READ: &str = "/api/v1/hermes/matrix/read-hermes-matrix-c
 pub const HERMES_MATRIX_CONNECT: &str = "/api/v1/hermes/matrix/connect-hermes-to-matrix-homeserver";
 pub const HERMES_LOCAL_BRAIN_READ: &str = "/api/v1/hermes/model/read-hermes-local-brain";
 pub const HERMES_LOCAL_BRAIN_SET: &str = "/api/v1/hermes/model/set-hermes-local-brain";
+pub const HERMES_CHECKIN_SCHEDULE: &str = "/api/v1/hermes/checkin/schedule";
 pub const HERMES_KANBAN_MANAGER: &str = "/api/v1/hermes/kanban/manager";
 pub const HERMES_ASSISTANT_STATUS: &str = "/api/v1/hermes/assistant/status";
 pub const BANDWIDTH_MEASURE: &str = "/api/v1/network/seat-bandwidth/capture-a-speedtest-of-download-upload-and-latency-from-this-seat";
@@ -254,7 +255,7 @@ impl Seat {
 fn request_timeout(path: &str) -> Duration {
     Duration::from_secs(match path {
         WIFI_SCAN | WIFI_CONNECT | BACKUP_DRIVE_VERIFY | BACKUP_BOX_SYNC_LINK => 30,
-        WIFI_DISCONNECT | WIFI_FORGET | SKELETON_VERIFY | HERMES_LOCAL_BRAIN_SET => 20,
+        WIFI_DISCONNECT | WIFI_FORGET | SKELETON_VERIFY | HERMES_LOCAL_BRAIN_SET | HERMES_CHECKIN_SCHEDULE => 20,
         VAULT_UNLOCK_NAMED | BOX_SYNC_PUSH => 600,
         BANDWIDTH_MEASURE | UPDATE_CHECK => 120,
         RUYI_ROAD | UPDATE_NOW => 8,

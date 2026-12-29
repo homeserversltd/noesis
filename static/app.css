@@ -92,6 +92,28 @@ body:has(dialog:modal) { overflow: hidden; }
 #memory-assistant-dialog .memory-kanban-links { display: flex; flex-wrap: wrap; gap: var(--theme-spacing-sm); }
 #memory-assistant-dialog .memory-kanban-links a { color: var(--text); font-weight: 600; text-decoration: underline; }
 #memory-assistant-dialog .ui-choice__list { padding-block: var(--theme-spacing-xs); }
+#memory-assistant-dialog [data-memory-checkin-controls] {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+#memory-assistant-dialog [data-memory-checkin-picker]:not([hidden]) {
+  display: grid;
+  gap: var(--theme-spacing-xs);
+}
+#memory-assistant-dialog [data-memory-checkin-main],
+#memory-assistant-dialog [data-memory-checkin-week]:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--theme-spacing-xs) var(--theme-spacing-sm);
+}
+#memory-assistant-dialog :is([data-memory-checkin-frequency], [data-memory-checkin-time], [data-memory-checkin-month-day]) {
+  inline-size: auto;
+  max-inline-size: 100%;
+}
+[data-memory-checkin-feedback]:empty { display: none; }
 .services-status-modal .services-status-intro { margin: 0; color: var(--text-secondary); font-size: var(--font-size-sm); }
 .services-status-modal .service-subtitle { color: var(--text-secondary); font-size: var(--font-size-sm); }
 [data-memory-preview-row] .ui-setting-row__label { overflow-wrap: anywhere; }

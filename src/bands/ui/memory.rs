@@ -14,6 +14,51 @@ use xenia_kit::composite::{
 };
 use super::{data, marker};
 
+fn checkin_settings() -> Markup {
+    let select = |seat, label: &str, choices| Select {
+        aria_label: Some(label.into()), choices, seats: vec![marker(seat)], ..Default::default()
+    };
+    let frequency = select("data-memory-checkin-frequency", "Frequency",
+        [("daily", "Daily"), ("weekdays", "Weekdays"), ("weekly", "Weekly"), ("monthly", "Monthly")]
+            .into_iter().map(|(value, label)| SelectOption { value: value.into(), label: label.into(), ..Default::default() }).collect());
+    let time = Input {
+        kind: Some("time".into()), value: Some("09:00".into()), aria_label: Some("Time of day".into()),
+        size: Some(Size::Small), compact: true, required: true,
+        seats: vec![marker("data-memory-checkin-time")], ..Default::default()
+    };
+    let month_day = select("data-memory-checkin-month-day", "Day of the month",
+        (1..=28).map(|day| SelectOption { value: day.to_string(), label: day.to_string(), ..Default::default() }).collect());
+    html! {
+        section data-memory-checkin aria-labelledby="memory-checkin-heading" {
+            div class="memory-kanban-head" {
+                h3 id="memory-checkin-heading" { "Proactive check-ins" }
+                div class="memory-kanban-links" {
+                    a href="/manual/homesi/hermes-config/#proactive-check-ins" target="_blank" rel="noopener noreferrer" { "How this works ↗" }
+                }
+            }
+            (xenia_kit::explain_line!("Proactive check-ins", "Hermes quietly checks in on your schedule.", Does, "If nothing needs attention, Hermes stays silent."))
+            fieldset data-memory-checkin-controls aria-labelledby="memory-checkin-heading" disabled {
+                (Switch { label: "Proactive check-ins".into(), seats: vec![marker("data-memory-checkin-enabled")], ..Default::default() })
+                div data-memory-checkin-picker hidden {
+                    div data-memory-checkin-main {
+                        (frequency) (time)
+                        (Button { button_type: true, tone: Some(ButtonTone::Primary), size: Some(Size::Small),
+                            seats: vec![marker("data-memory-checkin-save")], ..Button::new("Save schedule") })
+                    }
+                    div data-memory-checkin-week role="group" aria-label="Days of the week" hidden {
+                        @for (day, label) in ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].into_iter().enumerate() {
+                            (Checkbox { label: label.into(), name: Some("memory-checkin-weekday".into()),
+                                value: Some(day.to_string()), size: Some(Size::Small), ..Default::default() })
+                        }
+                    }
+                    div data-memory-checkin-month hidden { (month_day) }
+                }
+            }
+            p data-memory-checkin-feedback role="status" {}
+        }
+    }
+}
+
 fn memory_max_dialog() -> Dialog {
     let seats = |name| vec![marker(name)];
     let view_seats = |view: &str| vec![data("data-memory-nap-view", view.into())];
@@ -220,6 +265,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                 })
                 p data-memory-kanban-feedback role="status" aria-live="polite" {}
             }
+            (checkin_settings())
         }
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() });
     let max_dialog = memory_max_dialog();
@@ -575,6 +621,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                         (xenia_kit::explain_line!("Hermes", "Hermes is the assistant you chat with.", Does, "Choose if it thinks on this HomeSI or in the cloud, and whether it picks up task board cards on its own."))
                         p { strong { "Thinks with: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
                         p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
+                        p { strong { "Check-ins: " } span data-memory-checkin-status aria-live="polite" { (state.memory.assistant_checkin.as_deref().unwrap_or("Checking…")) } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
                 })

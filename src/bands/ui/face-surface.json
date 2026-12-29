@@ -105,6 +105,7 @@
       "appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id",
       "appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance",
       "hermes/kanban/manager",
+      "hermes/checkin/schedule",
       "hermes/assistant/status",
       "local-ai/slot/eye",
       "local-ai/slot/mouth"
@@ -129,6 +130,7 @@
       "/api/v1/hermes/model/read-hermes-local-brain",
       "/api/v1/hermes/model/set-hermes-local-brain",
       "/api/v1/hermes/kanban/manager",
+      "/api/v1/hermes/checkin/schedule",
       "/api/v1/hermes/assistant/status",
       "/api/v1/appliance/harmonia-pending-interactables/list-every-pending-harmonia-interactable",
       "/api/v1/appliance/harmonia-pending-interactables/run-one-pending-harmonia-interactable-by-its-id",

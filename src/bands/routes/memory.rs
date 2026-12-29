@@ -22,6 +22,40 @@ fn memory_reply(result: Result<caduceus::Reply, String>) -> Response {
     }
 }
 
+pub(super) async fn memory_hermes_checkin_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
+    memory_proxy(&machine, Method::POST, caduceus::HERMES_CHECKIN_SCHEDULE, Some(b"{}".to_vec()), &headers).await
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct CheckinChange {
+    enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    frequency: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    days: Option<Vec<u8>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    day_of_month: Option<u8>,
+}
+
+pub(super) async fn memory_hermes_checkin_set(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) {
+        return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let change = (body.iter().copied().find(|byte| !byte.is_ascii_whitespace()) == Some(b'{'))
+        .then(|| serde_json::from_slice::<CheckinChange>(&body).ok()).flatten();
+    let Some(change) = change else {
+        return refusal(StatusCode::BAD_REQUEST, "hermes-checkin-invalid-schedule");
+    };
+    // Relay only schedule fields; the upstream administrative door admits attendance.
+    let Ok(body) = serde_json::to_vec(&change) else {
+        return refusal(StatusCode::BAD_REQUEST, "hermes-checkin-invalid-schedule");
+    };
+    memory_proxy(&machine, Method::POST, caduceus::HERMES_CHECKIN_SCHEDULE, Some(body), &headers).await
+}
+
 pub(super) async fn memory_hermes_kanban_manager_read(State(machine): State<Arc<Machine>>, headers: HeaderMap) -> Response {
     memory_proxy(&machine, Method::POST, caduceus::HERMES_KANBAN_MANAGER, Some(json!({}).to_string().into_bytes()), &headers).await
 }

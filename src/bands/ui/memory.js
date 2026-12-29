@@ -17,6 +17,18 @@
   const kanbanStatus = panel.querySelector('[data-memory-kanban-status]');
   const kanbanFeedback = kanban.querySelector('[data-memory-kanban-feedback]');
   const kanbanChoices = [...kanban.querySelectorAll('input[name="kanban-manager"]')];
+  const checkinStatus = panel.querySelector('[data-memory-checkin-status]');
+  const checkinControls = assistantDialog.querySelector('[data-memory-checkin-controls]');
+  const checkinEnabled = checkinControls.querySelector('[data-memory-checkin-enabled]');
+  const checkinPicker = checkinControls.querySelector('[data-memory-checkin-picker]');
+  const checkinFrequency = checkinPicker.querySelector('[data-memory-checkin-frequency]');
+  const checkinTime = checkinPicker.querySelector('[data-memory-checkin-time]');
+  const checkinWeek = checkinPicker.querySelector('[data-memory-checkin-week]');
+  const checkinDays = [...checkinWeek.querySelectorAll('input[name="memory-checkin-weekday"]')];
+  const checkinMonth = checkinPicker.querySelector('[data-memory-checkin-month]');
+  const checkinMonthDay = checkinMonth.querySelector('[data-memory-checkin-month-day]');
+  const checkinSave = checkinPicker.querySelector('[data-memory-checkin-save]');
+  const checkinFeedback = assistantDialog.querySelector('[data-memory-checkin-feedback]');
   const revision = panel.querySelector('[data-memory-revision]');
   const assistantRevision = panel.querySelector('[data-assistant-revision]');
   const memoryMaxPane = panel.querySelector('[data-memory-longterm]');
@@ -95,6 +107,8 @@
   let visit = 0;
   let hermesBrain = null, hermesReading = true;
   let kanbanPosition = null, kanbanReading = true, kanbanChanging = false;
+  let checkinState = null, checkinDirty = false, checkinChanging = false;
+  let checkinRevision = null, checkinReceiptPending = false;
   let assistantInFlight = false, assistantAgain = false, assistantTurn = 0, assistantSeen = assistantRevision.value;
   let previewRow = null, edition = null, onSlotConfirm = null;
   let napRead = 0, napEnabled = false, napChanging = false;
@@ -112,6 +126,7 @@
     generation++; current = null; pendingRevision = null;
     assistantTurn++;
     kanbanFeedback.textContent = '';
+    resetCheckin();
     syncKanban();
     resetNapOpening();
     renderEdition(null);
@@ -135,6 +150,8 @@
       case 'memory-edition-off': return 'Memory Max is not built into this HomeSI.';
       case 'memory-slot-unavailable': return 'That model slot is not available on this HomeSI.';
       case 'hermes-kanban-position-invalid': return 'Choose one of the available task board modes and try again.';
+      case 'hermes-checkin-matrix-not-configured': return 'Connect Hermes to Matrix first in Admin Mode → Matrix.';
+      case 'hermes-checkin-invalid-schedule': return 'Check the schedule and try again.';
       case 'noesis-same-origin-action-required': return 'Open this page again before retrying.';
       default: return fallback;
     }
@@ -173,6 +190,68 @@
   function syncKanban() {
     kanbanChoices.forEach(item => { item.disabled = !active() || busy || kanbanReading || kanbanChanging; });
   }
+  const checkinDayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const checkinClock = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+  const checkinUnread = "Can't read check-in status right now.";
+  function checkinDescription(state) {
+    if (state?.enabled === false) return 'Off';
+    if (state?.enabled !== true || typeof state.time !== 'string' || !checkinClock.test(state.time)) return null;
+    const [hour, minute] = state.time.split(':');
+    const clock = `${Number(hour) % 12 || 12}:${minute} ${Number(hour) < 12 ? 'AM' : 'PM'}`;
+    let cadence;
+    switch (state.frequency) {
+      case 'daily': cadence = 'Daily'; break;
+      case 'weekdays': cadence = 'Weekdays'; break;
+      case 'weekly':
+        if (!Array.isArray(state.days) || !state.days.length ||
+            !state.days.every(day => Number.isInteger(day) && day >= 0 && day < 7)) return null;
+        cadence = checkinDayNames.filter((_, day) => state.days.includes(day)).join(', ');
+        break;
+      case 'monthly':
+        if (!Number.isInteger(state.day_of_month) || state.day_of_month < 1 || state.day_of_month > 28) return null;
+        cadence = `Day ${state.day_of_month} of each month`;
+        break;
+      default: return null;
+    }
+    return `${cadence} at ${clock}`;
+  }
+  function syncCheckin() {
+    checkinControls.disabled = !active() || busy || checkinChanging || !checkinState;
+    checkinPicker.hidden = !checkinEnabled.checked;
+    checkinWeek.hidden = checkinFrequency.value !== 'weekly';
+    checkinMonth.hidden = checkinFrequency.value !== 'monthly';
+  }
+  function fillCheckin() {
+    checkinEnabled.checked = checkinState?.enabled === true;
+    checkinFrequency.value = checkinEnabled.checked ? checkinState.frequency : 'daily';
+    checkinTime.value = checkinEnabled.checked ? checkinState.time : '09:00';
+    checkinDays.forEach(input => {
+      input.checked = checkinEnabled.checked && checkinState.frequency === 'weekly' && checkinState.days.includes(Number(input.value));
+    });
+    checkinMonthDay.value = checkinEnabled.checked && checkinState.frequency === 'monthly' ? String(checkinState.day_of_month) : '1';
+    syncCheckin();
+  }
+  function resetCheckin() {
+    checkinDirty = false;
+    fillCheckin();
+    setText(checkinFeedback, checkinState ? '' : checkinUnread);
+  }
+  function readCheckin(snapshot) {
+    if (checkinChanging) return;
+    const state = snapshot?.checkin;
+    const text = state?.ok === true ? checkinDescription(state) : null;
+    // A write receipt is newer than an unchanged cache revision.
+    if (checkinReceiptPending && (!snapshot || snapshot.rev === checkinRevision) &&
+        text !== checkinDescription(checkinState)) return;
+    checkinReceiptPending = false;
+    checkinRevision = snapshot?.rev ?? null;
+    checkinState = text ? state : null;
+    setText(checkinStatus, text ?? checkinUnread);
+    if (!checkinDirty) fillCheckin();
+    else syncCheckin();
+    if (!text && !checkinFeedback.textContent) setText(checkinFeedback, checkinUnread);
+    if (text && checkinFeedback.textContent === checkinUnread) setText(checkinFeedback, '');
+  }
   async function refreshAssistant() {
     if (!active()) return;
     if (assistantInFlight) { assistantAgain = true; return; }
@@ -181,6 +260,7 @@
     try {
       const result = await read('hermes-assistant', {}, AbortSignal.timeout(5000)).catch(() => null);
       if (!active() || selected !== visit || turn !== assistantTurn) return;
+      readCheckin(result?.ok ? result.value : null);
       const model = result?.ok ? result.value.model : null;
       hermesBrain = model?.ok === true && typeof model.use_local_brain === 'boolean' ? model : null;
       hermesReading = false; kanbanReading = false;
@@ -1664,7 +1744,7 @@ ${napFilterInput.value}`;
   }
   function setBusy(value) {
     busy = value;
-    syncActions(); syncKanban();
+    syncActions(); syncKanban(); syncCheckin();
   }
   async function memoryAction(path, method, payload, attendance, unavailable, accepts = value => value?.ok === true) {
     if (attendance === null) return {error: unavailable};
@@ -1681,6 +1761,56 @@ ${napFilterInput.value}`;
       const error = sentence(value, unavailable);
       return {value, error, status: response.status};
     } catch (_) { return {error: unavailable}; }
+  }
+  async function saveCheckin(enabled) {
+    if (!active() || !assistantDialog.open || checkinControls.disabled) return;
+    const attendance = window.noesisAttendanceHeaders();
+    if (attendance === null) return;
+    const payload = {enabled};
+    if (enabled) {
+      payload.frequency = checkinFrequency.value;
+      payload.time = checkinTime.value;
+      if (!checkinClock.test(payload.time)) {
+        setText(checkinFeedback, 'Choose a time of day.');
+        checkinTime.focus();
+        return;
+      }
+      if (payload.frequency === 'weekly') {
+        payload.days = checkinDays.filter(input => input.checked).map(input => Number(input.value));
+        if (!payload.days.length) {
+          setText(checkinFeedback, 'Choose at least one day of the week.');
+          checkinDays[0].focus();
+          return;
+        }
+      } else if (payload.frequency === 'monthly') {
+        payload.day_of_month = Number(checkinMonthDay.value);
+      }
+    }
+    const selected = visit;
+    checkinChanging = true; ++assistantTurn; syncCheckin();
+    setText(checkinFeedback, 'Saving check-in schedule…');
+    try {
+      const {value, error} = await memoryAction('/memory/hermes-checkin', 'POST', payload, attendance,
+        'Could not confirm the check-in schedule.', value => value?.ok === true && checkinDescription(value) !== null);
+      if (!active() || selected !== visit) return;
+      if (error) {
+        if (!enabled) { checkinDirty = false; fillCheckin(); }
+        setText(checkinFeedback, error);
+        return;
+      }
+      const description = checkinDescription(value);
+      checkinReceiptPending ||= description !== checkinDescription(checkinState);
+      checkinState = value;
+      checkinDirty = false;
+      fillCheckin();
+      setText(checkinStatus, description);
+      setText(checkinFeedback, description === checkinDescription(payload)
+        ? (enabled ? 'Check-in schedule saved.' : 'Proactive check-ins are off.')
+        : 'The saved schedule differs from your selection. Please check it and try again.');
+    } finally {
+      ++assistantTurn; checkinChanging = false; syncCheckin();
+      if (active()) refreshAssistant();
+    }
   }
   async function setKanbanManager(event) {
     if (!kanbanChoices.includes(event.target)) return;
@@ -1979,8 +2109,21 @@ ${napFilterInput.value}`;
     if (assistantDialog.open) return;
     if (kanbanPosition) kanbanChoices.forEach(choice => { choice.checked = choice.value === kanbanPosition; });
     syncKanban();
+    resetCheckin();
   });
   kanban.addEventListener('change', setKanbanManager);
+  checkinEnabled.addEventListener('change', () => {
+    checkinDirty = true;
+    syncCheckin();
+    if (checkinEnabled.checked) setText(checkinFeedback, '');
+    else void saveCheckin(false);
+  });
+  checkinPicker.addEventListener('change', () => {
+    checkinDirty = true;
+    setText(checkinFeedback, '');
+    syncCheckin();
+  });
+  checkinSave.addEventListener('click', () => { if (checkinEnabled.checked) void saveCheckin(true); });
   napToggle.addEventListener('change', setNapAutomatic);
   napRun.addEventListener('click', runNap);
   memoryMaxDialog.addEventListener('close', () => { if (!memoryMaxDialog.open) resetNapOpening(); });
