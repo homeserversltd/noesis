@@ -7,6 +7,19 @@
   let generation = 0;
   let busy = false;
   const {attendedPost, setLoading} = window.noesisClient;
+  const attendanceFailure = 'Your Admin Mode session could not be renewed. Try again.';
+  const changeUnconfirmed = 'The change could not be confirmed. Please try again.';
+  const autoUnlockUnconfirmed = 'The auto-unlock change could not be confirmed. Please try again.';
+  const keyRefusals = new Map([
+    ['keyman-secret-name-invalid', 'Use 1 to 64 letters, numbers, or underscores for the key name.'],
+    ['keyman-secret-about-invalid', 'Check the key description and try again.'],
+    ['keyman-secret-value-invalid', 'Check the key value and try again.'],
+    ['keyman-secret-name-builtin', 'This built-in key cannot be added or deleted here.'],
+    ['keyman-secret-not-found', 'This key could not be found.'],
+    ['face-stage-vault', 'Unlock the vault before changing your keys.'],
+    ['caduceus-unreachable', 'The key service could not be reached. Please try again.'],
+    ['noesis-secret-delete-readback-unavailable', 'The key may have been deleted. Refresh your keys to check.'],
+  ]);
   function clearPasswords(root) {
     root?.querySelectorAll('input[type="password"], [data-keys-secret-primary], [data-keys-secret-confirm]')
       .forEach(input => { if ('value' in input) input.value = ''; });
@@ -60,7 +73,7 @@
           !await window.noesisRequestAttendance()) throw new Error('attendance unavailable');
       if (await refresh(turn)) modal.showModal();
       else if (turn === generation) {
-        feedback.textContent = 'Your Admin Mode session could not be renewed. Try again.';
+        feedback.textContent = attendanceFailure;
         modal.showModal();
       }
     } catch (_) {
@@ -101,26 +114,33 @@
       feedback.textContent = 'Saving…';
       try {
         const response = await attendedPost(form.getAttribute('action'), body);
-        const html = await response.text();
-        let receipt = null;
-        if (!(response.headers.get('content-type') || '').includes('text/html')) {
-          try { receipt = JSON.parse(html); } catch (_) { receipt = null; }
-        }
+        const isHtml = (response.headers.get('content-type') || '').toLowerCase().includes('text/html');
+        const html = isHtml ? await response.text() : null;
+        const receipt = isHtml ? null : await response.json().catch(() => null);
         if (turn !== generation || !modal.open) return;
-        if (!response.ok || attendanceLapsed(response, receipt)) {
-          feedback.textContent = attendanceLapsed(response, receipt)
-            ? 'Your Admin Mode session could not be renewed. Try again.'
-            : 'The auto-unlock change could not be confirmed. Please try again.';
+        if (attendanceLapsed(response, receipt)) {
+          feedback.textContent = attendanceFailure;
           window.showNoesisToast(feedback.textContent, 'error');
-        } else if ((response.headers.get('content-type') || '').includes('text/html')) {
-          slot.innerHTML = html;
-          upgradeNamedAboutInputs();
-          feedback.textContent = '';
-          window.showNoesisToast(disable ? 'Vault auto-unlock turned off.' : 'Vault auto-unlock turned on.', 'success');
-        } else {
-          feedback.textContent = 'The auto-unlock change could not be confirmed. Please try again.';
-          window.showNoesisToast(feedback.textContent, 'error');
+          return;
         }
+        if (isHtml) {
+          const fragment = document.createElement('template');
+          fragment.innerHTML = html;
+          const root = fragment.content.firstElementChild;
+          if (fragment.content.childElementCount === 1 && root?.hasAttribute('data-keys-modal-root')) {
+            const status = root.querySelector(response.ok ? '.ui-keys-status:not(.ui-keys-status--error)' : '.ui-keys-status--error');
+            const message = status?.textContent.trim();
+            slot.replaceChildren(root);
+            upgradeNamedAboutInputs();
+            feedback.textContent = '';
+            window.showNoesisToast(message || (response.ok
+              ? (disable ? 'Vault auto-unlock turned off.' : 'Vault auto-unlock turned on.')
+              : autoUnlockUnconfirmed), response.ok ? 'success' : 'error');
+            return;
+          }
+        }
+        feedback.textContent = autoUnlockUnconfirmed;
+        window.showNoesisToast(feedback.textContent, 'error');
       } catch (_) {
         if (turn === generation && modal.open) {
           feedback.textContent = 'The box could not confirm the auto-unlock change.';
@@ -214,8 +234,22 @@
       const receipt = await response.json().catch(() => null);
       if (turn !== generation || !modal.open) return;
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
-        feedback.textContent = attendanceLapsed(response, receipt)
-          ? 'Your Admin Mode session could not be renewed. Try again.' : 'The change could not be confirmed. Please try again.';
+        if (attendanceLapsed(response, receipt)) {
+          feedback.textContent = attendanceFailure;
+        } else if (receipt?.maybeSaved === true) {
+          feedback.textContent = 'The key may have been saved, but confirmation timed out. Refreshing keys to check.';
+          window.showNoesisToast(feedback.textContent, 'error');
+          const refreshed = await refresh(turn, true).catch(() => false);
+          if (turn === generation && modal.open) {
+            feedback.textContent = refreshed
+              ? 'The key may have been saved. Check its status below.'
+              : 'The key may have been saved, but the keys could not be refreshed. Try again.';
+          }
+          return;
+        } else {
+          const code = receipt?.firstMissingSignal || receipt?.signal || '';
+          feedback.textContent = keyRefusals.get(code) || changeUnconfirmed;
+        }
         window.showNoesisToast(feedback.textContent, 'error');
         return;
       }

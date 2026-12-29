@@ -56,11 +56,15 @@ pub(super) async fn your_keys_body(State(machine): State<Arc<Machine>>) -> Respo
 }
 
 async fn keys_body_response(machine: &Machine, status: StatusCode, message: Option<&str>, error: bool) -> Response {
-    if machine.refresh_secrets().await.is_err() {
+    let (secrets, gate, (), ()) = tokio::join!(
+        machine.refresh_secrets(), machine.client.post_read(caduceus::GATE_STATUS, None),
+        machine.refresh_forge_now(), machine.refresh_woodpecker_now(),
+    );
+    if secrets.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], "Keys are unavailable.").into_response();
     }
     use xenia_kit::keys_modal::VaultAutoUnlockState;
-    let gate = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
+    let gate = gate.ok()
         .filter(|gate| gate.get("ok").and_then(Value::as_bool) == Some(true));
     let vault_state = match gate.as_ref().and_then(|gate| gate.pointer("/vault/mounted")).and_then(Value::as_bool) {
         Some(false) => VaultAutoUnlockState::Unmounted,
@@ -291,9 +295,16 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
                     let signal = outcome.first_missing_signal.as_ref().and_then(|s| std::str::from_utf8(&s.0).ok()).unwrap_or("");
                     let maybe_saved = door == caduceus::KEYMAN_SECRET && reply.status == StatusCode::SERVICE_UNAVAILABLE
                         && signal.starts_with("keyman-secret-");
-                    // Blank the entire diagnostic before copying any part of it.
-                    let safe = if !submitted.is_empty() && signal.contains(submitted) { String::new() } else { signal.chars().take(160).collect() };
-                    (reply.status, ok, safe, outcome.restarted.unwrap_or(false), maybe_saved)
+                    // Expose fixed protocol words, never upstream diagnostic text.
+                    let safe = if !submitted.is_empty() && signal.contains(submitted) { "" } else { match signal {
+                        "none" | "keyman-secret-name-invalid" | "keyman-secret-about-invalid" | "keyman-secret-value-invalid"
+                        | "keyman-secret-name-builtin" | "keyman-secret-not-found" | "face-stage-vault" | "caduceus-unreachable"
+                        | "exousia-pin-required" | "caduceus-attendance-not-current" | "noesis-admin-attendance-required"
+                        | "link-up-admin-required" | "update-now-admin-required" | "caduceus-administrative-pin-required"
+                        | "caduceus-administrative-pin-invalid" => signal,
+                        _ => "",
+                    } };
+                    (reply.status, ok, safe.to_owned(), outcome.restarted.unwrap_or(false), maybe_saved)
                 }
                 Err(_) => {
                     let status = if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY };
@@ -305,12 +316,13 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
     };
     drop(value);
     if ok || maybe_saved {
-        match door {
-            caduceus::FORGE_TOKEN => machine.refresh_forge(),
-            caduceus::WOODPECKER_AGENT_TOKEN => machine.refresh_woodpecker(),
-            _ => {}
-        }
-        let _ = machine.refresh_secrets().await;
+        let _ = tokio::join!(machine.refresh_secrets(), async {
+            match door {
+                caduceus::FORGE_TOKEN => machine.refresh_forge_now().await,
+                caduceus::WOODPECKER_AGENT_TOKEN => machine.refresh_woodpecker_now().await,
+                _ => {}
+            }
+        });
     }
     // One deed, with no path from the register, request or receipt text.
     eprintln!("noesis who=owner verb=POST target=secret outcome={} duration_ms={}", status.as_u16(), started.elapsed().as_millis());

@@ -13,6 +13,14 @@
 
   const accepted = (response, value) => response.ok && value?.ok === true && value.converged !== false;
   const readFailure = 'Could not read Git identity.';
+  const saveFailure = 'Could not save Git identity.';
+  const saveRefusals = new Map([
+    ['git-identity-name-invalid', 'Enter a valid name for your Git commits.'],
+    ['git-identity-email-invalid', 'Enter a valid email address for your Git commits.'],
+    ['git-identity-input-invalid', 'Check the name and email address and try again.'],
+    ['git-identity-write-failed', 'The box could not save your Git identity. Please try again.'],
+    ['git-identity-unavailable', 'Git identity is unavailable right now. Please try again.'],
+  ]);
   let generation = 0, saving = false;
   const current = turn => turn === generation && modal.open && attendanceHeaders() !== null;
 
@@ -73,14 +81,17 @@
         return {method:'POST', cache:'no-store', redirect:'error',
           headers:{'content-type':'application/json', 'x-noesis-action':'1', ...freshAttendance}, body};
       });
-      const value = await response.json();
-      const saved = accepted(response, value);
-      window.showNoesisToast(saved ? 'Git identity saved.' : 'Could not save Git identity.', saved ? 'success' : 'error');
+      const value = await response.json().catch(() => null);
+      const lapsed = window.noesisIsAttendanceLapsed?.(response.status, value);
+      const saved = !lapsed && accepted(response, value);
+      const message = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
+        : saved ? 'Git identity saved.' : (saveRefusals.get(value?.firstMissingSignal || value?.signal || '') || saveFailure);
+      window.showNoesisToast(message, saved ? 'success' : 'error');
       if (!current(turn)) return;
-      feedback.textContent = saved ? 'Saved' : 'Could not save Git identity.';
+      feedback.textContent = saved ? 'Saved' : message;
     } catch (_) {
-      if (current(turn)) feedback.textContent = 'Could not save Git identity.';
-      window.showNoesisToast('Could not save Git identity.', 'error');
+      if (current(turn)) feedback.textContent = saveFailure;
+      window.showNoesisToast(saveFailure, 'error');
     } finally {
       saving = false;
       if (current(turn)) disableEditing(false);

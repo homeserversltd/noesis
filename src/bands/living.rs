@@ -381,6 +381,36 @@ impl Document {
     }
 }
 
+const POSTURE_TIMEOUT: Duration = Duration::from_secs(4);
+
+#[derive(Default)]
+struct PostureReads {
+    demand: Mutex<()>,
+    requested: AtomicUsize,
+    published: AtomicUsize,
+}
+
+impl PostureReads {
+    fn next(&self) -> usize { self.requested.fetch_add(1, Ordering::SeqCst) + 1 }
+
+    // Call only inside the watch sender's write lock. Even an unchanged
+    // reading advances the generation and fences older collector replies.
+    fn admit(&self, read: usize) -> bool {
+        if read <= self.published.load(Ordering::SeqCst) { return false; }
+        self.published.store(read, Ordering::SeqCst);
+        true
+    }
+
+    async fn read_now<T>(&self, observe: impl std::future::Future<Output = T>, unavailable: fn() -> T) -> (usize, T) {
+        let read = self.next();
+        let posture = tokio::time::timeout(POSTURE_TIMEOUT, async {
+            let _demand = self.demand.lock().await;
+            observe.await
+        }).await.unwrap_or_else(|_| unavailable());
+        (read, posture)
+    }
+}
+
 pub struct Machine {
     pub client: Client,
     pub current: watch::Sender<Arc<Document>>,
@@ -392,6 +422,9 @@ pub struct Machine {
     woodpecker_refresh: AtomicBool,
     notifications_refresh: AtomicBool,
     forge_token_seat: OnceCell<Seat>,
+    forge_seat: OnceCell<Seat>,
+    forge_reads: PostureReads,
+    woodpecker_reads: PostureReads,
     secrets_read: Mutex<()>,
     internet_read: Mutex<()>,
     internet_requested: AtomicUsize,
@@ -404,6 +437,7 @@ impl Machine {
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), indicators_refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
+            forge_seat: OnceCell::new(), forge_reads: PostureReads::default(), woodpecker_reads: PostureReads::default(),
             forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), internet_read: Mutex::new(()),
             internet_requested: AtomicUsize::new(0), internet_published: AtomicUsize::new(0), poll })
     }
@@ -413,6 +447,31 @@ impl Machine {
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_woodpecker(&self) { self.woodpecker_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
+    async fn forge_seat(&self) -> Result<&Seat, String> {
+        self.forge_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_SCHEMA)).await
+    }
+    async fn read_forge(&self) -> Forge {
+        match self.forge_seat().await {
+            Ok(seat) => forge(&self.client, seat).await,
+            Err(_) => Forge::unavailable(),
+        }
+    }
+    pub async fn refresh_forge_now(&self) {
+        let (read, posture) = self.forge_reads.read_now(self.read_forge(), Forge::unavailable).await;
+        self.current.send_if_modified(|current| {
+            if !self.forge_reads.admit(read) || current.forge == posture { return false; }
+            Arc::make_mut(current).forge = posture;
+            true
+        });
+    }
+    pub async fn refresh_woodpecker_now(&self) {
+        let (read, posture) = self.woodpecker_reads.read_now(woodpecker(&self.client), Woodpecker::unavailable).await;
+        self.current.send_if_modified(|current| {
+            if !self.woodpecker_reads.admit(read) || current.woodpecker == posture { return false; }
+            Arc::make_mut(current).woodpecker = posture;
+            true
+        });
+    }
     pub async fn refresh_internet(&self) -> Result<InternetObservation, String> {
         // Serialize demand reads so an older reply cannot replace a later one.
         let _read = self.internet_read.lock().await;
@@ -480,7 +539,7 @@ impl Machine {
         if previous == 0 { self.activity.notify_one(); }
         Some(Viewer(self.clone()))
     }
-    fn publish(&self, mut document: Document, internet_read: Option<usize>) {
+    fn publish(&self, mut document: Document, internet_read: Option<usize>, forge_read: Option<usize>, woodpecker_read: Option<usize>) {
         self.current.send_if_modified(|current| {
             // The periodic observation may have started before a register read.
             document.secrets = current.secrets.clone();
@@ -489,6 +548,12 @@ impl Machine {
                 document.internet.take()
             } else { current.internet.clone() };
             document.set_internet(internet);
+            if !forge_read.is_some_and(|read| self.forge_reads.admit(read)) {
+                document.forge = current.forge.clone();
+            }
+            if !woodpecker_read.is_some_and(|read| self.woodpecker_reads.admit(read)) {
+                document.woodpecker = current.woodpecker.clone();
+            }
             if **current == document { return false; }
             *current = Arc::new(document);
             true
@@ -635,10 +700,10 @@ async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal
     }.await;
     result.unwrap_or_else(Section::unavailable)
 }
-async fn forge(client: &Client, seat: &Result<Seat, String>) -> Forge {
+async fn forge(client: &Client, seat: &Seat) -> Forge {
     let result = async {
         let value = client.get(caduceus::FORGE).await?;
-        seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::FORGE)?;
+        seat.accepts_reply(&value, caduceus::FORGE)?;
         // This household's forge is fixed by Thyrsus law. Never project an
         // arbitrary upstream string (or any other reply field) into the face.
         if value.get("forge").and_then(Value::as_str) != Some("git.home.arpa") {
@@ -667,7 +732,9 @@ async fn woodpecker(client: &Client) -> Woodpecker {
         let token_present = value.get("token_present").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;
         let unit_active = value.get("unit_active").and_then(Value::as_bool).ok_or("caduceus-woodpecker-invalid")?;
         let summary = match (token_present, unit_active) {
-            (true, true) => "Joined", (true, false) => "Token set; the agent is starting", (false, _) => "Not set",
+            (true, true) => "Token saved; local build helper is running. Check Last contact in Woodpecker to confirm registration.",
+            (true, false) => "Token saved; local build helper is not running.",
+            (false, _) => "Not set",
         };
         Ok::<_, &str>(Woodpecker { token_present: Some(token_present), unit_active: Some(unit_active), summary: summary.into() })
     }.await;
@@ -680,10 +747,10 @@ async fn retry_seat(client: &Client, seat: &mut Result<Seat, String>, schema: &'
 
 pub async fn collect(machine: Arc<Machine>) {
     let client = &machine.client;
-    let (mut doors_seat, mut alive_seat, mut portals_seat, mut stats_seat, _, mut forge_seat, mut notifications_seat) = tokio::join!(
+    let (mut doors_seat, mut alive_seat, mut portals_seat, mut stats_seat, _, _, mut notifications_seat) = tokio::join!(
         client.seat(caduceus::DOORS_SCHEMA), client.seat(caduceus::ALIVE_SCHEMA),
         client.seat(caduceus::PORTALS_SCHEMA), client.seat(caduceus::STATS_SCHEMA),
-        machine.forge_token_seat(), client.seat(caduceus::FORGE_SCHEMA), client.seat(caduceus::NOTIFICATIONS_SCHEMA),
+        machine.forge_token_seat(), machine.forge_seat(), client.seat(caduceus::NOTIFICATIONS_SCHEMA),
     );
     let mut capability = StatsCapability::default();
     let mut last_alive: Option<Instant> = None;
@@ -740,7 +807,11 @@ pub async fn collect(machine: Arc<Machine>) {
                 if !indicators_due || !(capability.present || capability.probe_due()) { return None; }
                 Some(indicators(&machine, &mut capability, &doors_seat, &stats_seat).await)
             },
-            async { if woodpecker_due { Some(woodpecker(client).await) } else { None } },
+            async {
+                if !woodpecker_due { return None; }
+                let read = machine.woodpecker_reads.next();
+                Some((read, woodpecker(client).await))
+            },
             async {
                 retry_seat(client, &mut alive_seat, caduceus::ALIVE_SCHEMA, retry).await;
                 if !alive_due { return None; }
@@ -750,8 +821,8 @@ pub async fn collect(machine: Arc<Machine>) {
             async {
                 // Demand only, never part of timed collection.
                 if !forge_due { return None; }
-                retry_seat(client, &mut forge_seat, caduceus::FORGE_SCHEMA, true).await;
-                Some(forge(client, &forge_seat).await)
+                let read = machine.forge_reads.next();
+                Some((read, machine.read_forge().await))
             },
         );
 
@@ -768,8 +839,8 @@ pub async fn collect(machine: Arc<Machine>) {
             (next.indicators, next.internet, next.system, next.memory) = (rows, internet, system, memory);
             internet_read = Some(read);
         }
-        if let Some(worker) = worker { next.woodpecker = worker; }
-        if let Some(forge) = forge_posture { next.forge = forge; }
+        let woodpecker_read = worker.map(|(read, posture)| { next.woodpecker = posture; read });
+        let forge_read = forge_posture.map(|(read, posture)| { next.forge = posture; read });
         if !active {
             next.alive = Alive::unavailable("waiting-for-viewer");
             last_alive = None;
@@ -778,7 +849,7 @@ pub async fn collect(machine: Arc<Machine>) {
             last_alive = Some(observed);
             machine.retry_secrets();
         }
-        machine.publish(next, internet_read);
+        machine.publish(next, internet_read, forge_read, woodpecker_read);
         if common_due { last_common = Some(Instant::now()); }
     }
 }

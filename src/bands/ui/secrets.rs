@@ -33,16 +33,36 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
     let mut entries = Vec::new();
     for (index, entry) in state.secrets.builtin.iter().enumerate() {
         let Some(name) = entry.display.name.as_deref() else { continue };
-        let (present, summary) = match entry.posture.as_deref() {
-            Some("forge") => (state.forge.token_present, Some(&state.forge.summary)),
-            Some("woodpecker") => (state.woodpecker.token_present, Some(&state.woodpecker.summary)),
-            _ => (None, None),
+        let posture = match entry.posture.as_deref() {
+            Some("forge") => Some((state.forge.token_present, state.forge.reachable, &state.forge.summary,
+                "Connected", "Set · Unreachable")),
+            Some("woodpecker") => Some((state.woodpecker.token_present, state.woodpecker.unit_active, &state.woodpecker.summary,
+                "Set · Running locally", "Set · Not running")),
+            _ => None,
         };
-        let about = entry.display.about.clone().or_else(|| summary.filter(|text| !text.is_empty()).cloned());
+        let (about, state, status_label, prompt) = match posture {
+            Some((present, active, summary, active_label, inactive_label)) => {
+                let state = match present {
+                    Some(true) => KeyEntryState::Set,
+                    Some(false) => KeyEntryState::Unset,
+                    None => KeyEntryState::Unavailable,
+                };
+                let status_label = match (present, active) {
+                    (Some(true), Some(true)) => Some(active_label.into()),
+                    (Some(true), Some(false)) => Some(inactive_label.into()),
+                    _ => None,
+                };
+                let summary = (!summary.is_empty()).then_some(summary);
+                let prompt = present.and(summary).cloned();
+                let about = entry.display.about.clone().filter(|text| !text.is_empty())
+                    .or_else(|| summary.cloned());
+                (about, state, status_label, prompt)
+            }
+            None => (entry.display.about.clone(), KeyEntryState::Unset, None, None),
+        };
         entries.push(KeyEntry {
             id: format!("builtin-{index}"), label: entry.display.label.clone().unwrap_or_else(|| name.into()),
-            about, state: if present == Some(true) { KeyEntryState::Set } else { KeyEntryState::Unset },
-            status_label: None, prompt: None,
+            about, state, status_label, prompt,
             form_kind: secret_kind(entry.min.map(usize::from), entry.max.map(usize::from)),
             form: KeyFormTarget { action: Some(format!("/secret/{name}")), submit_label: "Save".into(),
                 seats: vec![data("data-keys-kind", "builtin".into()), data("data-keys-name", name.into())], ..Default::default() },
