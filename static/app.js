@@ -239,6 +239,8 @@
   const updatesActive = () => admin() && updateCard.closest('[data-pane-panel]').classList.contains('active') &&
     updateCard.closest('[data-tab-panel]').classList.contains('active');
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
+  const isHouseholdTrustRenewal = row => row?.id === 'household-trust-renew' && row?.kind === 'household-trust-renew';
+  const isActionableUpdate = row => Boolean(isUpdateFile(row)) || isHouseholdTrustRenewal(row);
   function formatUpdateTime(value, format, unixSeconds = false) {
     if (typeof value !== 'string') return '';
     if (unixSeconds && /^\d+$/.test(value)) value = Number(value) * 1000;
@@ -248,7 +250,7 @@
   }
   function renderUpdates(feed) {
     if (!Array.isArray(feed?.interactables)) throw new Error('updates unavailable');
-    const rows = feed.interactables.filter(isUpdateFile);
+    const rows = feed.interactables.filter(isActionableUpdate);
     if (!rows.length) return null;
     const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     const frame = document.querySelector('[data-updates-frame]').content.firstElementChild.cloneNode(true);
@@ -268,7 +270,10 @@
       const card = document.querySelector(`[data-update-${key}]`).content.firstElementChild.cloneNode(true);
       card.dataset.updateId = row.id;
       const path = card.querySelector('.ui-update-card__path');
-      path.textContent = row.target_path;
+      path.textContent = row.target_path || row.name || row.id;
+      if (!row.silenced && isHouseholdTrustRenewal(row)) {
+        card.querySelector('[data-update-action="run"]').textContent = 'Renew household trust';
+      }
       const changed = formatUpdateTime(row.reference_changed_at, timeFormat);
       const seen = formatUpdateTime(row.created_at, timeFormat, true);
       if (changed || seen) {
@@ -278,7 +283,8 @@
         path.after(times);
       }
       const sentence = card.querySelector('.ui-update-card__sentence');
-      if (typeof row.slice?.sentence === 'string' && row.slice.sentence) sentence.textContent = row.slice.sentence;
+      if (typeof row.slice?.sentence === 'string' && row.slice.sentence.trim()) sentence.textContent = row.slice.sentence;
+      else if (typeof row.description === 'string' && row.description.trim()) sentence.textContent = row.description;
       else sentence.remove();
       if (hasDiff) {
         const pre = card.querySelector('.ui-update-card__diff');
@@ -329,7 +335,7 @@
       if (feed?.ok === false) throw new Error('updates unavailable');
       const markup = renderUpdates(feed);
       if (admin() && generation === updatesGeneration) {
-        const waiting = feed.interactables.filter(row => isUpdateFile(row) && !row.silenced).length;
+        const waiting = feed.interactables.filter(row => isActionableUpdate(row) && !row.silenced).length;
         updatesCount.textContent = String(waiting);
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
         else {
