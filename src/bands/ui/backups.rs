@@ -282,22 +282,9 @@ pub(super) fn admin_drives() -> Markup {
 pub(super) fn backups_pane() -> Markup {
     html! {
         section class="pane" id="pane-backups" data-pane-panel="backups" role="tabpanel" aria-labelledby="tab-backups" data-admin-only {
-            div class="noesis-backups-header" {
-                div class="noesis-backups-heading" {
-                    h2 { "Backups" }
-                    (xenia_kit::explain_dot!("Backups", "Keep a copy of the folders you choose on your HomeServer.", Does, "Copied automatically when HomeServer backs up.", Put, "Plug a USB drive into this HomeSI, then add it from your HomeServer's Backups tab."))
-                }
-                (Button {
-                    button_type: true,
-                    tone: Some(ButtonTone::Secondary),
-                    size: Some(Size::Small),
-                    seats: vec![marker("data-backups-refresh")],
-                    ..Button::new("Refresh")
-                })
-            }
             div data-backups-strip {
                 div data-backups-node="box" {
-                    span data-node-caption { "This box" }
+                    span data-node-caption { "This HomeSI" }
                     span data-node-first {} span data-node-second {}
                 }
                 div data-backups-link {
@@ -321,7 +308,7 @@ pub(super) fn backups_pane() -> Markup {
                 section class="ui-pane-frame" data-pane-tone="accent" data-backups-place="folders" aria-labelledby="box-sync-title" {
                     div class="noesis-place-label ui-pane-frame__head" {
                         span id="box-sync-title" { "Folders copied to your HomeServer" }
-                        (xenia_kit::explain_dot!("Folders copied to your HomeServer", "The folders of this box that are kept on your HomeServer.", Does, "A copy only adds files, so nothing already on your HomeServer is removed.", Put, "Choose folders sets which ones are copied, and Copy to HomeServer now sends them at once."))
+                        (xenia_kit::explain_dot!("Folders copied to your HomeServer", "The folders of this HomeSI that are kept on your HomeServer.", Does, "A copy only adds files, so nothing already on your HomeServer is removed.", Put, "Choose folders sets which ones are copied, and Copy to HomeServer now sends them at once."))
                     }
                     div data-box-sync-state hidden {}
                     template data-box-sync-mark { (StatusMark::new(MarkTone::Idle, "Not copied")) }
@@ -351,8 +338,8 @@ pub(super) fn backups_pane() -> Markup {
                 }
                 section class="ui-pane-frame" data-pane-tone="success" data-backups-place="drive" aria-labelledby="backups-drive-title" {
                     div class="noesis-place-label ui-pane-frame__head" {
-                        span id="backups-drive-title" { "USB drive in this box" }
-                        (xenia_kit::explain_dot!("USB drive in this box", "The backup drive that your HomeServer fills with a full copy.", Does, "Your HomeServer copies to it, and this box only shows what is on it.", Put, "Plug a drive into this box, then add this box from your HomeServer's Backups tab."))
+                        span id="backups-drive-title" { "USB drive in this HomeSI" }
+                        (xenia_kit::explain_dot!("USB drive in this HomeSI", "The backup drive that your HomeServer fills with a full copy.", Does, "Your HomeServer copies to it, and this HomeSI only shows what is on it.", Put, "Plug a drive into this HomeSI, then add this HomeSI from your HomeServer's Backups tab."))
                     }
                     div data-backups-drive-state hidden {}
                     template data-backups-drive-mark { (StatusMark::new(MarkTone::Idle, "None yet")) }
@@ -372,8 +359,8 @@ pub(super) fn backups_pane() -> Markup {
                     }
                     div data-backups-drive role="status" { "Loading…" }
                     ol data-backups-guide hidden {
-                        li { "Plug a USB drive into this box." span data-guide-mark {} ul data-guide-seen {} }
-                        li { "On your HomeServer, open Backups and add this box." span data-guide-mark {} }
+                        li { "Plug a USB drive into this HomeSI." span data-guide-mark {} ul data-guide-seen {} }
+                        li { "On your HomeServer, open Backups and add this HomeSI." span data-guide-mark {} }
                         li { "Press Yes here when it asks." span data-guide-mark {} }
                     }
                     div data-backups-asks {}

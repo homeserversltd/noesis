@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const {attendedReceipt, formatBytes, setLoading} = window.noesisClient;
+  const {attendedReceipt, formatBytes} = window.noesisClient;
   const app = document.querySelector('.app');
   const pane = document.querySelector('#pane-backups');
   if (!app || !pane) return;
@@ -12,7 +12,6 @@
   const choicePrompt = choice.querySelector('[data-backups-choice-prompt]');
   const choiceButtonTemplate = choice.querySelector('template[data-backups-choice-button]');
   const askYesTemplate = pane.querySelector('template[data-backups-ask-yes]');
-  const refreshButton = pane.querySelector('[data-backups-refresh]');
   const pinDialog = document.querySelector('[data-backups-pin]');
   const pinForm = pinDialog.querySelector('[data-backups-pin-form]');
   const pinInput = pinForm.querySelector('input[name="pin"]');
@@ -97,7 +96,7 @@
   }
   function drawDriveNode() {
     const locked = liveCard?.candidates?.some(item => item.hasRoleLabel === true);
-    drivePresence.textContent = drivePresent === true ? 'in this box' : locked ? 'Locked'
+    drivePresence.textContent = drivePresent === true ? 'in this HomeSI' : locked ? 'Locked'
       : drivePresent === false ? (seenCount > 0 ? 'USB drive plugged in · waiting to pair' : 'no drive yet') : '';
     if (drivePresent === null) delete driveNode.dataset.nodeState;
     else driveNode.dataset.nodeState = drivePresent || seenCount > 0 ? 'present' : 'absent';
@@ -292,7 +291,7 @@
     liveAsks.forEach(({id, title, body}) => {
       const item = document.createElement('div');
       const heading = add(item, 'p', title || '');
-      if (!title) line(heading, 'Your HomeServer asks to use a backup drive on this box.');
+      if (!title) line(heading, 'Your HomeServer asks to use a backup drive on this HomeSI.');
       if (body) add(item, 'p', body);
       const button = askYesTemplate.content.firstElementChild.cloneNode(true);
       button.addEventListener('click', () => { if (!busy && active()) { clearDialogs(); activeId = id; pairYes(false); } });
@@ -330,7 +329,6 @@
   async function refresh() {
     if (!viewActive() || refreshBusy) return;
     refreshBusy = true;
-    setLoading(refreshButton, true);
     try {
       drawDriveNode();
       void boxSync.refresh();
@@ -338,7 +336,6 @@
       await Promise.all([refreshDrive(), refreshAsks()]);
     } finally {
       refreshBusy = false;
-      setLoading(refreshButton, false);
     }
   }
   function leaveDrive() {
@@ -364,12 +361,12 @@
     'backup-drive-choice-required': 'Choose one of the available USB drives and try again.',
     'backup-pair-drive-choice-required': 'Choose one of the available USB drives and try again.',
     'noesis-admin-attendance-required': 'Your Admin Mode session could not be renewed. Try again.',
-    'backup-pair-drive-absent': 'Plug a USB drive into this box, then try again.',
-    'backup-pair-ask-not-standing': 'Your HomeServer is no longer asking this box.',
-    'backup-pair-already-accepted': 'This box is already paired with your HomeServer.',
+    'backup-pair-drive-absent': 'Plug a USB drive into this HomeSI, then try again.',
+    'backup-pair-ask-not-standing': 'Your HomeServer is no longer asking this HomeSI.',
+    'backup-pair-already-accepted': 'This HomeSI is already paired with your HomeServer.',
     'nas-backup-too-small': 'This drive is too small for your backup.',
     'nas-prefire-unavailable': 'The drive check is unavailable. Try again.',
-    'mirror-home-unproven': 'This box cannot confirm your HomeServer.',
+    'mirror-home-unproven': 'This HomeSI cannot confirm your HomeServer.',
     'notification-absent': 'That request is no longer available.',
     'caduceus-administrative-pin-required': 'Your Admin Mode session could not be renewed. Try again.',
     'caduceus-administrative-pin-invalid': 'Your Admin Mode session could not be renewed. Try again.',
@@ -556,7 +553,7 @@
     const renew = messages['caduceus-administrative-pin-required'];
     const houseFailed = 'The folder list could not be read right now. Refresh and try again.';
     const checkFailed = 'That folder could not be checked right now. Try again.';
-    const linkFailed = 'This box could not link to your HomeServer. Try again.';
+    const linkFailed = 'This HomeSI could not link to your HomeServer. Try again.';
     const pinRequired = 'Enter your HomeServer PIN.';
     const linkFailures = new Map([
       ['box-sync-link-pin-wrong', 'That HomeServer PIN did not match. Try again.'],
@@ -564,18 +561,18 @@
       ['box-sync-home-unproven', messages['mirror-home-unproven']],
     ]);
     const needsLink = new Set(['box-sync-credential-unavailable', 'box-sync-peer-unknown']);
-    const linkFirst = 'Use Link to HomeServer to connect this box first.';
+    const linkFirst = 'Use Link to HomeServer to connect this HomeSI first.';
     const copyFailures = new Map([
       ['box-sync-home-unproven', messages['mirror-home-unproven']],
-      ['box-sync-credential-unavailable', 'This box could not connect securely to your HomeServer.'],
-      ['box-sync-peer-unknown', 'Your HomeServer did not recognize this box.'],
+      ['box-sync-credential-unavailable', 'This HomeSI could not connect securely to your HomeServer.'],
+      ['box-sync-peer-unknown', 'Your HomeServer did not recognize this HomeSI.'],
       ['box-sync-rsync-failed', 'The copy did not finish. Try again.'],
     ]);
     const pathFailures = new Map([
       ['agathodaimon-backup-local-folders-path-unavailable', 'No folder was found at that path.'],
       ['agathodaimon-backup-local-folders-symlink', 'That folder is a link, so it cannot be copied.'],
       ['agathodaimon-backup-local-folders-cross-device', 'That folder is on another disk, so it cannot be copied.'],
-      ['agathodaimon-backup-local-folders-root-absent', 'This box has no owner folder to copy from.'],
+      ['agathodaimon-backup-local-folders-root-absent', 'This HomeSI has no owner folder to copy from.'],
     ]);
     const relativePath = value => typeof value === 'string' && value.length > 0 && !value.startsWith('/');
     const fullPath = value => typeof value === 'string' && value.startsWith('/');
@@ -684,7 +681,7 @@
         const stoppedAt = answer.lastTry?.outcome === 'ok' ? null : triedAt;
         // Keep only what the state mark needs between reads, not the record body.
         copyRecord = {copied: copiedAt !== null, stopped: stoppedAt !== null};
-        if (copiedAt === null) line(lastCopied, "No copy on this box's record.", 'empty');
+        if (copiedAt === null) line(lastCopied, "No copy on this HomeSI's record.", 'empty');
         else lastCopied.textContent = copiedAt;
         if (stoppedAt !== null) {
           failedAt.textContent = stoppedAt;
@@ -695,7 +692,7 @@
         drawState();
       } catch (_) {
         if (inView() && recordTurn === turn) {
-          line(recordFeedback, "This box's record of copies could not be read right now. Refresh and try again.", 'refusal');
+          line(recordFeedback, "This HomeSI's record of copies could not be read right now. Refresh and try again.", 'refusal');
           record.hidden = false;
         }
       }
@@ -812,7 +809,7 @@
               message = 'That folder is on the list above and is now ticked.';
             } else {
               drawTyped(editing);
-              message = 'That folder is on this box and is now chosen.';
+              message = 'That folder is on this HomeSI and is now chosen.';
             }
           }
           pathInput.value = editing.prefix;
@@ -1050,7 +1047,6 @@
   wireDismiss(pinDialog, clearDialogs);
   pinDialog.addEventListener('close', () => { if (!pinDialog.open) { if (pinAck) pinAck.checked = false; syncPinSubmit(); } });
   wireDismiss(choice, clearDialogs);
-  pane.querySelector('[data-backups-refresh]').addEventListener('click', refresh);
   document.addEventListener('noesis:admin-exit', () => { clearDialogs(); boxSync.leave(); leaveDrive(); });
   new MutationObserver(() => { if (active()) refresh(); else { clearDialogs(); boxSync.leave(); leaveDrive(); } }).observe(pane, {attributes: true, attributeFilter: ['class']});
   window.addEventListener('pagehide', () => { pageAway = true; clearDialogs(); boxSync.leave(); leaveDrive(); });

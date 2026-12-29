@@ -130,7 +130,7 @@ pub(super) fn indicator_dialog() -> Markup {
             template data-indicator-template="services" {
                 div class="services-status-modal" data-indicator-body="services" {
                     p class="services-status-intro" { "Everything your HomeSI is running right now. Green means working, red means stopped, yellow means partly up, and grey means it couldn't be checked." }
-                    p data-services-empty hidden { "No services on this box." }
+                    p data-services-empty hidden { "No services on this HomeSI." }
                     ul class="service-status-list" data-services-list hidden {}
                 }
             }

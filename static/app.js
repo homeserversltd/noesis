@@ -210,6 +210,8 @@
     slot.querySelector('[data-updates-slot-body]').hidden = true;
   }
   const updatesCount = document.querySelector('[data-tab-scope="admin"] [data-tab-id="updates"] .ui-badge');
+  updatesCount.textContent = '';
+  updatesCount.hidden = true;
   const updatesEmpty = document.querySelector('[data-updates-empty]');
   const updateCard = document.querySelector('[data-update-status-card]');
   const updateNow = updateCard.querySelector('[data-update-now] button');
@@ -218,7 +220,6 @@
   const scheduleDialog = document.getElementById('update-schedule-modal');
   const scheduleButton = updateCard.querySelector('[data-update-schedule-button]');
   const scheduleFeedback = updateCard.querySelector('[data-update-schedule-feedback]');
-  const updateSafeMode = updateCard.querySelector('[data-update-safe-mode]');
   const updateFeedback = updateCard.querySelector('[data-update-status-feedback]');
   const modulesModal = document.querySelector('[data-update-modules-modal]');
   const breakerFrame = modulesModal.querySelector('[data-update-modules-breaker-frame]');
@@ -230,8 +231,8 @@
   const modeGuideLink = modeDeltaDialog.querySelector('[data-update-mode-guide-link]');
   let modeGuideTurn = 0;
   let updatesGeneration = 0;
-  let lastStatus = null, lastHistory = null, lastService = null, lastHeadline = null, lastWaiting = null;
-  let statusActionBusy = false, statusReady = false, timerEnabled = null;
+  let lastHistory = null, lastService = null, lastSoftware = null, lastReviews = null;
+  let statusActionBusy = false, updateCanRun = false, timerEnabled = null;
   let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
   let safeMode = null, safeModeRead = null, safeModeSave = null;
   let updateWatch = null, updateNowLabel = 'Update Now';
@@ -241,6 +242,20 @@
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   const isHouseholdTrustRenewal = row => row?.id === 'household-trust-renew' && row?.kind === 'household-trust-renew';
   const isActionableUpdate = row => Boolean(isUpdateFile(row)) || isHouseholdTrustRenewal(row);
+  function softwareUpdate(stored) {
+    const answer = stored?.answer;
+    const pendingCount = answer?.modules?.pending ?? answer?.pending_software_steps;
+    const validCount = value => Number.isSafeInteger(value) && value >= 0;
+    const ready = answer?.ok === true && typeof answer.pending === 'boolean' &&
+      (!answer.pending || validCount(pendingCount));
+    return {ready, count: ready && answer.pending ? pendingCount : 0};
+  }
+  function renderUpdateBadge(stored) {
+    const software = softwareUpdate(stored);
+    const show = software.ready && software.count > 0;
+    updatesCount.hidden = !show;
+    updatesCount.textContent = show ? String(software.count) : '';
+  }
   function formatUpdateTime(value, format, unixSeconds = false) {
     if (typeof value !== 'string') return '';
     if (unixSeconds && /^\d+$/.test(value)) value = Number(value) * 1000;
@@ -283,8 +298,9 @@
         path.after(times);
       }
       const sentence = card.querySelector('.ui-update-card__sentence');
-      if (typeof row.slice?.sentence === 'string' && row.slice.sentence.trim()) sentence.textContent = row.slice.sentence;
-      else if (typeof row.description === 'string' && row.description.trim()) sentence.textContent = row.description;
+      const copy = typeof row.slice?.sentence === 'string' && row.slice.sentence.trim() ? row.slice.sentence :
+        typeof row.description === 'string' && row.description.trim() ? row.description : '';
+      if (copy) sentence.textContent = copy.replace(/^HomeServer updated\b/, 'HomeSI updated');
       else sentence.remove();
       if (hasDiff) {
         const pre = card.querySelector('.ui-update-card__diff');
@@ -328,6 +344,10 @@
   }
   async function loadUpdates() {
     const generation = ++updatesGeneration;
+    const statsRead = readUpdateJSON('/indicator-panels?kind=update');
+    lastSoftware = lastReviews = null;
+    updateCanRun = false;
+    renderUpdateBadge(null);
     try {
       const response = await fetch('/interactables', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok) throw new Error('updates unavailable');
@@ -335,8 +355,11 @@
       if (feed?.ok === false) throw new Error('updates unavailable');
       const markup = renderUpdates(feed);
       if (admin() && generation === updatesGeneration) {
-        const waiting = feed.interactables.filter(row => isActionableUpdate(row) && !row.silenced).length;
-        updatesCount.textContent = String(waiting);
+        const waiting = feed.interactables.filter(row => isActionableUpdate(row) && !row.silenced);
+        lastReviews = {
+          files: waiting.filter(row => !isHouseholdTrustRenewal(row) && isUpdateFile(row)).length,
+          trust: waiting.filter(isHouseholdTrustRenewal).length,
+        };
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
         else {
           const oldRows = new Map([...updatesList.querySelectorAll('[data-scaffold-key]')].map(row => [row.dataset.scaffoldKey, row]));
@@ -346,15 +369,19 @@
           });
           updatesList.replaceChildren(markup);
         }
-        lastWaiting = waiting;
         settleUpdateSlot(interactablesSlot, 'ready');
-        return waiting;
       }
     } catch (_) {
       if (admin() && generation === updatesGeneration && interactablesSlot.dataset.scaffoldState !== 'ready') {
-        updatesCount.textContent = '—'; updatesList.textContent = 'Updates unavailable';
+        updatesList.textContent = 'Updates unavailable';
         settleUpdateSlot(interactablesSlot, 'fault');
       }
+    }
+    const stats = await statsRead;
+    if (admin() && generation === updatesGeneration) {
+      lastSoftware = stats?.update ?? null;
+      renderUpdateBadge(lastSoftware);
+      return lastSoftware;
     }
     return null;
   }
@@ -405,11 +432,10 @@
   const updateLocalTime = time => time === null ? 'Time unavailable' : new Date(time).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' });
   function syncSafeModeControl() {
     const disabled = safeMode === null || !!safeModeRead || !!safeModeSave || modulesLoading || moduleSaving || statusActionBusy || !!updateWatch;
-    disableSwitch(updateSafeMode, disabled);
     disableSwitch(modulesBreaker, disabled);
   }
   function disableUpdateControls(now, timer = now) {
-    updateNow.disabled = now || lastWaiting === 0 || !!updateWatch || !!safeModeSave;
+    updateNow.disabled = now || !updateCanRun || !!updateWatch || !!safeModeSave;
     updateCheck.disabled = statusActionBusy || !!updateWatch || !!safeModeSave;
     disableSwitch(updateTimer, timer || !!safeModeSave);
     syncSafeModeControl();
@@ -417,9 +443,7 @@
   function renderSafeMode(safeModules) {
     if (safeModules === null && statusSlot.dataset.scaffoldState === 'ready' && safeMode !== null) { syncSafeModeControl(); return; }
     safeMode = safeModules?.includes('harmonia') ?? null;
-    updateSafeMode.checked = modulesBreaker.checked = safeMode === true;
-    updateCard.querySelector('[data-update-safe-mode-row]').hidden = safeMode === null;
-    updateCard.querySelector('[data-update-safe-mode-unavailable]').hidden = safeMode !== null;
+    modulesBreaker.checked = safeMode === true;
     breakerFrame.dataset.safeMode = safeMode === null ? 'unknown' : safeMode ? 'on' : 'off';
     breakerSummary.textContent = safeMode === null ? 'Safe mode status unavailable.' : safeMode
       ? 'Holding core appliance updates to verified releases with automatic rollback.'
@@ -451,23 +475,31 @@
       Array.isArray(run.failures) && run.failures.every(failure => typeof failure?.module === 'string' && typeof failure.signal === 'string'));
   const recentUpdateRuns = history => history.runs.map(run => ({ ...run, time: updateRunTime(run.finished_at) }))
     .sort((a, b) => (b.time ?? -Infinity) - (a.time ?? -Infinity)).slice(0, 10);
-  function renderUpdateStatus(status, history, service, waiting, headline) {
-    statusReady = updateReplyMatches(status, updateStatusDoor) && updateReplyOK(status) &&
-      ['profilePresent', 'statePresent', 'routePresent'].every(key => status[key] === true);
+  function renderUpdateStatus(history, service, stored) {
     const historyReady = updateHistoryReady(history);
     const runs = historyReady ? recentUpdateRuns(history) : [];
     const latest = runs[0];
     const outcome = runs.every(run => run.time !== null) ? latest?.outcome : null;
-
-    const headlineReady = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
+    const software = softwareUpdate(stored);
+    const waiting = software.ready ? software.count : 0;
+    const failed = latest?.outcome === 'failed';
     const headlineLine = updateCard.querySelector('[data-update-headline]');
-    const fresh = headlineReady && historyReady && !latest && waiting === 0 &&
-      /^no update runs recorded yet\.?$/i.test(headline.headline.trim());
-    headlineLine.textContent = fresh ? 'No updates checked yet' : headlineReady ? headline.headline : 'Update status unavailable';
-    headlineLine.dataset.state = headlineReady ? headline.state : 'unavailable';
-    updateCard.querySelector('[data-update-last]').textContent = latest?.time != null
+    const state = !software.ready ? 'unavailable' : failed ? 'failed' : waiting > 0 ? 'waiting' : 'current';
+    headlineLine.textContent = state === 'unavailable' ? 'Update status unavailable' :
+      state === 'failed' ? 'Last update failed' : state === 'waiting'
+        ? `${waiting} ${waiting === 1 ? 'update' : 'updates'} waiting`
+        : historyReady && !latest ? 'No updates checked yet' : 'Up to date';
+    headlineLine.dataset.state = state;
+    updateCanRun = software.ready && (failed || waiting > 0);
+    renderUpdateBadge(stored);
+    const lastUpdate = latest?.time != null
       ? `Last update: ${updateLocalTime(latest.time)}`
       : historyReady && !latest ? '' : 'Update time unavailable';
+    const files = lastReviews?.files ?? 0, trust = lastReviews?.trust ?? 0;
+    updateCard.querySelector('[data-update-last]').textContent = [lastUpdate,
+      files ? `${files} ${files === 1 ? 'file' : 'files'} to review` : '',
+      trust ? `${trust} household trust ${trust === 1 ? 'renewal' : 'renewals'}` : '',
+    ].filter(Boolean).join(' · ');
     const strip = updateCard.querySelector('[data-update-history]');
     strip.textContent = historyReady ? '' : 'History unavailable';
     for (const run of runs) {
@@ -499,7 +531,7 @@
         signals.append(line);
       });
     }
-    updateNowLabel = waiting == null ? 'Update Now' : `Update Now (${waiting})`;
+    updateNowLabel = waiting > 0 ? `Update Now (${waiting})` : 'Update Now';
     if (!updateWatch) updateNow.textContent = updateNowLabel;
     const hasWaiting = waiting > 0;
     updateNow.classList.toggle('ui-button--primary', hasWaiting);
@@ -511,7 +543,7 @@
     updateCard.querySelector('[data-update-timer-row]').hidden = timerEnabled === null;
     updateCard.querySelector('[data-update-timer-unavailable]').hidden = timerEnabled !== null;
     syncUpdateScheduleVisibility();
-    disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
+    disableUpdateControls(statusActionBusy, timerEnabled === null || statusActionBusy);
   }
   let historyTurn = Promise.resolve();
   function readUpdateHistory(current = () => true) {
@@ -569,7 +601,7 @@
     const service = postureRead.then(posture => posture?.service?.ok === true
       ? posture.service : current() ? readUpdateJSON('/update/service') : null);
     const cardReads = Promise.all([
-      readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), service, waiting, readUpdateJSON('/update/headline'),
+      readUpdateJSON(updateStatusPath), readUpdateHistory(current).catch(() => null), service, waiting,
     ]);
     const safe = postureRead.then(posture => {
       if (!current() || updateModalActive(modulesModal)) return;
@@ -588,17 +620,13 @@
     });
     const status = Promise.allSettled([cardReads, safe, schedule]).then(([card]) => {
       if (!current()) return;
-      const [observedStatus, history, service, count, headline] = card.status === 'fulfilled' ? card.value : [null, null, null, null, null];
+      const [observedStatus, history, service, stored] = card.status === 'fulfilled' ? card.value : [null, null, null, null];
       const goodStatus = updateReplyMatches(observedStatus, updateStatusDoor) && updateReplyOK(observedStatus) &&
         ['profilePresent', 'statePresent', 'routePresent'].every(key => observedStatus[key] === true);
-      const goodHeadline = headline?.ok !== false && typeof headline?.headline === 'string' && typeof headline?.state === 'string';
-      if (goodStatus) lastStatus = observedStatus;
       if (updateHistoryReady(history)) lastHistory = history;
       lastService = updateReplyOK(service) && [service.enabledBool, service.enabled].some(value => typeof value === 'boolean') ? service : null;
-      if (goodHeadline) lastHeadline = headline;
-      if (count !== null) lastWaiting = count;
-      renderUpdateStatus(lastStatus, lastHistory, lastService, lastWaiting, lastHeadline);
-      settleUpdateSlot(statusSlot, goodStatus || goodHeadline || statusSlot.dataset.scaffoldState === 'ready' ? 'ready' : 'fault');
+      renderUpdateStatus(lastHistory, lastService, stored);
+      settleUpdateSlot(statusSlot, goodStatus || softwareUpdate(stored).ready || statusSlot.dataset.scaffoldState === 'ready' ? 'ready' : 'fault');
       return timerEnabled;
     });
     return { status };
@@ -1125,13 +1153,12 @@
       observed = fromBreaker || updateModalActive(modulesModal) ? await loadModuleControls() : await refreshSafeMode();
     }
     safeModeSave = null;
-    disableUpdateControls(!statusReady || statusActionBusy, timerEnabled === null || statusActionBusy);
+    disableUpdateControls(statusActionBusy, timerEnabled === null || statusActionBusy);
     if (attempt !== adminAttempt || !admin() || (fromBreaker && !updateModalActive(modulesModal))) return;
     const confirmed = updateReplyOK(receipt) && observed?.includes('harmonia') === requested;
     feedback.textContent = confirmed ? '' : 'Safe mode change could not be confirmed.';
     window.showNoesisToast(confirmed ? (requested ? 'Safe Mode turned on.' : 'Safe Mode turned off.') : feedback.textContent, confirmed ? 'success' : 'error');
   }
-  updateSafeMode.addEventListener('change', () => updateSafeModeAction(updateSafeMode, updateFeedback));
   modulesBreaker.addEventListener('change', () => updateSafeModeAction(modulesBreaker, modulesFeedback));
   scheduleDialog.addEventListener('schedule:change', async event => {
     // The kit previews the selection in data-value before dispatching the event.
@@ -1310,10 +1337,11 @@
       }
       document.dispatchEvent(new Event('noesis:admin-exit'));
       resetUpdateSlot(statusSlot); resetUpdateSlot(interactablesSlot);
-      lastStatus = lastHistory = lastService = lastHeadline = lastWaiting = null;
-      updatesCount.textContent = '—'; updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
+      lastHistory = lastService = lastSoftware = lastReviews = null;
+      updateCanRun = false;
+      renderUpdateBadge(null); updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
       safeModeRead = null;
-      renderUpdateStatus(null, null, null, null); renderSafeMode(null); updateFeedback.textContent = '';
+      renderUpdateStatus(null, null, null); renderSafeMode(null); updateFeedback.textContent = '';
       scheduleGeneration++;
       if (scheduleDialog.open) scheduleDialog.close();
       renderUpdateSchedule(null); scheduleFeedback.textContent = '';
@@ -1615,7 +1643,7 @@
     }
     const localURL = String(data.get('localURL') || '');
     if (localURL && (!/^(https?:\/\/|\/(?!\/))/i.test(localURL) || /[\s\\]/u.test(localURL))) {
-      portalFailure('Start with http:// or https://, or / for a page on this box.', 'localURL'); return;
+      portalFailure('Start with http:// or https://, or / for a page on this HomeSI.', 'localURL'); return;
     }
     change(null, 'POST', { name, description: String(data.get('description') || ''), services: type === 'link' ? [] : String(data.get('services') || '').split(',').map(value => value.trim()).filter(Boolean),
       type, port: type === 'link' || !port ? null : Number(port), localURL, remoteURL: null });

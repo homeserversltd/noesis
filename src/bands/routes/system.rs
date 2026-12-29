@@ -127,6 +127,9 @@ pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(
     }
     let result = async {
         let sample = machine.client.post_read(caduceus::STATS, None).await?;
+        if query.get("kind").is_some_and(|kind| kind == "update") {
+            return Ok(json!({"update": sample.get("update")}));
+        }
         let power = power_panel(&sample)?;
         if query.get("kind").is_some_and(|kind| kind == "power") {
             return Ok(json!({"power": power}));
@@ -168,6 +171,7 @@ pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(
             "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": power,
+            "update": sample.get("update"),
             "tailscale": {"status": word(&sample["tailscale"], "status")},
             "openvpn": {"status": word(&sample["vpn"], "vpnStatus")}
         }))

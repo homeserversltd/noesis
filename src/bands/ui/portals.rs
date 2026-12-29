@@ -8,7 +8,7 @@ use xenia_kit::explain::{Dot, ExplainId, Pointer, Second};
 use super::{modal_seats, data, marker, safe_url};
 
 pub fn portal_kind_dot(url: Option<Option<&str>>) -> Dot {
-    let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this box starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
+    let dot = Dot::new("Kind", "What the tile opens and how the box controls it.", Second::Does("A link only opens a page; an app on this HomeSI starts and stops cleanly on its own; a script-started one runs once and needs a box reboot to reset."));
     match url {
         Some(url) => dot.pointer(Pointer { id: ExplainId::new("portal-kind").expect("literal explain id"), page: "admin/portals.md", about: "adding or removing a portal", url }),
         None => dot,
@@ -24,7 +24,7 @@ pub(super) fn add_portal_dialog() -> Markup {
                 @for (name, label, dot, example) in [
                     ("name", "Name", xenia_kit::explain_dot!("Name", "The name on the tile.", Limit, "Two portals can't share a name."), "Jellyfin"),
                     ("description", "Description", xenia_kit::explain_dot!("Description", "One short line under the name.", Does, "It tells everyone in the house what the tile is for."), "Family movies and shows"),
-                    ("localURL", "Address", xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Put, "A page on this box works too, like /manual/."), "https://jellyfin.home.arpa")
+                    ("localURL", "Address", xenia_kit::explain_dot!("Address", "Where the tile takes you, on your home network or anywhere on the web, like https://jellyfin.home.arpa.", Put, "A page on this HomeSI works too, like /manual/."), "https://jellyfin.home.arpa")
                 ] {
                     div {
                         div class="ui-inline-explain-head" { label for=(format!("portal-{name}")) { (label) } (dot) }
@@ -36,8 +36,8 @@ pub(super) fn add_portal_dialog() -> Markup {
                 div {
                     div class="ui-inline-explain-head" { span class="ui-inline-explain-head__title" { "Kind" } span data-portal-kind-dot { (portal_kind_dot(None)) } }
                     (Choice { name: "type".into(), label: "Kind".into(), options: vec![
-                        ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this box to watch.".into(), checked: true, ..ChoiceOption::default() },
-                        ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this box".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false, ..ChoiceOption::default() },
+                        ChoiceOption { value: "link".into(), icon: "fa-link".into(), title: "Just a link".into(), line: "Opens a page. Nothing on this HomeSI to watch.".into(), checked: true, ..ChoiceOption::default() },
+                        ChoiceOption { value: "systemd".into(), icon: "fa-cog".into(), title: "App on this HomeSI".into(), line: "Runs here all the time. Starts, stops, and restarts cleanly on its own.".into(), checked: false, ..ChoiceOption::default() },
                         ChoiceOption { value: "script".into(), icon: "fa-scroll".into(), title: "Script-started".into(), line: "One-shot setup script. State isn't reversible, so you restart the box to reset it.".into(), checked: false, ..ChoiceOption::default() },
                     ], seats: vec![], ..Default::default() })
                 }

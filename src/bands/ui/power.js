@@ -4,8 +4,8 @@
   const admin = () => app.dataset.adminMode === 'true';
   const {attendedPost, reconnect} = window.noesisClient;
   const actions = [
-    ['shutdown', '/power/shutdown', 'Shutting down this box…'],
-    ['reboot', '/power/reboot', 'Rebooting this box… waiting to reconnect.'],
+    ['shutdown', '/power/shutdown', 'Shutting down this HomeSI…'],
+    ['reboot', '/power/reboot', 'Rebooting this HomeSI… waiting to reconnect.'],
   ].map(([name, path, acceptedMessage]) => {
     const opener = document.querySelector(`[data-power-${name}-open] button`);
     const dialog = document.getElementById(opener.dataset.crownDialogOpen);
@@ -84,12 +84,12 @@
           if (!current() || controller.signal.aborted) return;
           if (ready) location.reload();
           else {
-            report('This box did not reconnect within 90 seconds. Check that it is on before trying again.', 'error');
+            report('This HomeSI did not reconnect within 90 seconds. Check that it is on before trying again.', 'error');
             setBusy(false);
           }
         }
       } catch (_) {
-        report('Could not confirm the power request. Check this box before retrying.', 'error');
+        report('Could not confirm the power request. Check this HomeSI before retrying.', 'error');
       } finally {
         if (!accepted && turn === epoch) setBusy(false);
       }

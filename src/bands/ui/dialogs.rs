@@ -62,8 +62,8 @@ pub(super) fn power_shutdown_dialog() -> Markup {
         Button { button_type: true, tone: Some(ButtonTone::Danger), ..Button::new("Shut Down") },
     );
     actions.seats.confirm.push(marker("data-power-shutdown-confirm"));
-    Dialog::new(power_shutdown_dialog_id(), "Shut down this box?", DialogSize::Small, html! {
-        (Paragraph { text: "This box and its services will be unavailable until you turn it back on.".into() })
+    Dialog::new(power_shutdown_dialog_id(), "Shut down this HomeSI?", DialogSize::Small, html! {
+        (Paragraph { text: "This HomeSI and its services will be unavailable until you turn it back on.".into() })
         p data-power-shutdown-feedback role="status" aria-live="polite" {}
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .with_action_row(actions).render()
@@ -79,8 +79,8 @@ pub(super) fn power_reboot_dialog() -> Markup {
         Button { button_type: true, ..Button::new("Reboot") },
     );
     actions.seats.confirm.push(marker("data-power-reboot-confirm"));
-    Dialog::new(power_reboot_dialog_id(), "Reboot this box?", DialogSize::Small, html! {
-        (Paragraph { text: "This box and its services will be temporarily unavailable while it restarts.".into() })
+    Dialog::new(power_reboot_dialog_id(), "Reboot this HomeSI?", DialogSize::Small, html! {
+        (Paragraph { text: "This HomeSI and its services will be temporarily unavailable while it restarts.".into() })
         p data-power-reboot-feedback role="status" aria-live="polite" {}
     }).with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() })
         .with_action_row(actions).render()

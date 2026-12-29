@@ -25,7 +25,7 @@ pub(super) fn git_identity_dialog() -> Markup {
         seats: vec![marker("data-git-identity-form")],
         body: html! {
             div data-dialog-form-fields {
-                (Paragraph { text: "Only needed if you use Git on this box. It adds your name and email to the changes you save with Git, so others know who made them.".into() })
+                (Paragraph { text: "Only needed if you use Git on this HomeSI. It adds your name and email to the changes you save with Git, so others know who made them.".into() })
                 @for (name, label, kind, example) in [("name", "Name", "text", "Jane Doe"), ("email", "Email", "email", "jane@home.arpa")] {
                     (Input { label: Some(label.into()), name: Some(name.into()), kind: Some(kind.into()),
                         placeholder: Some(example.into()), required: true, disabled: true, ..Input::default() })
@@ -220,7 +220,7 @@ pub(super) fn change_admin_pin_dialog() -> Markup {
         row("New PIN", "new_pin"),
         confirm,
     ] };
-    let note = Paragraph { text: "Changes your household Admin PIN for entering Admin Mode on this box. This is separate from your Admin Password, encrypted vault unlock passphrase, and the Appliance Skeleton Key sticker on the box.".into() };
+    let note = Paragraph { text: "Changes your household Admin PIN for entering Admin Mode on this HomeSI. This is separate from your Admin Password, encrypted vault unlock passphrase, and the Appliance Skeleton Key sticker on the box.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Change PIN") },

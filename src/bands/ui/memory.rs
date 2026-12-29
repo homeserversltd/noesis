@@ -40,7 +40,7 @@ fn memory_max_dialog() -> Dialog {
         title: "Memory Max · Stored on your second drive · Checking…".into(),
         title_id: Some("memory-max-drive-label".into()),
         body: html! {
-            p { "Memory Max is your assistant's long-term memory. It keeps what it learns on this box's second drive. The Text-to-Text model decides which facts are worth saving, and the Search model pulls up the right ones when they matter." }
+            p { "Memory Max is your assistant's long-term memory. It keeps what it learns on this HomeSI's second drive. The Text-to-Text model decides which facts are worth saving, and the Search model pulls up the right ones when they matter." }
             p data-memory-drive-notice role="status" hidden {}
         },
         ..Default::default()
@@ -52,7 +52,7 @@ fn memory_max_dialog() -> Dialog {
         badge_tone: Some(Tone::Success),
         seats: seats("data-memory-nap"),
         body: html! {
-            p id="memory-nap-copy" { "Memory piles up clutter over time: repeats, out-of-date facts, and anything your filter rules call noise. Nap is a free cleanup that runs here on this box and marks that clutter so searches skip it. Nothing gets deleted. Nap and Dream can run together." }
+            p id="memory-nap-copy" { "Memory piles up clutter over time: repeats, out-of-date facts, and anything your filter rules call noise. Nap is a free cleanup that runs here on this HomeSI and marks that clutter so searches skip it. Nothing gets deleted. Nap and Dream can run together." }
             (nap_toggle)
             div class="memory-control-row" data-memory-nap-controls hidden {
                 p data-memory-nap-status role="status" { "Checking Nap status…" }
@@ -147,7 +147,7 @@ fn memory_max_dialog() -> Dialog {
 }
 
 pub(super) fn memory_panel(state: &Document) -> Markup {
-    let empty_gpu = EmptyState { title: "No graphics card on this box".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
+    let empty_gpu = EmptyState { title: "No graphics card on this HomeSI".into(), why: Some("Local models load into a graphics card's own memory.".into()), next: Some("Add a graphics card to load models.".into()), ..Default::default() };
     let gauge = BlockGauge {
         seats: BlockGaugeSeats {
             gauge: vec![marker("data-memory-gauge")],
@@ -167,10 +167,10 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
         seats: SettingRowSeats { status: vec![marker("data-memory-row-status")], ..Default::default() },
         ..Default::default()
     };
-    let hermes_brain = Switch { label: "Think with the model on this box".into(), disabled: true,
+    let hermes_brain = Switch { label: "Think with the model on this HomeSI".into(), disabled: true,
         description: Some("On uses the Text-to-Text model loaded here. Off uses your saved cloud service. It only changes when you flip it, and never jumps between the two on its own.".into()),
         seats: vec![marker("data-memory-hermes-local-brain")], ..Default::default() };
-    let hermes_restart = Checkbox { label: "Restart the assistant after switching".into(), checked: true, disabled: true,
+    let hermes_restart = Switch { label: "Restart the assistant after switching".into(), checked: true, disabled: true,
         seats: vec![marker("data-memory-hermes-restart")], ..Default::default() };
     let clear_non_brain = Button {
         button_type: true, disabled: true, size: Some(Size::Small),
@@ -572,7 +572,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                     tone: PaneTone::Accent, title: Some("Hermes Assistant".into()), head_actions: Some(assistant_open.render()),
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
-                        (xenia_kit::explain_line!("Hermes", "Hermes is the assistant you chat with.", Does, "Choose if it thinks on this box or in the cloud, and whether it picks up task board cards on its own."))
+                        (xenia_kit::explain_line!("Hermes", "Hermes is the assistant you chat with.", Does, "Choose if it thinks on this HomeSI or in the cloud, and whether it picks up task board cards on its own."))
                         p { strong { "Thinks with: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
                         p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
@@ -604,7 +604,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
             }
             div {
                 div data-memory-content {
-                    (EmptyState { title: "Checking this box’s models".into(),
+                    (EmptyState { title: "Checking this HomeSI’s models".into(),
                         why: Some("Your model slots and available graphics memory will appear here.".into()),
                         ..Default::default() })
                 }
@@ -617,7 +617,7 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                     (memory_max_open)
                 }), body: html! {
                     p class="memory-copy" data-memory-drive-status role="status" { "Second drive: Checking…" }
-                    p class="memory-copy" { "Your assistant's long-term memory. It lives on this box's second drive and uses the Text-to-Text and Search models to save and find things." }
+                    p class="memory-copy" { "Your assistant's long-term memory. It lives on this HomeSI's second drive and uses the Text-to-Text and Search models to save and find things." }
                     p class="memory-copy" data-memory-nap-summary role="status" { "Nap: Checking…" }
                 }, ..Default::default() })
         }

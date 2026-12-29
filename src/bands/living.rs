@@ -320,7 +320,7 @@ impl Memory {
                 if local {
                     let slot = model["brain_slot_model"].as_str().unwrap_or("").trim_end_matches(".gguf");
                     let name = if name.is_empty() { slot } else { name };
-                    if name.is_empty() { "This box (Text-to-Text)".into() } else { format!("This box (Text-to-Text) · {name}") }
+                    if name.is_empty() { "This HomeSI (Text-to-Text)".into() } else { format!("This HomeSI (Text-to-Text) · {name}") }
                 } else {
                     let configured = [provider, name].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
                     if configured.is_empty() { "Cloud service".into() } else { format!("Cloud service · {configured}") }
@@ -656,7 +656,7 @@ async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_s
                     || up.as_f64().is_none() || total.as_f64().is_none() {
                     "Services: no reading".into()
                 } else if total.as_f64() == Some(0.0) {
-                    "Services: none on this box".into()
+                    "Services: none on this HomeSI".into()
                 } else {
                     format!("Services: {up} of {total} up")
                 };

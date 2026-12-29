@@ -21,11 +21,6 @@ pub(super) fn update_status_card() -> Markup {
         tone: Some(ButtonTone::Secondary), schedule_modal_open: Some(schedule_id.clone()),
         seats: vec![marker("data-update-schedule-button")], ..Button::new("Change schedule")
     };
-    let safe_mode = Switch {
-        label: "Safe mode".into(),
-        description: Some("Hold core appliance updates to verified releases with automatic rollback.".into()),
-        disabled: true, seats: vec![marker("data-update-safe-mode")], ..Default::default()
-    };
     html! { section class="ui-pane-frame" data-pane-tone="accent" data-update-status-card aria-label="Update status" {
         div class="ui-pane-frame__body" {
             h2 data-update-headline aria-live="polite" { "Update status unavailable" }
@@ -55,8 +50,6 @@ pub(super) fn update_status_card() -> Markup {
                 (schedule_button)
             }
             p data-update-schedule-feedback role="status" aria-live="polite" {}
-            p data-update-safe-mode-unavailable { "Safe mode status unavailable" }
-            div data-update-safe-mode-row hidden { (safe_mode) }
             p data-update-status-feedback role="status" aria-live="polite" {}
         }
         (xenia_kit::ScheduleModal::new(schedule_id))

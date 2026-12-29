@@ -8,7 +8,7 @@
   const assistantDialog = panel.querySelector('#memory-assistant-dialog');
   const hermesToggle = assistantDialog.querySelector('[data-memory-hermes-local-brain]');
   const hermesStatus = panel.querySelector('[data-memory-hermes-status]');
-  const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart] input[type="checkbox"]');
+  const hermesRestart = assistantDialog.querySelector('[data-memory-hermes-restart]');
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
   const cloudSetup = assistantDialog.querySelector('[data-memory-cloud-setup]');
@@ -126,14 +126,14 @@
   }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
     switch (value?.signal || value?.firstMissingSignal || value?.error) {
-      case 'local-ai-no-gpu': return 'No graphics card on this box.';
+      case 'local-ai-no-gpu': return 'No graphics card on this HomeSI.';
       case 'local-ai-speech-projector-ambiguous-or-missing': return 'Voice-to-Text needs one matching projector file on the shelf.';
       case 'local-ai-speech-projector-invalid': return 'The Voice-to-Text projector file could not be read.';
       case 'local-ai-vision-projector-ambiguous-or-missing': return 'Image-to-Text needs one matching projector file on the shelf.';
       case 'local-ai-vision-projector-invalid': return 'The Image-to-Text projector file could not be read.';
       case 'drive_required': return 'The second drive is missing. Reconnect it to use Nap.';
-      case 'memory-edition-off': return 'Memory Max is not built into this box.';
-      case 'memory-slot-unavailable': return 'That model slot is not available on this box.';
+      case 'memory-edition-off': return 'Memory Max is not built into this HomeSI.';
+      case 'memory-slot-unavailable': return 'That model slot is not available on this HomeSI.';
       case 'hermes-kanban-position-invalid': return 'Choose one of the available task board modes and try again.';
       case 'noesis-same-origin-action-required': return 'Open this page again before retrying.';
       default: return fallback;
@@ -216,7 +216,7 @@
       status = 'Automatic Nap is paused. You can still run it by hand.';
     } else if (registration === null) {
       summary = 'Nap: Paused';
-      status = "Automatic Nap isn't set up on this box.";
+      status = "Automatic Nap isn't set up on this HomeSI.";
     }
     setText(napSummary, summary);
     setText(napStatus, status);
@@ -330,13 +330,13 @@ ${napFilterInput.value}`;
     cloudSetup.hidden = !noSavedCloud;
     hermesToggle.checked = local;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
-    hermesRestart.disabled = hermesToggle.disabled;
+    disableSwitch(hermesRestart, hermesToggle.disabled);
 
     let status = hermesReading ? 'Checking where your assistant is thinking…' : "Can't read the assistant's status right now.";
     if (hermesBrain) {
       const {provider, model, brain_slot_model} = hermesBrain;
       const configured = [provider, model].filter(part => typeof part === 'string' && part).join(' · ');
-      status = local ? ['This box (Text-to-Text)', model || name(brain_slot_model)].filter(Boolean).join(' · ')
+      status = local ? ['This HomeSI (Text-to-Text)', model || name(brain_slot_model)].filter(Boolean).join(' · ')
         : ['Cloud service', configured].filter(Boolean).join(' · ');
     }
     if (!hermesReading || hermesBrain) setText(hermesStatus, status);
@@ -351,7 +351,11 @@ ${napFilterInput.value}`;
     napCopyPrompt.disabled = napCopyJson.disabled = editorUnavailable;
     napFilterReset.disabled = napFilterSave.disabled = napDisabled || editorUnavailable;
     const clear = content.querySelector('[data-memory-clear-non-brain]');
-    if (clear) clear.disabled = !active() || busy || !filledNonBrain().length;
+    if (clear) {
+      const filled = filledNonBrain();
+      clear.hidden = filled.length === 0;
+      clear.disabled = !active() || busy || filled.length === 0;
+    }
   }
 
   function renderEdition(result) {
@@ -1591,14 +1595,14 @@ ${napFilterInput.value}`;
     if (!list.childElementCount) {
       if (hasList) list.hidden = true;
       const message = !lr.ok ? sentence(lr.value)
-        : oversizedCount ? 'No unloaded shelf models fit this box.'
+        : oversizedCount ? 'No unloaded shelf models fit this HomeSI.'
         : library.length ? 'All shelf models are loaded on the card.'
         : lr.value.refreshing === true ? 'Reading the shelf…' : 'No models on the shelf.';
       shelfBody.append(paragraph(message));
     }
     if (oversizedCount) {
       oversized.classList.add('memory-shelf-oversized');
-      oversized.querySelector('summary').firstElementChild.textContent = `Too large for this box's ${total} blocks (${oversizedCount})`;
+      oversized.querySelector('summary').firstElementChild.textContent = `Too large for this HomeSI's ${total} blocks (${oversizedCount})`;
       oversized.open = content.querySelector('[data-memory-shelf-oversized]')?.open === true;
       shelfBody.append(oversized);
     }
@@ -1843,7 +1847,7 @@ ${napFilterInput.value}`;
         window.showNoesisToast('Could not confirm the change to automatic Nap.', 'error');
       } else {
         renderNap(value);
-        setText(napFeedback, value.registration === null ? "Automatic Nap isn't set up on this box."
+        setText(napFeedback, value.registration === null ? "Automatic Nap isn't set up on this HomeSI."
           : napEnabled ? 'Nap runs automatically.' : 'Automatic Nap is paused. You can still run it by hand.');
         const confirmed = value.registration !== null && napEnabled === enabled;
         window.showNoesisToast(confirmed ? napFeedback.textContent : 'Could not confirm the change to automatic Nap.',

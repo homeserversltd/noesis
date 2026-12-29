@@ -69,7 +69,7 @@
       case 'noesis-admin-attendance-required':
         return 'Your Admin session expired. Please enter your current Admin PIN again.';
       case 'exousia-pin-not-yet-provisioned':
-        return 'No Admin PIN is set on this box yet.';
+        return 'No Admin PIN is set on this HomeSI yet.';
       case 'exousia-config-unreadable':
       case 'caduceus-attendance-unavailable':
       case 'caduceus-attendance-change-failed':
