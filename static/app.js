@@ -236,12 +236,14 @@
   let scheduleCalendar = null, scheduleSave = null, scheduleGeneration = 0;
   let safeMode = null, safeModeRead = null, safeModeSave = null;
   let updateWatch = null, updateNowLabel = 'Update Now';
+  let updateFilterQuery = '';
   const admin = () => app?.dataset.adminMode === 'true';
   const updatesActive = () => admin() && updateCard.closest('[data-pane-panel]').classList.contains('active') &&
     updateCard.closest('[data-tab-panel]').classList.contains('active');
   const isUpdateFile = row => typeof row?.target_path === 'string' && row.target_path && typeof row.id === 'string' && row.id;
   const isHouseholdTrustRenewal = row => row?.id === 'household-trust-renew' && row?.kind === 'household-trust-renew';
   const isActionableUpdate = row => Boolean(isUpdateFile(row)) || isHouseholdTrustRenewal(row);
+  const isPendingConfigFile = row => !row.silenced && !isHouseholdTrustRenewal(row) && isUpdateFile(row);
   function softwareUpdate(stored) {
     const answer = stored?.answer;
     const pendingCount = answer?.modules?.pending ?? answer?.pending_software_steps;
@@ -316,9 +318,71 @@
         });
       }
       const item = document.createElement('li'); item.className = 'ui-update-cards__item'; item.dataset.scaffoldKey = row.id; item.append(card);
+      if (isPendingConfigFile(row)) item.setAttribute('data-pending-config-file', '');
       (row.silenced ? silenced : waiting).append(item);
     });
-    return frame;
+    return { frame, waiting };
+  }
+  function renderUpdateToolbar(list) {
+    const waiting = [...list.querySelectorAll('.ui-update-cards__item[data-pending-config-file]')];
+    let toolbar = updatesList.querySelector('.ui-update-cards__toolbar');
+    if (waiting.length <= 1) { toolbar?.remove(); return; }
+
+    if (!toolbar) {
+      toolbar = document.createElement('div');
+      toolbar.className = 'ui-update-cards__toolbar';
+      const input = document.createElement('input');
+      input.type = 'search';
+      input.className = 'ui-input ui-update-cards__filter';
+      input.placeholder = 'Filter files…';
+      input.setAttribute('aria-label', 'Filter pending config files');
+      input.value = updateFilterQuery;
+      const count = document.createElement('span');
+      count.className = 'ui-update-cards__count';
+      count.setAttribute('aria-live', 'polite');
+      const actions = document.createElement('div');
+      actions.className = 'ui-update-cards__toolbar-actions';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ui-button ui-button--small';
+      actions.append(button);
+      toolbar.append(input, count, actions);
+      updatesList.prepend(toolbar);
+    }
+
+    const input = toolbar.querySelector('.ui-update-cards__filter');
+    const count = toolbar.querySelector('.ui-update-cards__count');
+    const button = toolbar.querySelector('button');
+    const visibleDiffs = () => waiting.filter(item => !item.hidden)
+      .flatMap(item => [...item.querySelectorAll('details.ui-update-card__diff-disclosure')]);
+    const allOpen = diffs => diffs.length > 0 && diffs.every(diff => diff.open);
+    const refreshToggle = () => {
+      const diffs = visibleDiffs();
+      button.disabled = !diffs.length;
+      const label = allOpen(diffs) ? 'Collapse all' : 'Expand all';
+      if (button.textContent !== label) button.textContent = label;
+    };
+    const filter = () => {
+      const query = updateFilterQuery.trim().toLowerCase();
+      let visible = 0;
+      for (const item of waiting) {
+        item.hidden = !!query && ![...item.querySelectorAll('.ui-update-card__path, .ui-update-card__sentence')]
+          .some(node => node.textContent.toLowerCase().includes(query));
+        if (!item.hidden) visible++;
+      }
+      const label = query ? `${visible} of ${waiting.length} files` : `${waiting.length} files`;
+      if (count.textContent !== label) count.textContent = label;
+      refreshToggle();
+    };
+    input.oninput = () => { updateFilterQuery = input.value; filter(); };
+    button.onclick = () => {
+      const diffs = visibleDiffs();
+      const open = !allOpen(diffs);
+      diffs.forEach(diff => { diff.open = open; });
+      refreshToggle();
+    };
+    list.addEventListener('toggle', refreshToggle, true);
+    filter();
   }
   function morphUpdateRow(current, incoming) {
     if (current.nodeType !== incoming.nodeType || current.nodeName !== incoming.nodeName) {
@@ -357,17 +421,21 @@
       if (admin() && generation === updatesGeneration) {
         const waiting = feed.interactables.filter(row => isActionableUpdate(row) && !row.silenced);
         lastReviews = {
-          files: waiting.filter(row => !isHouseholdTrustRenewal(row) && isUpdateFile(row)).length,
+          files: waiting.filter(isPendingConfigFile).length,
           trust: waiting.filter(isHouseholdTrustRenewal).length,
         };
         if (markup === null) updatesList.replaceChildren(updatesEmpty.content.cloneNode(true));
         else {
+          const { frame, waiting } = markup;
           const oldRows = new Map([...updatesList.querySelectorAll('[data-scaffold-key]')].map(row => [row.dataset.scaffoldKey, row]));
-          markup.querySelectorAll('[data-scaffold-key]').forEach(row => {
+          frame.querySelectorAll('[data-scaffold-key]').forEach(row => {
             const old = oldRows.get(row.dataset.scaffoldKey);
             if (old) { morphUpdateRow(old, row); row.replaceWith(old); }
           });
-          updatesList.replaceChildren(markup);
+          const currentFrame = updatesList.querySelector(':scope > .ui-update-cards');
+          if (currentFrame) currentFrame.replaceWith(frame);
+          else updatesList.replaceChildren(frame);
+          renderUpdateToolbar(waiting);
         }
         settleUpdateSlot(interactablesSlot, 'ready');
       }
@@ -1188,6 +1256,22 @@
     if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
   });
   let updateBusy = false;
+  function updateFailureReason(status, receipt) {
+    const signal = [receipt?.firstMissingSignal, receipt?.first_missing_signal, receipt?.signal, receipt?.error]
+      .find(value => typeof value === 'string' && value.trim() && value.trim().toLowerCase() !== 'none');
+    const words = (signal || '').toLowerCase().replaceAll('_', '-');
+    const timedOut = 'Timed out waiting for this update to finish. Please try again.';
+    const busy = 'Another update is already running. Wait a moment and try again.';
+    const missing = 'This pending file is no longer waiting.';
+    if (/\b(?:timeout|timed[- ]out|updates-unavailable)\b/.test(words)) return timedOut;
+    if (/\b(?:preimage|stale|changed)\b/.test(words)) return 'This file changed since the last check. Refresh and review the diff again.';
+    if (/\b(?:lock|locked|busy)\b/.test(words)) return busy;
+    if (/\bnot[- ]found\b/.test(words)) return missing;
+    if (status === 504) return timedOut;
+    if (status === 409) return busy;
+    if (status === 404) return missing;
+    return 'This update could not be changed. Please try again.';
+  }
   async function updateAction(button) {
     if (!admin() || updateBusy) return;
     const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
@@ -1202,7 +1286,7 @@
       unsilence: ['Unsilencing update', 'Unsilencing…', targetPath ? `Unsilenced ${targetPath}.` : 'Update unsilenced.'],
     }[action];
     const attempt = adminAttempt;
-    let failed = false;
+    let response, failure;
     updateBusy = true;
     rowButtons.forEach(control => { control.disabled = true; });
     button.setAttribute('aria-busy', 'true');
@@ -1213,14 +1297,16 @@
     button.replaceChildren(spinner);
     if (status) status.textContent = pendingMessage;
     try {
-      const response = await window.noesisFetchAttended(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, () => ({
+      response = await window.noesisFetchAttended(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, () => ({
         method:'POST', headers:actionHeaders(), body:'{}',
       }));
-      if (!response.ok) throw new Error('update unavailable');
       const raw = await response.text();
-      try { const receipt = JSON.parse(raw); if (receipt.ok === false || receipt.converged === false) throw new Error('update unavailable'); }
-      catch (error) { if (!(error instanceof SyntaxError)) throw error; }
-    } catch (_) { failed = true; }
+      let receipt;
+      try { receipt = JSON.parse(raw); } catch (_) { /* Some replies carry no JSON. */ }
+      if (!response.ok || receipt?.ok === false || receipt?.converged === false) {
+        failure = updateFailureReason(response.status, receipt);
+      }
+    } catch (error) { failure = updateFailureReason(error?.name === 'TimeoutError' ? 504 : response?.status); }
     finally {
       updateBusy = false;
       button.removeAttribute('aria-busy');
@@ -1229,10 +1315,10 @@
       if (admin() && attempt === adminAttempt) {
         await loadUpdateStatus().status;
         if (admin() && attempt === adminAttempt) {
-          if (failed) {
+          if (failure) {
             const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
-            (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = 'This update could not be changed. Please try again.';
-            window.showNoesisToast('This update could not be changed. Please try again.', 'error');
+            (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = failure;
+            window.showNoesisToast(failure, 'error');
           } else {
             if (!updateWatch) updateFeedback.textContent = confirmation;
             window.showNoesisToast(confirmation, 'success');

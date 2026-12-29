@@ -29,6 +29,11 @@ body:has(dialog:modal) { overflow: hidden; }
   --ui-slot-block-size: auto;
   overflow: visible;
 }
+[data-scaffold-slot="update-interactables"]:not([data-scaffold-state="pending"]) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 [data-update-status-card] > div > :is(p, [data-update-history], [data-update-failures]):empty,
 [data-update-status-card] > div > p:has(> [data-update-last]:empty) { display: none; }
 .update-schedule-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--theme-spacing-sm); }
