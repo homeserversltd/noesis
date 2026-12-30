@@ -1,7 +1,7 @@
 # Pinned CI pool owns Noesis release publishing.
 when:
-  event:
-    - push
+- event: push
+  branch: main
 
 steps:
   - name: registry-pen-noesis
