@@ -24,6 +24,7 @@ struct SecretOutcome {
     ok: Option<bool>,
     converged: Option<bool>,
     restarted: Option<bool>,
+    #[serde(alias = "first_missing_signal")]
     first_missing_signal: Option<caduceus::Secret>,
 }
 
@@ -38,6 +39,7 @@ struct SecretDeleteOutcome {
     ok: Option<bool>,
     converged: Option<bool>,
     deleted: Option<bool>,
+    #[serde(alias = "first_missing_signal")]
     first_missing_signal: Option<caduceus::Secret>,
 }
 

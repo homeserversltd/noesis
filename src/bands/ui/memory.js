@@ -140,7 +140,7 @@
     cleanupSaveSheet = null;
   }
   function sentence(value, fallback = 'Memory is unavailable. Please try again.') {
-    switch (value?.signal || value?.firstMissingSignal || value?.error) {
+    switch (value?.signal || (value?.first_missing_signal ?? value?.firstMissingSignal) || value?.error) {
       case 'local-ai-no-gpu': return 'No graphics card on this HomeSI.';
       case 'local-ai-speech-projector-ambiguous-or-missing': return 'Voice-to-Text needs one matching projector file on the shelf.';
       case 'local-ai-speech-projector-invalid': return 'The Voice-to-Text projector file could not be read.';
@@ -172,7 +172,7 @@
   }
   function kanbanSignal(value) {
     const rows = [...(Array.isArray(value?.finally) ? value.finally : []), ...(Array.isArray(value?.stages) ? value.stages : [])];
-    return [value, ...rows.map(row => row?.receipt)].map(row => row?.firstMissingSignal || row?.signal)
+    return [value, ...rows.map(row => row?.receipt)].map(row => (row?.first_missing_signal ?? row?.firstMissingSignal) || row?.signal)
       .find(signal => typeof signal === 'string' && signal !== 'none' && signal.trim());
   }
   function renderKanban(state) {
@@ -1577,7 +1577,7 @@ ${napFilterInput.value}`;
   function draw(data) {
     const { card: cr, library: lr, config: conf } = data;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
-    const noGpu = !cr.ok && cr.value?.firstMissingSignal === 'local-ai-no-gpu';
+    const noGpu = !cr.ok && (cr.value?.first_missing_signal ?? cr.value?.firstMissingSignal) === 'local-ai-no-gpu';
     const free = blocksOf(card?.free_blocks) ?? 0;
     const slots = new Map([...marks.keys()].filter(slot => Object.hasOwn(card?.slots || {}, slot)).map(slot => {
       const record = card.slots[slot];
@@ -1864,7 +1864,8 @@ ${napFilterInput.value}`;
       const {value, error} = await memoryAction('/memory/hermes-local-brain', 'POST',
         {use_local_brain: requested, restart_gateway: restart}, attendance, 'Could not confirm the assistant model change.');
       const message = error
-        ? (value?.mutationPerformed === true && value.firstMissingSignal === 'hermes-local-brain-gateway-restart-failed'
+        ? ((value?.mutation_performed ?? value?.mutationPerformed) === true
+            && (value?.first_missing_signal ?? value?.firstMissingSignal) === 'hermes-local-brain-gateway-restart-failed'
           ? 'The model changed, but the assistant could not restart.' : error)
         : (value.gateway_restarted === true ? 'Model changed and the assistant restarted.' : 'Model changed. The assistant was not restarted.');
       if (active() && visit === selected) {

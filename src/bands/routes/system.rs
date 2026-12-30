@@ -168,7 +168,7 @@ pub(super) async fn indicator_panels(State(machine): State<Arc<Machine>>, Query(
 
         let word = |block: &serde_json::Value, key: &str| block.get(key).and_then(|v| v.as_str()).unwrap_or("Unavailable").to_owned();
         Ok::<_, String>(json!({
-            "internet": {"status": word(internet, "status"), "signal": internet.get("firstMissingSignal").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && *s != "none")},
+            "internet": {"status": word(internet, "status"), "signal": caduceus::first_missing_signal(internet).filter(|s| !s.is_empty() && *s != "none")},
             "services": {"rows": rows},
             "power": power,
             "update": sample.get("update"),

@@ -604,7 +604,7 @@
     async function post(path, payload) {
       const result = await attendedReceipt(path, payload);
       const {response, receipt: value} = result;
-      const signal = value?.firstMissingSignal ?? value?.signal;
+      const signal = value?.first_missing_signal ?? value?.firstMissingSignal ?? value?.signal;
       return {value, signal, forbidden: result.lapsed,
         ok: response.ok && value?.ok === true && value.converged !== false};
     }
@@ -675,7 +675,7 @@
         if (!response.ok) throw Error();
         const answer = await response.json();
         if (!inView() || recordTurn !== turn) return;
-        if (answer?.ok !== true || answer.firstMissingSignal !== 'none') throw Error();
+        if (answer?.ok !== true || (answer.first_missing_signal ?? answer.firstMissingSignal) !== 'none') throw Error();
         const copiedAt = recordTime(answer.lastCopy, ['ok']);
         const triedAt = recordTime(answer.lastTry, ['ok', 'failed', 'refused']);
         const stoppedAt = answer.lastTry?.outcome === 'ok' ? null : triedAt;

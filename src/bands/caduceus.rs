@@ -216,6 +216,11 @@ impl Reply {
     }
 }
 
+pub(crate) fn first_missing_signal(value: &Value) -> Option<&str> {
+    value.get("first_missing_signal").or_else(|| value.get("firstMissingSignal"))
+        .and_then(Value::as_str)
+}
+
 pub fn signal(value: &Value, fallback: &str) -> String {
     value.as_str().filter(|s| !s.is_empty() && *s != "none")
         .or_else(|| ["firstMissingSignal", "first_missing_signal", "signal", "error"]
@@ -418,8 +423,9 @@ impl Client {
 
     pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
         let value = self.seat_value(id).await?;
-        let required = value.get("required").and_then(Value::as_array)
-            .filter(|fields| !fields.is_empty()).ok_or_else(|| format!("caduceus-schema-seat-kernel-missing:{id}"))?
+        let required = ["/required", "/rooms/kernel/required", "/kernel/required"]
+            .into_iter().filter_map(|path| value.pointer(path).and_then(Value::as_array))
+            .find(|fields| !fields.is_empty()).ok_or_else(|| format!("caduceus-schema-seat-kernel-missing:{id}"))?
             .iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
             .ok_or_else(|| format!("caduceus-schema-seat-kernel-invalid:{id}"))?;
         Ok(Seat { id, required })

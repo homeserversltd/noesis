@@ -142,9 +142,13 @@ pub(super) async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: H
     let (status, response) = match result {
         Ok(reply) => match serde_json::from_slice::<serde_json::Value>(&reply.bytes) {
             Ok(value) => {
-                let success = reply.status.is_success() && value.get("success").and_then(|v| v.as_bool()) == Some(true);
-                let safe = |key: &str| value.get(key).and_then(|v| v.as_str()).filter(|text| !text.contains(password)).unwrap_or("");
-                (reply.status, json!({"success":success,"message":safe("message"),"firstMissingSignal":safe("firstMissingSignal"),"warning":safe("warning")}))
+                let success = reply.status.is_success()
+                    && value.get("ok").or_else(|| value.get("success")).and_then(Value::as_bool) == Some(true)
+                    && value.get("converged").and_then(Value::as_bool) != Some(false);
+                let no_password_echo = |text: &&str| !text.contains(password);
+                let safe = |key: &str| value.get(key).and_then(Value::as_str).filter(no_password_echo).unwrap_or("");
+                let signal = caduceus::first_missing_signal(&value).filter(no_password_echo);
+                (reply.status, json!({"success":success,"message":safe("message"),"firstMissingSignal":signal,"warning":safe("warning")}))
             }
             Err(_) => (StatusCode::BAD_GATEWAY, json!({"success":false,"message":"Vault response unavailable."})),
         },

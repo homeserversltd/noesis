@@ -76,7 +76,7 @@ impl InternetObservation {
         let internet = sample.get("internet").filter(|v| v.is_object()).ok_or("internet unavailable")?;
         Ok(Self {
             status: internet.get("status").and_then(Value::as_str).unwrap_or("Unavailable").into(),
-            signal: internet.get("firstMissingSignal").and_then(Value::as_str)
+            signal: caduceus::first_missing_signal(internet)
                 .filter(|s| !s.is_empty() && *s != "none").map(str::to_owned),
         })
     }
@@ -627,7 +627,7 @@ async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
 fn on_this_box(key: &str, block: &Value) -> bool {
     match key {
         "tailscale" => block.get("status").and_then(Value::as_str) != Some("absent"),
-        "vpn" => block.get("firstMissingSignal").and_then(Value::as_str)
+        "vpn" => caduceus::first_missing_signal(block)
             != Some("caduceus-stats-vpn-profile-not-homeserver"),
         _ => true,
     }
@@ -682,7 +682,9 @@ async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_s
                 let counts = &block[field];
                 let up = &counts["up"];
                 let total = &counts["total"];
-                let class = if block.get("firstMissingSignal").is_some_and(|signal| !signal.is_null()) {
+                let missing = caduceus::first_missing_signal(block)
+                    .is_some_and(|signal| !signal.is_empty() && signal != "none");
+                let class = if missing {
                     ""
                 } else {
                     match (up.as_f64(), total.as_f64()) {
@@ -692,7 +694,7 @@ async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_s
                         _ => "",
                     }
                 };
-                let label = if block.get("firstMissingSignal").is_some_and(|signal| !signal.is_null())
+                let label = if missing
                     || up.as_f64().is_none() || total.as_f64().is_none() {
                     "Services: no reading".into()
                 } else if total.as_f64() == Some(0.0) {

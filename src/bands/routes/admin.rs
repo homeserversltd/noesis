@@ -333,6 +333,7 @@ struct AdminPasswordReceipt {
     ok: bool,
     changed: Option<bool>,
     converged: Option<bool>,
+    #[serde(alias = "first_missing_signal")]
     first_missing_signal: Option<caduceus::Secret>,
 }
 
@@ -413,6 +414,7 @@ struct AdminPinInput {
 struct AdminPinReceipt {
     ok: bool,
     code: Option<caduceus::Secret>,
+    #[serde(alias = "first_missing_signal")]
     first_missing_signal: Option<caduceus::Secret>,
 }
 

@@ -89,7 +89,7 @@ async fn drive_secret_action(machine: &Machine, path: &'static str, headers: &He
     };
     let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("converged").and_then(Value::as_bool) != Some(false);
-    let signal = match receipt.get("firstMissingSignal").and_then(Value::as_str) {
+    let signal = match caduceus::first_missing_signal(&receipt) {
         Some("skeleton-key-mismatch") => "skeleton-key-mismatch",
         Some("exousia-pin-required") => "exousia-pin-required",
         Some("exousia-pin-wrong") => "exousia-pin-wrong",
@@ -134,7 +134,7 @@ pub(super) async fn backup_drive_eject(State(machine): State<Arc<Machine>>, head
     };
     let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("converged").and_then(Value::as_bool) != Some(false);
-    let signal = match receipt.get("firstMissingSignal").and_then(Value::as_str) {
+    let signal = match caduceus::first_missing_signal(&receipt) {
         Some("none") if ok => "none",
         Some("backup-drive-absent") => "backup-drive-absent",
         Some("backup-drive-eject-busy") => "backup-drive-eject-busy",
@@ -168,7 +168,7 @@ pub(super) async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, hea
     struct Receipt {
         ok: bool,
         converged: Option<bool>,
-        #[serde(rename = "firstMissingSignal")]
+        #[serde(rename = "firstMissingSignal", alias = "first_missing_signal")]
         signal: Option<caduceus::Secret>,
     }
     // Never reflect untrusted upstream bytes: even a refusal could echo a secret.

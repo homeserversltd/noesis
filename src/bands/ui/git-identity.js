@@ -85,7 +85,7 @@
       const lapsed = window.noesisIsAttendanceLapsed?.(response.status, value);
       const saved = !lapsed && accepted(response, value);
       const message = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
-        : saved ? 'Git identity saved.' : (saveRefusals.get(value?.firstMissingSignal || value?.signal || '') || saveFailure);
+        : saved ? 'Git identity saved.' : (saveRefusals.get((value?.first_missing_signal ?? value?.firstMissingSignal) || value?.signal || '') || saveFailure);
       window.showNoesisToast(message, saved ? 'success' : 'error');
       if (!current(turn)) return;
       feedback.textContent = saved ? 'Saved' : message;
