@@ -40,9 +40,8 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
         "portals/Gogs.png" => Some(("image/png", include_bytes!("../../../static/portals/Gogs.png"))),
         "portals/Hermes Dashboard.png" => Some(("image/png", include_bytes!("../../../static/portals/Hermes Dashboard.png"))),
         "portals/Jellyfin.png" => Some(("image/png", include_bytes!("../../../static/portals/Jellyfin.png"))),
-        "portals/Manual.png" => Some(("image/png", include_bytes!("../../../static/portals/Manual.png"))),
+        "portals/Manual.png" | "portals/MkDocs.png" => Some(("image/png", include_bytes!("../../../static/portals/Manual.png"))),
         "portals/Mattermost.png" => Some(("image/png", include_bytes!("../../../static/portals/Mattermost.png"))),
-        "portals/MkDocs.png" => Some(("image/png", include_bytes!("../../../static/portals/MkDocs.png"))),
         "portals/Navidrome.png" => Some(("image/png", include_bytes!("../../../static/portals/Navidrome.png"))),
         "portals/Piwigo.png" => Some(("image/png", include_bytes!("../../../static/portals/Piwigo.png"))),
         "portals/Searx.png" => Some(("image/png", include_bytes!("../../../static/portals/Searx.png"))),
@@ -52,7 +51,6 @@ pub fn get(path: &str) -> Option<(&'static str, &'static [u8])> {
         "portals/Woodpecker.png" => Some(("image/png", include_bytes!("../../../static/portals/Woodpecker.png"))),
         "portals/Yarr.png" => Some(("image/png", include_bytes!("../../../static/portals/Yarr.png"))),
         "portals/default.png" => Some(("image/png", include_bytes!("../../../static/portals/default.png"))),
-        "portals/hermes-forge-tile.svg" => Some(("image/svg+xml", include_bytes!("../../../static/portals/hermes-forge-tile.svg"))),
         _ => None,
     }
 }
