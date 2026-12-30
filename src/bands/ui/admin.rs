@@ -25,7 +25,7 @@ pub(super) fn git_identity_dialog() -> Markup {
         seats: vec![marker("data-git-identity-form")],
         body: html! {
             div data-dialog-form-fields {
-                (Paragraph { text: "Only needed if you use Git on this HomeSI. It adds your name and email to the changes you save with Git, so others know who made them.".into() })
+                (Paragraph { text: "Add your name and email to changes you save with Hermes or Git on this HomeSI, including changes to custom tabs. Your Forgejo history shows who made each change.".into() })
                 @for (name, label, kind, example) in [("name", "Name", "text", "Jane Doe"), ("email", "Email", "email", "jane@home.arpa")] {
                     (Input { label: Some(label.into()), name: Some(name.into()), kind: Some(kind.into()),
                         placeholder: Some(example.into()), required: true, disabled: true, ..Input::default() })

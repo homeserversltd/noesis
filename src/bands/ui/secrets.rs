@@ -1,4 +1,4 @@
-use xenia_kit::present::Paragraph;
+use xenia_kit::present::{Paragraph, Text, TextKind};
 use xenia_kit::Render;
 use crate::living::Document;
 use maud::{html, Markup};
@@ -15,6 +15,16 @@ pub(super) fn secrets_dialog() -> Markup {
     let dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
         "Your Keys", DialogSize::Large, html! {
             (Paragraph { text: "Manage the keys and passwords that let your apps and services connect.".into() })
+            (Text { kind: TextKind::Paragraph, content: html! {
+                "To let Hermes build and save custom tabs, create a Forgejo token in Settings → Applications at "
+                a href="https://git.home.arpa" target="_blank" rel="noopener noreferrer" { "git.home.arpa" }
+                ", then save it under Your HomeServer’s Forgejo token below."
+            } })
+            (Text { kind: TextKind::Paragraph, content: html! {
+                "If you want HomeSI to help build projects, create a Woodpecker agent token in Admin Settings → Agents at "
+                a href="https://ci.home.arpa" target="_blank" rel="noopener noreferrer" { "ci.home.arpa" }
+                ", then save it under Woodpecker agent token below."
+            } })
             p data-secrets-feedback role="status" aria-live="polite" {}
             template data-named-key-about-input {
                 (Input { label: Some("About (optional, not secret)".into()), name: Some("about".into()),
