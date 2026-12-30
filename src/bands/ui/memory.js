@@ -12,6 +12,9 @@
   const hermesFeedback = panel.querySelector('[data-memory-hermes-feedback]');
   const hermesDialogStatus = assistantDialog.querySelector('[data-memory-hermes-dialog-status]');
   const cloudSetup = assistantDialog.querySelector('[data-memory-cloud-setup]');
+  const cloudSetupCard = panel.querySelector('[data-memory-cloud-setup-card]');
+  const openKeys = panel.querySelector('[data-memory-open-keys]');
+  openKeys.addEventListener('click', () => document.querySelector('[data-secrets-open] button')?.click());
   const hermesDialogFeedback = assistantDialog.querySelector('[data-memory-hermes-dialog-feedback]');
   const kanban = panel.querySelector('[data-memory-kanban]');
   const kanbanStatus = panel.querySelector('[data-memory-kanban-status]');
@@ -408,6 +411,7 @@ ${napFilterInput.value}`;
     if (hermesBrain && !local && !hermesBrain.brain_slot_model) hint = 'Load a Text-to-Text model first, then switch.';
     if (noSavedCloud) hint = "No cloud model is saved yet, so there's nothing to switch back to.";
     cloudSetup.hidden = !noSavedCloud;
+    cloudSetupCard.hidden = !(noSavedCloud || (local && !hermesBrain?.brain_slot_model));
     hermesToggle.checked = local;
     disableSwitch(hermesToggle, !active() || busy || kanbanChanging || hermesReading || !hermesBrain || !!hint);
     disableSwitch(hermesRestart, hermesToggle.disabled);

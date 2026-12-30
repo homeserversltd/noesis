@@ -11,7 +11,9 @@ use xenia_kit::composite::{
     RoleMark, ScaleTone, SettingRow, SettingRowSeats, SettingRows, StatusMark, Switch, BubbleCard,
     DrillDown, DrillDownRow, DrillDownRowSeats, DrillDownSeats, DrillDownView, DrillDownViewSeats,
     PaneFrame, PaneTone, DetailSheet, DetailFact, DetailGroup, DetailSheetSeats, DetailStatus,
+    InlineControlRow,
 };
+use xenia_kit::present::Paragraph;
 use super::{data, marker};
 
 fn checkin_settings() -> Markup {
@@ -233,6 +235,35 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
     let assistant_open = Button {
         size: Some(Size::Small), crown_dialog_open: Some(assistant_id.clone()),
         seats: vec![marker("data-memory-assistant-open")], ..Button::new("Settings…")
+    };
+    let assistant_actions = InlineControlRow {
+        items: html! {
+            (assistant_open)
+            span data-memory-cloud-setup-card hidden {
+                (LinkButton { href: "/dashboard/".into(), text: "Cloud setup…".into(),
+                    tone: Some(ButtonTone::Secondary), size: Some(Size::Small), target: Some("_blank".into()),
+                    rel: Some("noopener noreferrer".into()), ..Default::default() })
+            }
+        },
+        seats: vec![],
+    };
+    let custom_tabs = InlineControlRow {
+        items: html! {
+            strong { "Custom tabs:" }
+            span data-bind-show="forge.token_present" hidden[state.forge.token_present != Some(true)] {
+                "Connected to HomeServer · "
+                a href="https://home.arpa" target="_blank" rel="noopener noreferrer" { "Open HomeServer ↗" }
+                " · "
+                a href="/manual/services/your-own-tab/" target="_blank" rel="noopener noreferrer" { "Build a tab guide ↗" }
+            }
+            // A reachable Forge reading always carries a boolean token status.
+            span data-bind-hide="forge.token_present" hidden[state.forge.token_present != Some(false)] {
+                "Needs Forgejo token "
+                (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small),
+                    seats: vec![marker("data-memory-open-keys")], ..Button::new("Open Your Keys") })
+            }
+        },
+        seats: vec![],
     };
     let assistant_dialog = Dialog::new(assistant_id, "Hermes settings", DialogSize::Medium, html! {
         div class="ux-stack" {
@@ -596,13 +627,19 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
                     body: html! { (xenia_kit::explain_line!("Model roles", "Each slot runs one job: Text-to-Text writes, Voice-to-Text listens, and Search finds memories.", Limit, "They share GPU blocks, so unload what you aren't using.")) (rows("Model slots", vec![])) div { (roles_open) } }, ..Default::default() })
                 (PaneFrame { tone: PaneTone::Info, title: Some("Model shelf".into()),
                     seats: vec![marker("data-memory-shelf"), data("data-memory-pane", "shelf".into())],
-                    body: html! { (rows("Model shelf", vec![])) }, ..Default::default() })
+                    body: html! {
+                        (xenia_kit::explain_line!("Model shelf", "Smaller local models work well for everyday private chat.", Does, "For Rust custom tabs, load a stronger coding model or connect a cloud provider in Hermes Assistant."))
+                        (rows("Model shelf", vec![]))
+                    }, ..Default::default() })
             }
         }
         template data-memory-slot { (rows("Model slots", vec![row("Eject")])) }
         template data-memory-shelf-row { (rows("Model shelf", vec![row("Load")])) }
         template data-memory-oversized {
-            (CollapsibleBubble { seats: vec![marker("data-memory-shelf-oversized")], body: rows("Oversized models", vec![]).render(), ..Default::default() })
+            (CollapsibleBubble { seats: vec![marker("data-memory-shelf-oversized")], body: html! {
+                (Paragraph { text: "Larger coding models need more graphics memory than this HomeSI has. Connect a cloud provider in Hermes Assistant for heavier coding work.".into() })
+                (rows("Oversized models", vec![]))
+            }, ..Default::default() })
         }
         template data-memory-save-opener { (Button { button_type: true, tone: Some(ButtonTone::Secondary), size: Some(Size::Small), seats: vec![marker("data-memory-save-opener")], ..Button::new("") }) }
         @for (slot, tone, word) in [
@@ -615,13 +652,16 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
         div class="memory-layout" id="pane-memory" {
             div class="memory-panes" {
                 (PaneFrame {
-                    tone: PaneTone::Accent, title: Some("Hermes Assistant".into()), head_actions: Some(assistant_open.render()),
+                    tone: PaneTone::Accent, title: Some("Hermes Assistant".into()), head_actions: Some(assistant_actions.render()),
                     seats: vec![marker("data-memory-assistant"), data("data-memory-pane", "assistant".into())],
                     body: html! {
                         (xenia_kit::explain_line!("Hermes", "Hermes is the assistant you chat with.", Does, "Choose if it thinks on this HomeSI or in the cloud, and whether it picks up task board cards on its own."))
                         p { strong { "Thinks with: " } span data-memory-hermes-status aria-live="polite" { (state.memory.assistant_model.as_deref().unwrap_or("Checking…")) } }
                         p { strong { "Task board: " } span data-memory-kanban-status aria-live="polite" { (state.memory.assistant_kanban.as_deref().unwrap_or("Checking…")) } " · " a href="/dashboard/kanban" target="_blank" rel="noopener noreferrer" { "Open task board ↗" } }
                         p { strong { "Check-ins: " } span data-memory-checkin-status aria-live="polite" { (state.memory.assistant_checkin.as_deref().unwrap_or("Checking…")) } }
+                        div data-memory-custom-tabs hidden[state.forge.reachable != Some(true)] data-bind-show="forge.reachable" {
+                            (custom_tabs)
+                        }
                         p data-memory-hermes-feedback role="status" aria-live="polite" {}
                     }, ..Default::default()
                 })
