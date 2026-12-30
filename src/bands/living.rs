@@ -623,8 +623,7 @@ async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
     }.await;
     result.unwrap_or_else(Alive::unavailable)
 }
-/// A block that says its service is not on this box draws no chip
-/// (pali:si-homesi-website-portals-and-hermes-count-20261024 TopBarChips).
+/// A block that says its service is not on this box draws no chip.
 fn on_this_box(key: &str, block: &Value) -> bool {
     match key {
         "tailscale" => block.get("status").and_then(Value::as_str) != Some("absent"),
@@ -726,8 +725,7 @@ async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_s
         }
         Ok((rows, InternetObservation::from_sample(&value).ok(), System::from_sample(&value), Memory::from_sample(&value)))
     }.await;
-    // A refused or failed door reads as an empty state, never as stale chips
-    // (pali:workflow-coronatio-indicator-caduceus-door-tablet IndicatorRead).
+    // A refused or failed read shows an empty state instead of stale chips.
     let (rows, internet, system, memory) = result.unwrap_or_else(|_| (Vec::new(), None, System::unavailable(), Memory::default()));
     (read, rows, internet, system, memory)
 }
