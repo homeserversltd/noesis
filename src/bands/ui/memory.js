@@ -771,6 +771,10 @@ ${napFilterInput.value}`;
     let launchedCount = 0;
     if (eff.launched && typeof eff.launched === 'object') {
       for (const [key, value] of Object.entries(eff.launched)) {
+        if (key === 'no_ui') {
+          if (typeof value === 'boolean' && appendEffectiveRow(launchedDl, 'Web UI', !value)) launchedCount++;
+          continue;
+        }
         if (value === null || value === undefined) continue;
         if (appendEffectiveRow(launchedDl, key, value)) launchedCount++;
       }

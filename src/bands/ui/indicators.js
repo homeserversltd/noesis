@@ -304,21 +304,10 @@
         pillsContainer.append(chip);
       }
       item.querySelector('[data-service-name]').textContent = right;
-      const adminEnabled = document.querySelector('.app')?.dataset.adminMode === 'true' && typeof row.enabled === 'boolean';
-      if (adminEnabled) {
-        item.dataset.enabled = String(row.enabled);
-        const badge = document.createElement('span');
-        badge.className = 'service-ed-badge';
-        badge.dataset.enabled = String(row.enabled);
-        badge.setAttribute('aria-hidden', 'true');
-        badge.textContent = row.enabled ? 'E' : 'D';
-        item.querySelector('.service-item-info').prepend(badge);
-      }
       const safeHref = typeof href === 'string' && !/[\u0000-\u0020\\]/.test(href) &&
         ((href.startsWith('/') && !href.startsWith('//')) || /^https?:\/\//i.test(href));
       let card = item.querySelector('.service-item-content');
-      const label = `${[right, primary, subtitle, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}` +
-        (adminEnabled ? (row.enabled ? ', starts with the server' : ", doesn't start on its own") : '');
+      const label = `${[right, primary, subtitle, ...pills.map(pill => pill.text)].filter(Boolean).join(', ')}: ${state}`;
       if (safeHref) {
         const link = document.createElement('a');
         link.className = 'service-item-content';

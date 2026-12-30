@@ -1,4 +1,4 @@
-use crate::{caduceus::{self, Client, Seat}, living::Machine};
+use crate::{caduceus::{self, Client}, living::Machine};
 use axum::{body::Bytes, extract::{Path, State}, http::{header, HeaderMap, Method, StatusCode}, response::{IntoResponse, Response}, Json};
 use maud::{html, Markup};
 use serde::Serialize;
@@ -62,10 +62,12 @@ async fn own_mac(client: &Client) -> Option<String> {
     value.pointer("/seat/mac").and_then(Value::as_str).filter(|mac| lower_mac(mac)).map(str::to_owned)
 }
 
-pub async fn read(client: &Client, seat: &Result<Seat, String>) -> Notifications {
+pub async fn read(client: &Client) -> Notifications {
     let result = async {
         let value = client.post_read(caduceus::NOTIFICATIONS, Some(json!({}))).await?;
-        seat.as_ref().map_err(Clone::clone)?.accepts_reply(&value, caduceus::NOTIFICATIONS)?;
+        if !caduceus::reply_schema_matches(&value, caduceus::NOTIFICATIONS) {
+            return Err("caduceus-schema-foreign:caduceus.notifications.v1".to_owned());
+        }
         let has_pair = value.get("notifications").and_then(Value::as_array).into_iter().flatten().any(|row| row.pointer("/act/verb").and_then(Value::as_str) == Some("pair-yes"));
         let own = if has_pair { own_mac(client).await } else { None };
         // A projection, not a second schema seat or a saved response body.

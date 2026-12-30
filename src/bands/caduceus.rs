@@ -15,21 +15,15 @@ pub const RESTARTABLE: &str = "/api/v1/appliance/restartable";
 pub const RESTART_ONE_LISTED: &str = "/api/v1/appliance/restartable-services/restart-one-listed-face-or-guest-service-by-its-restartable-name";
 pub const STATS: &str = "/api/v1/appliance/appliance-stats-sampler/read-the-latest-appliance-stats-sample-with-model-lanes-and-last-update-check";
 pub const STATS_HISTORY: &str = "/api/v1/appliance/appliance-stats-sampler/list-the-appliance-stats-history-samples-by-tier-and-time-window";
-pub const STATS_SCHEMA: &str = "caduceus.appliance.stats.sample.v1";
 pub const DOORS: &str = "/api/v1/appliance/caduceus-doors/read-the-door-route-list-of-the-active-profile";
 pub const SCHEMA: &str = "/api/v1/appliance/caduceus-schema-registry/read-one-schema-seat-by-its-id";
-pub const DOORS_SCHEMA: &str = "caduceus.doors.readback.v1";
-pub const ALIVE_SCHEMA: &str = "caduceus.hermes.alive.v1";
-pub const PORTALS_SCHEMA: &str = "caduceus.portals.v2";
 pub const FORGE: &str = "/api/v1/thyrsus/forge";
 pub const FORGE_TOKEN: &str = "/api/v1/thyrsus/forge-token";
-pub const FORGE_SCHEMA: &str = "caduceus.thyrsus.forge.v1";
 pub const FORGE_TOKEN_SCHEMA: &str = "caduceus.thyrsus.forge-token.v1";
 pub const KEYMAN_SECRET: &str = "/api/v1/storage/keyman-vault/set-a-named-value-into-the-keyman-vault-with-an-optional-about-note";
 pub const KEYMAN_SECRET_DELETE: &str = "/api/v1/storage/keyman-vault/delete-a-user-managed-key-from-the-keyman-vault-and-secrets-register";
 pub const ADMIN_PASSWORD: &str = "/api/v1/storage/keyman-vault/set-the-keyman-admin-password-from-an-old-password-to-a-new-password";
 pub const NOTIFICATIONS: &str = "/api/v1/appliance/household-notification-ledger/list-the-pending-household-notifications-by-reading-the-ledger-or-asking-the-gateway";
-pub const NOTIFICATIONS_SCHEMA: &str = "caduceus.notifications.v1";
 pub const RUYI_ROAD: &str = "/api/v1/network/ruyi-road-relay/update-one-ruyi-seat-now-by-its-mac-with-its-own-administrative-pin";
 pub const PAIR_YES: &str = "/api/v1/storage/backup-box-pairing/admit-the-homeserver-ask-to-hold-a-backup-drive-on-this-box-checking-the-drive-first";
 pub const BACKUP_DRIVE_UNLOCK: &str = "/api/v1/storage/backup/drive/unlock";
@@ -239,31 +233,6 @@ pub fn reply_schema_matches(value: &Value, path: &str) -> bool {
         && value.pointer("/stop/verb").and_then(Value::as_str) == Some(verb)
 }
 
-pub struct Seat {
-    id: &'static str,
-    required: Vec<String>,
-}
-
-impl Seat {
-    pub fn accepts_reply(&self, value: &Value, path: &str) -> Result<(), String> {
-        if !reply_schema_matches(value, path) {
-            return Err(format!("caduceus-schema-foreign:{}", self.id));
-        }
-        self.require_fields(value)
-    }
-
-    fn require_fields(&self, value: &Value) -> Result<(), String> {
-        self.accepts_keys(|key| value.get(key).is_some())
-    }
-
-    pub fn accepts_keys(&self, has_key: impl Fn(&str) -> bool) -> Result<(), String> {
-        if self.required.iter().any(|key| !has_key(key)) {
-            return Err(format!("caduceus-schema-kernel-missing:{}", self.id));
-        }
-        Ok(())
-    }
-}
-
 fn request_timeout(path: &str) -> Duration {
     Duration::from_secs(match path {
         INTERACTABLES_RUN => 180,
@@ -361,6 +330,10 @@ impl Client {
     }
 
     pub async fn post_secret(&self, path: &'static str, body: Secret, headers: &HeaderMap) -> Result<Reply, String> {
+        // Keep the box-sync link's existing bodyless request for empty submissions.
+        if path == BACKUP_BOX_SYNC_LINK && body.0.is_empty() {
+            return self.send(Method::POST, path, None, headers).await;
+        }
         let body = axum::body::Bytes::from_owner(body);
         self.send(Method::POST, path, Some(body.into()), headers).await
     }
@@ -419,15 +392,5 @@ impl Client {
             return Err(format!("caduceus-schema-seat-foreign:{id}"));
         }
         Ok(value.clone())
-    }
-
-    pub async fn seat(&self, id: &'static str) -> Result<Seat, String> {
-        let value = self.seat_value(id).await?;
-        let required = ["/required", "/rooms/kernel/required", "/kernel/required"]
-            .into_iter().filter_map(|path| value.pointer(path).and_then(Value::as_array))
-            .find(|fields| !fields.is_empty()).ok_or_else(|| format!("caduceus-schema-seat-kernel-missing:{id}"))?
-            .iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
-            .ok_or_else(|| format!("caduceus-schema-seat-kernel-invalid:{id}"))?;
-        Ok(Seat { id, required })
     }
 }

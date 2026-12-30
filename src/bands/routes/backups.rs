@@ -209,8 +209,15 @@ pub(super) async fn backup_post(machine: &Machine, path: &'static str, headers: 
     if path != caduceus::BACKUP_LOCAL_FOLDERS && !mutation_allowed(headers) {
         return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
     }
-    let body = (!body.is_empty()).then(|| body.to_vec());
-    match machine.client.request(Method::POST, path, body, headers).await {
+    let result = if path == caduceus::BACKUP_BOX_SYNC_LINK {
+        let payload = caduceus::Secret(body.to_vec());
+        drop(body);
+        machine.client.post_secret(path, payload, headers).await
+    } else {
+        let body = (!body.is_empty()).then(|| body.to_vec());
+        machine.client.request(Method::POST, path, body, headers).await
+    };
+    match result {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "backup-request-unavailable"),
     }

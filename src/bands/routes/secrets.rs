@@ -187,15 +187,8 @@ pub(super) async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(nam
     let mut fields = BTreeMap::new();
     if door == caduceus::FORGE_TOKEN {
         // This door accepts an omitted schema tag, not a foreign one. Keep
-        // the legacy caller's canonical tag and check the loaded seat's keys.
+        // the legacy caller's canonical tag; forward_secret supplies the token field.
         fields.insert("schema", Some(caduceus::FORGE_TOKEN_SCHEMA));
-        let seat = match machine.forge_token_seat().await {
-            Ok(seat) => seat,
-            Err(_) => return secret_refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-secret-forge-seat-unavailable"),
-        };
-        if seat.accepts_keys(|key| key == field || fields.contains_key(key)).is_err() {
-            return secret_refusal(StatusCode::SERVICE_UNAVAILABLE, "noesis-secret-forge-seat-unavailable");
-        }
     }
     forward_secret(&machine, &headers, door, value, field, fields).await
 }

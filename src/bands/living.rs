@@ -1,9 +1,9 @@
-use crate::caduceus::{self, Client, Seat};
+use crate::caduceus::{self, Client};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::{sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc}, time::{Duration, Instant}};
-use tokio::sync::{watch, Mutex, Notify, OnceCell};
+use tokio::sync::{watch, Mutex, Notify};
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Section<T> {
@@ -462,8 +462,6 @@ pub struct Machine {
     forge_refresh: AtomicBool,
     woodpecker_refresh: AtomicBool,
     notifications_refresh: AtomicBool,
-    forge_token_seat: OnceCell<Seat>,
-    forge_seat: OnceCell<Seat>,
     forge_reads: PostureReads,
     woodpecker_reads: PostureReads,
     secrets_read: Mutex<()>,
@@ -478,8 +476,8 @@ impl Machine {
         Arc::new(Self { client, current, viewers: AtomicUsize::new(0), activity: Notify::new(),
             refresh: AtomicBool::new(false), indicators_refresh: AtomicBool::new(false), forge_refresh: AtomicBool::new(false),
             notifications_refresh: AtomicBool::new(false), woodpecker_refresh: AtomicBool::new(false),
-            forge_seat: OnceCell::new(), forge_reads: PostureReads::default(), woodpecker_reads: PostureReads::default(),
-            forge_token_seat: OnceCell::new(), secrets_read: Mutex::new(()), internet_read: Mutex::new(()),
+            forge_reads: PostureReads::default(), woodpecker_reads: PostureReads::default(),
+            secrets_read: Mutex::new(()), internet_read: Mutex::new(()),
             internet_requested: AtomicUsize::new(0), internet_published: AtomicUsize::new(0), poll })
     }
     pub fn snapshot(&self) -> Arc<Document> { self.current.borrow().clone() }
@@ -488,17 +486,8 @@ impl Machine {
     pub fn refresh_forge(&self) { self.forge_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_woodpecker(&self) { self.woodpecker_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
     pub fn refresh_notifications(&self) { self.notifications_refresh.store(true, Ordering::SeqCst); self.activity.notify_one(); }
-    async fn forge_seat(&self) -> Result<&Seat, String> {
-        self.forge_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_SCHEMA)).await
-    }
-    async fn read_forge(&self) -> Forge {
-        match self.forge_seat().await {
-            Ok(seat) => forge(&self.client, seat).await,
-            Err(_) => Forge::unavailable(),
-        }
-    }
     pub async fn refresh_forge_now(&self) {
-        let (read, posture) = self.forge_reads.read_now(self.read_forge(), Forge::unavailable).await;
+        let (read, posture) = self.forge_reads.read_now(forge(&self.client), Forge::unavailable).await;
         self.current.send_if_modified(|current| {
             if !self.forge_reads.admit(read) || current.forge == posture { return false; }
             Arc::make_mut(current).forge = posture;
@@ -533,9 +522,6 @@ impl Machine {
         if read <= self.internet_published.load(Ordering::SeqCst) { return false; }
         self.internet_published.store(read, Ordering::SeqCst);
         true
-    }
-    pub async fn forge_token_seat(&self) -> Result<&Seat, String> {
-        self.forge_token_seat.get_or_try_init(|| self.client.seat(caduceus::FORGE_TOKEN_SCHEMA)).await
     }
     pub async fn refresh_secrets(&self) -> Result<(), String> {
         // Opening the page and settling writes need readback before replying.
@@ -610,13 +596,12 @@ impl Drop for Viewer {
     }
 }
 
-fn accept(seat: &Result<Seat, String>, value: &Value, path: &str) -> Result<(), String> {
-    seat.as_ref().map_err(Clone::clone)?.accepts_reply(value, path)
-}
-async fn alive(client: &Client, seat: &Result<Seat, String>) -> Alive {
+async fn alive(client: &Client) -> Alive {
     let result = async {
         let value = client.post_read(caduceus::ALIVE, None).await?;
-        accept(seat, &value, caduceus::ALIVE)?;
+        if !caduceus::reply_schema_matches(&value, caduceus::ALIVE) {
+            return Err("caduceus-schema-foreign:caduceus.hermes.alive.v1".to_owned());
+        }
         let count = value.get("alive").and_then(Value::as_u64).ok_or("caduceus-hermes-alive-invalid")?;
         Ok::<_, String>(Alive { value: Some(count), signal: String::new(),
             observed_at: value.get("observed_at").and_then(Value::as_str).map(str::to_owned) })
@@ -633,7 +618,7 @@ fn on_this_box(key: &str, block: &Value) -> bool {
     }
 }
 const COMMON_PERIOD: Duration = Duration::from_secs(15);
-const SEAT_RETRY: Duration = Duration::from_secs(30);
+const STATS_PROBE_PERIOD: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct StatsCapability {
@@ -642,14 +627,14 @@ struct StatsCapability {
 }
 impl StatsCapability {
     fn probe_due(&self) -> bool {
-        !self.present && self.last_probe.is_none_or(|t| t.elapsed() >= SEAT_RETRY)
+        !self.present && self.last_probe.is_none_or(|t| t.elapsed() >= STATS_PROBE_PERIOD)
     }
 
-    async fn present(&mut self, client: &Client, seat: &Result<Seat, String>) -> bool {
+    async fn present(&mut self, client: &Client) -> bool {
         if self.probe_due() {
             self.last_probe = Some(Instant::now());
             if let Ok(doors) = client.post_read(caduceus::DOORS, None).await {
-                self.present = accept(seat, &doors, caduceus::DOORS).is_ok()
+                self.present = caduceus::reply_schema_matches(&doors, caduceus::DOORS)
                     && doors.get("routes").and_then(Value::as_array).is_some_and(|routes| routes.iter()
                         .filter_map(Value::as_str).any(|path| path == "/api/v1/appliance" || path == caduceus::STATS));
             }
@@ -658,17 +643,19 @@ impl StatsCapability {
     }
 }
 
-async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_seat: &Result<Seat, String>, stats_seat: &Result<Seat, String>)
+async fn indicators(machine: &Machine, capability: &mut StatsCapability)
     -> (usize, Vec<Indicator>, Option<InternetObservation>, System, Memory) {
     let client = &machine.client;
     let mut read = machine.next_internet_read();
     let result = async {
-        if !capability.present(client, doors_seat).await {
+        if !capability.present(client).await {
             return Ok::<_, String>((Vec::new(), None, System::unavailable(), Memory::default()));
         }
         read = machine.next_internet_read();
         let value = client.post_read(caduceus::STATS, None).await?;
-        accept(stats_seat, &value, caduceus::STATS)?;
+        if !caduceus::reply_schema_matches(&value, caduceus::STATS) {
+            return Err("caduceus-stats-schema-foreign".to_owned());
+        }
         let mut rows = Vec::new();
         for (key, id, title, field, icon) in [
             ("tailscale", "tailscale", "Tailscale", "status", "M4 5h16v8H4V5zm2 2v4h12V7H6zm5 8h2v2h7v2h-7v2h-2v-2H4v-2h7v-2z"),
@@ -731,9 +718,12 @@ async fn indicators(machine: &Machine, capability: &mut StatsCapability, doors_s
     let (rows, internet, system, memory) = result.unwrap_or_else(|_| (Vec::new(), None, System::unavailable(), Memory::default()));
     (read, rows, internet, system, memory)
 }
-async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal> {
+async fn portals(client: &Client) -> Section<Portal> {
     let result = async {
-        let value = client.post_read(caduceus::PORTALS, Some(serde_json::json!({}))).await?; accept(seat, &value, caduceus::PORTALS)?;
+        let value = client.post_read(caduceus::PORTALS, Some(serde_json::json!({}))).await?;
+        if !caduceus::reply_schema_matches(&value, caduceus::PORTALS) {
+            return Err("caduceus-schema-foreign:caduceus.portals.v2".to_owned());
+        }
         let entries: Vec<PortalEntry> = serde_json::from_value(value.get("entries").cloned().unwrap_or(Value::Null))
             .map_err(|_| "caduceus-portals-entries-invalid")?;
         let rows: Vec<_> = entries.into_iter().map(Portal::from_entry).collect();
@@ -741,10 +731,12 @@ async fn portals(client: &Client, seat: &Result<Seat, String>) -> Section<Portal
     }.await;
     result.unwrap_or_else(Section::unavailable)
 }
-async fn forge(client: &Client, seat: &Seat) -> Forge {
+async fn forge(client: &Client) -> Forge {
     let result = async {
         let value = client.get(caduceus::FORGE).await?;
-        seat.accepts_reply(&value, caduceus::FORGE)?;
+        if !caduceus::reply_schema_matches(&value, caduceus::FORGE) {
+            return Err("caduceus-forge-schema-foreign".to_owned());
+        }
         // This household's forge is fixed by Thyrsus law. Never project an
         // arbitrary upstream string (or any other reply field) into the face.
         if value.get("forge").and_then(Value::as_str) != Some("git.home.arpa") {
@@ -782,21 +774,11 @@ async fn woodpecker(client: &Client) -> Woodpecker {
     result.unwrap_or_else(|_| Woodpecker::unavailable())
 }
 
-async fn retry_seat(client: &Client, seat: &mut Result<Seat, String>, schema: &'static str, due: bool) {
-    if due && seat.is_err() { *seat = client.seat(schema).await; }
-}
-
 pub async fn collect(machine: Arc<Machine>) {
     let client = &machine.client;
-    let (mut doors_seat, mut alive_seat, mut portals_seat, mut stats_seat, _, _, mut notifications_seat) = tokio::join!(
-        client.seat(caduceus::DOORS_SCHEMA), client.seat(caduceus::ALIVE_SCHEMA),
-        client.seat(caduceus::PORTALS_SCHEMA), client.seat(caduceus::STATS_SCHEMA),
-        machine.forge_token_seat(), machine.forge_seat(), client.seat(caduceus::NOTIFICATIONS_SCHEMA),
-    );
     let mut capability = StatsCapability::default();
     let mut last_alive: Option<Instant> = None;
     let mut last_common: Option<Instant> = None;
-    let mut last_seats = Instant::now();
     loop {
         let active = machine.viewers.load(Ordering::SeqCst) > 0;
         let forced = machine.refresh.swap(false, Ordering::SeqCst);
@@ -825,28 +807,20 @@ pub async fn collect(machine: Arc<Machine>) {
             continue;
         }
 
-        let retry = active && last_seats.elapsed() >= SEAT_RETRY;
-        if retry { last_seats = Instant::now(); }
         // One pulse runs to completion. A membership change wakes the wait,
         // never cancels the other reads or creates a second producer.
         let (notices, portal_rows, chips, worker, hermes, forge_posture) = tokio::join!(
             async {
                 if !notifications_due { return None; }
-                retry_seat(client, &mut notifications_seat, caduceus::NOTIFICATIONS_SCHEMA, true).await;
-                Some(crate::notifications::read(client, &notifications_seat).await)
+                Some(crate::notifications::read(client).await)
             },
             async {
-                retry_seat(client, &mut portals_seat, caduceus::PORTALS_SCHEMA, retry).await;
                 if !common_due { return None; }
-                Some(portals(client, &portals_seat).await)
+                Some(portals(client).await)
             },
             async {
-                tokio::join!(
-                    retry_seat(client, &mut doors_seat, caduceus::DOORS_SCHEMA, !capability.present && retry),
-                    retry_seat(client, &mut stats_seat, caduceus::STATS_SCHEMA, retry),
-                );
                 if !indicators_due || !(capability.present || capability.probe_due()) { return None; }
-                Some(indicators(&machine, &mut capability, &doors_seat, &stats_seat).await)
+                Some(indicators(&machine, &mut capability).await)
             },
             async {
                 if !woodpecker_due { return None; }
@@ -854,16 +828,15 @@ pub async fn collect(machine: Arc<Machine>) {
                 Some((read, woodpecker(client).await))
             },
             async {
-                retry_seat(client, &mut alive_seat, caduceus::ALIVE_SCHEMA, retry).await;
                 if !alive_due { return None; }
-                let observation = alive(client, &alive_seat).await;
+                let observation = alive(client).await;
                 Some((Instant::now(), observation))
             },
             async {
                 // Demand only, never part of timed collection.
                 if !forge_due { return None; }
                 let read = machine.forge_reads.next();
-                Some((read, machine.read_forge().await))
+                Some((read, forge(client).await))
             },
         );
 
