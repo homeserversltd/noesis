@@ -1,4 +1,5 @@
-use xenia_kit::present::{Paragraph, Text, TextKind};
+use xenia_kit::composite::EmptyState;
+use xenia_kit::present::{Text, TextKind};
 use xenia_kit::Render;
 use crate::living::Document;
 use maud::{html, Markup};
@@ -14,17 +15,6 @@ pub(super) fn secrets_dialog() -> Markup {
     seats.dialog.push(marker("data-keys-modal"));
     let dialog = Dialog::new(DialogId::new("secrets-modal").expect("static dialog id"),
         "Your Keys", DialogSize::Large, html! {
-            (Paragraph { text: "Manage the keys and passwords that let your apps and services connect.".into() })
-            (Text { kind: TextKind::Paragraph, content: html! {
-                "To let Hermes build and save custom tabs, create a Forgejo token in Settings → Applications at "
-                a href="https://git.home.arpa" target="_blank" rel="noopener noreferrer" { "git.home.arpa" }
-                ", then save it under Your HomeServer’s Forgejo token below."
-            } })
-            (Text { kind: TextKind::Paragraph, content: html! {
-                "If you want HomeSI to help build projects, create a Woodpecker agent token in Admin Settings → Agents at "
-                a href="https://ci.home.arpa" target="_blank" rel="noopener noreferrer" { "ci.home.arpa" }
-                ", then save it under Woodpecker agent token below."
-            } })
             p data-secrets-feedback role="status" aria-live="polite" {}
             template data-named-key-about-input {
                 (Input { label: Some("About (optional, not secret)".into()), name: Some("about".into()),
@@ -41,13 +31,20 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
         verify_label: "Verify New Key Value".into(), minlength, maxlength,
     };
     let mut entries = Vec::new();
+    let (mut has_forge, mut has_woodpecker) = (false, false);
     for (index, entry) in state.secrets.builtin.iter().enumerate() {
         let Some(name) = entry.display.name.as_deref() else { continue };
         let posture = match entry.posture.as_deref() {
-            Some("forge") => Some((state.forge.token_present, state.forge.reachable, &state.forge.summary,
-                "Connected", "Set · Unreachable")),
-            Some("woodpecker") => Some((state.woodpecker.token_present, state.woodpecker.unit_active, &state.woodpecker.summary,
-                "Set · Running locally", "Set · Not running")),
+            Some("forge") => {
+                has_forge = true;
+                Some((state.forge.token_present, state.forge.reachable, &state.forge.summary,
+                    "Connected", "Set · Unreachable"))
+            }
+            Some("woodpecker") => {
+                has_woodpecker = true;
+                Some((state.woodpecker.token_present, state.woodpecker.unit_active, &state.woodpecker.summary,
+                    "Set · Running locally", "Set · Not running"))
+            }
             _ => None,
         };
         let (about, state, status_label, prompt) = match posture {
@@ -142,7 +139,35 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
         password_field: "passphrase".into(), password_label: "Current Vault Password".into(),
         ..Default::default()
     };
-    YourKeysBody { blurb: "These are your appliance and personal vault keys. Values are never shown back to you.".into(),
+    let body = YourKeysBody { blurb: "Save keys and passwords in this HomeSI’s encrypted vault so your apps and services can connect. Saved values are never shown back to you.".into(),
         status_message: message.map(str::to_owned), status_error: error, vault_auto_unlock: Some(vault_auto_unlock),
-        entries, add_entry: Some(add), ..Default::default() }.render()
+        entries, add_entry: Some(add), ..Default::default() };
+    html! {
+        div data-keys-modal-body {
+            @if state.secrets.builtin.is_empty() {
+                (EmptyState {
+                    title: "Built-in service key slots aren’t configured on this HomeSI yet.".into(),
+                    next: Some("Run an appliance update before adding service tokens.".into()),
+                    ..Default::default()
+                })
+            }
+            @if has_forge {
+                (Text { kind: TextKind::Paragraph, content: html! {
+                    "Hermes needs a Forgejo token to create and update custom tabs on your HomeServer. Once you save it with your Admin PIN, Hermes can build and update tabs without asking for your PIN. Sign in at "
+                    a href="https://git.home.arpa" target="_blank" rel="noopener noreferrer" { "git.home.arpa" }
+                    " as owner using your HomeServer’s Appliance Skeleton Key (not this HomeSI’s). In Settings → Applications, create a token with Read and Write access for repository and user (write:repository and write:user). Save it under Your HomeServer’s Forgejo token below. "
+                    a href="/manual/services/your-own-tab/" target="_blank" rel="noopener noreferrer" { "Custom tab guide ↗" }
+                } })
+            }
+            @if has_woodpecker {
+                (Text { kind: TextKind::Paragraph, content: html! {
+                    (Text { kind: TextKind::Strong, content: html! { "Optional" } })
+                    " — your HomeServer already builds custom tabs automatically. To lend extra build power from this HomeSI, sign in at "
+                    a href="https://ci.home.arpa" target="_blank" rel="noopener noreferrer" { "ci.home.arpa" }
+                    " with your HomeServer’s Appliance Skeleton Key. In Admin Settings → Agents, get the separate agent token (not your Forgejo token) and save it under Woodpecker agent token below."
+                } })
+            }
+            (body)
+        }
+    }
 }

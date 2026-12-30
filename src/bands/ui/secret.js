@@ -127,7 +127,7 @@
           const fragment = document.createElement('template');
           fragment.innerHTML = html;
           const root = fragment.content.firstElementChild;
-          if (fragment.content.childElementCount === 1 && root?.hasAttribute('data-keys-modal-root')) {
+          if (fragment.content.childElementCount === 1 && root?.matches('[data-keys-modal-root], [data-keys-modal-body]')) {
             const status = root.querySelector(response.ok ? '.ui-keys-status:not(.ui-keys-status--error)' : '.ui-keys-status--error');
             const message = status?.textContent.trim();
             slot.replaceChildren(root);
