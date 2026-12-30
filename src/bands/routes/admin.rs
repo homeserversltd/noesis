@@ -1,7 +1,7 @@
 use crate::{caduceus, ui, living::Machine};
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{Query, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -12,6 +12,120 @@ use super::gate::{stage, stage_unavailable};
 use super::shell::page;
 use super::common::{mutation_allowed, refusal};
 use super::portals::manual_page_url;
+
+#[derive(serde::Deserialize)]
+pub(super) struct ActivityQuery {
+    offset: Option<usize>,
+    limit: Option<usize>,
+    kind: Option<String>,
+}
+
+fn activity_json(value: Value) -> Response {
+    ([(header::CACHE_CONTROL, "no-store")], Json(value)).into_response()
+}
+
+async fn activity_attendance(machine: &Machine, headers: &HeaderMap) -> Result<(), Response> {
+    let token = |name| headers.get(name).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 256);
+    let (Some(attendance), Some(document)) = (token("x-caduceus-attendance"), token("x-caduceus-document")) else {
+        return Err(refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"));
+    };
+    // The staff socket trusts its local caller for log reads. Mutations can also
+    // waive the PIN upstream when disabled. Verify the browser's attendance before either.
+    let carrier = caduceus::Secret::json(&BTreeMap::from([
+        ("attendance", attendance), ("documentId", document), ("documentIncarnation", document),
+    ]), 6 * (attendance.len() + 2 * document.len()) + 96);
+    let reply = machine.client.post_secret(caduceus::EXOUSIA_VALIDATE, carrier, &HeaderMap::new()).await
+        .map_err(|_| refusal(StatusCode::SERVICE_UNAVAILABLE, "activity-unavailable"))?;
+    let value = serde_json::from_slice::<Value>(&reply.bytes).ok();
+    if reply.status.is_success() && value.as_ref().is_some_and(|v| v["ok"] == true) { return Ok(()); }
+    if value.as_ref().is_some_and(|v| matches!(caduceus::signal(v, "").as_str(),
+        "caduceus-attendance-not-current" | "caduceus-attendance-document-incarnation-mismatch")) {
+        return Err(refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"));
+    }
+    Err(refusal(StatusCode::SERVICE_UNAVAILABLE, "activity-unavailable"))
+}
+
+async fn activity_call(machine: &Machine, headers: &HeaderMap, path: &'static str, site: &'static str, payload: Value) -> Result<Value, Response> {
+    use crate::faults::{self, FaultKind};
+    let reply = machine.client.request(Method::POST, path, Some(payload.to_string().into_bytes()), headers).await
+        .map_err(|_| refusal(StatusCode::SERVICE_UNAVAILABLE, "activity-unavailable"))?;
+    let value = serde_json::from_slice::<Value>(&reply.bytes).ok();
+    if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        && value.as_ref().is_some_and(|v| matches!(caduceus::signal(v, "").as_str(),
+            "caduceus-hyalos-read-admin-required" | "exousia-pin-required" | "caduceus-attendance-not-current" | "caduceus-administrative-pin-required")) {
+        return Err(refusal(reply.status, "noesis-admin-attendance-required"));
+    }
+    if reply.status.is_success() {
+        if let Some(value) = value {
+            let valid = match path {
+                caduceus::HYALOS_LIST => value["ok"] != false && value["rows"].is_array() && value["total_lines"].is_u64(),
+                caduceus::HYALOS_LEVEL_READ => value["ok"] != false && activity_level_value(&value).is_some(),
+                _ => value["ok"] == true,
+            };
+            if valid && value["converged"] != false { faults::recovered(site); return Ok(value); }
+            if value["ok"] == false || value["converged"] == false {
+                faults::admit(site, FaultKind::DoorRefused, "relay", site, "refused", "upstream-operation-refused");
+                return Err(refusal(StatusCode::BAD_GATEWAY, "activity-refused"));
+            }
+        }
+        faults::admit(site, FaultKind::InternalFault, "project", site, "failed", "upstream-reply-invalid");
+        return Err(refusal(StatusCode::BAD_GATEWAY, "activity-unavailable"));
+    }
+    if reply.status.is_server_error() || reply.status == StatusCode::NOT_FOUND {
+        faults::admit(site, FaultKind::DoorUnavailable, "relay", site, "failed", "upstream-door-unavailable");
+    }
+    let status = if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY };
+    Err(refusal(status, "activity-unavailable"))
+}
+
+fn activity_level_value(value: &Value) -> Option<u64> {
+    value.get("level").and_then(Value::as_u64).filter(|level| (1..=5).contains(level))
+}
+
+pub(super) async fn activity(State(machine): State<Arc<Machine>>, headers: HeaderMap, query: Result<Query<ActivityQuery>, axum::extract::rejection::QueryRejection>) -> Response {
+    let Ok(Query(query)) = query else { return refusal(StatusCode::BAD_REQUEST, "activity-query-invalid"); };
+    let mut payload = json!({"offset":query.offset.unwrap_or(0),"limit":query.limit.unwrap_or(50).clamp(1,100)});
+    if let Some(kind) = query.kind.as_deref() {
+        if !matches!(kind, "fault" | "change" | "access" | "run" | "state" | "step") {
+            return refusal(StatusCode::BAD_REQUEST, "activity-kind-invalid");
+        }
+        payload["kind"] = json!(kind);
+    }
+    if let Err(response) = activity_attendance(&machine, &headers).await { return response; }
+    let (list, detail) = tokio::join!(
+        activity_call(&machine, &headers, caduceus::HYALOS_LIST, "activity-list", payload),
+        activity_call(&machine, &headers, caduceus::HYALOS_LEVEL_READ, "activity-detail-read", json!({})),
+    );
+    match list {
+        Ok(rows) => activity_json(json!({"ok":true,"rows":rows["rows"],"total_lines":rows["total_lines"],
+            "level":detail.ok().as_ref().and_then(activity_level_value)})),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn activity_level(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let Some(level) = serde_json::from_slice::<Value>(&body).ok().as_ref().and_then(activity_level_value) else {
+        return refusal(StatusCode::BAD_REQUEST, "activity-level-invalid");
+    };
+    if let Err(response) = activity_attendance(&machine, &headers).await { return response; }
+    match activity_call(&machine, &headers, caduceus::HYALOS_LEVEL_SET, "activity-detail-set", json!({"level":level})).await {
+        Ok(_) => activity_json(json!({"ok":true})),
+        Err(response) => response,
+    }
+}
+
+pub(super) async fn activity_clear(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    if !serde_json::from_slice::<Value>(&body).ok().is_some_and(|v| v.as_object().is_some_and(|v| v.is_empty())) {
+        return refusal(StatusCode::BAD_REQUEST, "activity-clear-invalid");
+    }
+    if let Err(response) = activity_attendance(&machine, &headers).await { return response; }
+    match activity_call(&machine, &headers, caduceus::HYALOS_CLEAR, "activity-clear", json!({})).await {
+        Ok(value) => activity_json(json!({"ok":true,"deleted":value["deleted"].as_u64()})),
+        Err(response) => response,
+    }
+}
 
 pub(super) async fn pin_required_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }

@@ -40,6 +40,7 @@ async fn portal_mutation(machine: Arc<Machine>, headers: HeaderMap, method: Meth
     match reply {
         Ok(reply) => {
             let accepted = reply.json().is_ok();
+            crate::faults::observe_service(if method == Method::POST { "portal-add" } else { "portal-remove" }, reply.status, accepted);
             let signal = reply.json().err().unwrap_or_else(|| "none".into());
             eprintln!("noesis who=owner verb={} target=portals outcome={} duration_ms={} signal={}", method, reply.status.as_u16(), started.elapsed().as_millis(), signal.replace(['\n','\r',' '], "-"));
             if accepted { machine.refresh_portals(); }

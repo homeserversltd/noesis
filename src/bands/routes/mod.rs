@@ -58,6 +58,9 @@ pub(crate) use common::mutation_allowed;
 
 pub fn router(machine: Arc<Machine>) -> Router {
     Router::new().route("/", get(index)).route("/health", get(health))
+        .route("/admin/activity", get(admin::activity))
+        .route("/admin/activity/level", post(admin::activity_level))
+        .route("/admin/activity/clear", post(admin::activity_clear))
         .route("/stage", get(index))
         .route("/api/themes", get(|| async { ([(header::CONTENT_TYPE, "application/json")], xenia_kit::style::THEME_CATALOG) }))
         .route("/favicon.ico", get(|| async {
@@ -211,4 +214,6 @@ pub fn router(machine: Arc<Machine>) -> Router {
         }))
         .layer(middleware::from_fn_with_state(machine.clone(), stage_guard))
         .layer(DefaultBodyLimit::max(16 * 1024)).with_state(machine)
+        // Fault snapshots must remain readable when the upstream vault gate is down.
+        .route("/api/faults", get(crate::faults::snapshot))
 }

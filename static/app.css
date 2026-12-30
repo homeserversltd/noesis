@@ -286,3 +286,13 @@ body:has(dialog:modal) { overflow: hidden; }
   .disk-space, .disk-card-hint { grid-column: 1; grid-row: auto; }
   .memory-panes, .noesis-admin-panes { grid-template-columns: minmax(0, 1fr); }
 }
+
+[data-activity-pane]:not([hidden]) { display: grid; gap: var(--theme-spacing-md); min-inline-size: 0; }
+[data-activity-clear-open] { margin-inline-start: auto; border-color: var(--status-down); }
+[data-activity-filter][aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
+[data-activity-footer], [data-activity-footer] > div { display: flex; gap: var(--theme-spacing-sm); flex-wrap: wrap; }
+[data-activity-footer] { justify-content: space-between; }
+[data-activity-actor], [data-activity-result] { white-space: nowrap; }
+[data-activity-technical] { white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-activity-level-warning] { color: var(--status-warning, var(--text-secondary)); }
+.noesis-activity-copy-buffer { position: fixed; inset: 0 auto auto 0; inline-size: 1px; block-size: 1px; opacity: 0; }

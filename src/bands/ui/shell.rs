@@ -7,6 +7,7 @@ use super::{data, marker};
 use super::backups::backups_pane;
 use super::dialogs::{
     confirm_dialog, admin_pin_dialog, restart_dialog, power_shutdown_dialog, power_reboot_dialog,
+    activity_level_dialog, activity_clear_dialog,
 };
 use super::indicators::{indicator_dialog, indicator, notifications_indicator};
 use super::secrets::secrets_dialog;
@@ -172,6 +173,8 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
             }
             // Let the kit own dialog display; the app's Admin reveal rule reverts it.
             (update_modals())
+            (activity_level_dialog())
+            (activity_clear_dialog())
             (ToastStack)
         }
     } }
@@ -207,6 +210,7 @@ const LIBRARY: &[&str] = &[
     "_slider.css",
     "_slot.css",
     "_status-tile.css",
+    "_table.css",
     "_tabs.css",
     "_text-box.css",
     "_toast.css",

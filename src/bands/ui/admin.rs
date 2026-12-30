@@ -166,8 +166,64 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                     }
                 }
             }
-        }), tab("drives", "Drives", admin_drives()), updates,
+        }), tab("drives", "Drives", admin_drives()), updates, tab("activity", "Activity", activity_pane()),
     ], ..Default::default() }
+}
+
+fn activity_pane() -> Markup {
+    use xenia_kit::composite::{CollapsibleBubble, PaneFrame};
+    use xenia_kit::ux::{Cell, Table, Toast, ToastKind};
+    let button = |title: &str, seat| Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker(seat)], ..Button::new(title) };
+    let detail = CollapsibleBubble { title: "Technical details".into(), body: html! {
+        pre data-activity-technical {}
+        (button("Copy", "data-activity-copy"))
+    }, ..Default::default() };
+    let table = Table { headers: ["When", "By", "What happened", "Result"].map(str::to_owned).into(), ruled: true, stack_list: true,
+        unsortable_columns: vec![0, 1, 2, 3], tbody_seats: vec![marker("data-activity-rows")], ..Default::default() };
+    let row = Table { rows: vec![vec![
+        Cell::Markup(html! { time data-activity-time {} }),
+        Cell::Markup(html! { span data-activity-actor {} }),
+        Cell::Markup(html! {
+            (Badge { pill: true, seats: vec![marker("data-activity-kind")], ..Badge::new("") })
+            p data-activity-story {}
+            span data-activity-duration {}
+            (detail)
+        }),
+        Cell::Markup(html! { span data-activity-result {} }),
+    ]], tbody_seats: vec![], ..table.clone() };
+    html! {
+        (PaneFrame { seats: vec![marker("data-admin-only")], body_seats: vec![marker("data-activity-pane")], body: html! {
+            (InlineControlRow { items: html! {
+                span data-activity-level-label { "Recording detail: unavailable" }
+                (button("Change…", "data-activity-change"))
+                (button("Clear log…", "data-activity-clear-open"))
+            }, ..Default::default() })
+            (InlineControlRow { items: html! {
+                @for (kind, title) in [("", "All"), ("fault", "Problems"), ("change", "Changes"), ("access", "Access"), ("run", "Updates & tasks"), ("state", "Status")] {
+                    (Button { button_type: true, tone: Some(ButtonTone::Secondary), aria_pressed: Some(kind.is_empty()),
+                        seats: vec![data("data-activity-filter", kind.into())], ..Button::new(title) })
+                }
+            }, ..Default::default() })
+            (InlineControlRow { items: html! {
+                span data-activity-summary role="status" {}
+                span hidden data-activity-drift-seat { (button("Show new entries", "data-activity-drift")) }
+                (button("Refresh", "data-activity-refresh"))
+            }, ..Default::default() })
+            template data-activity-row-template { (row) }
+            div data-activity-table hidden { (table) }
+            div data-activity-empty hidden {
+                (EmptyState { title: "No entries to show".into(), action: Some(button("Change detail…", "data-activity-change")), ..Default::default() })
+                p data-activity-empty-note {}
+            }
+            footer data-activity-footer {
+                div { (button("‹ Newer", "data-activity-newer")) (button("Older ›", "data-activity-older")) }
+                (button("Copy for support", "data-activity-support"))
+            }
+            template data-activity-saved { (Toast::new(ToastKind::Success, "Recording detail saved.")) }
+            template data-activity-cleared { (Toast::new(ToastKind::Success, "Activity log cleared.")) }
+            template data-activity-copied { (Toast::new(ToastKind::Success, "Copied for support.")) }
+        }, ..Default::default() })
+    }
 }
 
 fn admin_password_dialog_id() -> DialogId {

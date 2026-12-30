@@ -2,6 +2,8 @@
 mod caduceus;
 #[path = "bands/config.rs"]
 mod config;
+#[path = "bands/faults.rs"]
+mod faults;
 #[path = "bands/living.rs"]
 mod living;
 #[path = "bands/notifications.rs"]
@@ -19,6 +21,7 @@ fn explain_sink(violation: &xenia_kit::explain::Violation) {
     let key = (kind.clone(), violation.rule.clone(), violation.entry.clone());
     if let Ok(mut written) = WRITTEN.get_or_init(Default::default).lock() {
         if written.insert(key) {
+            faults::admit("explain", faults::FaultKind::ExplainWithheld, "explain", "help-text", "withheld", "explain-rule-violation");
             if violation.rule == "pointer-unplaced" {
                 eprintln!("noesis verb=explain target={kind} outcome=withheld signal={} page={}", violation.rule, violation.entry);
             } else {
@@ -34,6 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     xenia_kit::explain::set_sink(explain_sink).map_err(|_| "explain sink already installed")?;
     let config = config::Config::from_env()?;
     let client = caduceus::Client::new(&config.caduceus)?;
+    let reflector = faults::start(client.clone());
     let machine = living::Machine::new(client, config.poll);
     let collector = tokio::spawn(living::collect(machine.clone()));
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
@@ -48,6 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         })
         .await;
     collector.abort();
+    reflector.abort();
     result?;
     Ok(())
 }

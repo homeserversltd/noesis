@@ -38,6 +38,13 @@ async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, heade
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let started = std::time::Instant::now();
     let result = machine.client.request(Method::POST, path, body, headers).await;
+    if let (Ok(reply), Some(site)) = (&result, match path {
+        caduceus::UPDATE_NOW => Some("update-run"),
+        caduceus::UPDATE_CHECK => Some("update-check"),
+        _ => None,
+    }) {
+        crate::faults::observe_service(site, reply.status, reply.json().is_ok());
+    }
     let outcome = result.as_ref().map(|reply| reply.status.as_str()).unwrap_or("unavailable");
     eprintln!("noesis who=owner verb=POST target={path} outcome={outcome} duration_ms={}", started.elapsed().as_millis());
     update_reply(result)

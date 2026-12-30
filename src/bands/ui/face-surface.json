@@ -3,6 +3,12 @@
   "face": "noesis",
   "caduceus": {
     "routes": [
+      "appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
+      "appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+      "appliance/hyalos-appliance-log/read-the-appliance-log-level",
+      "appliance/hyalos-appliance-log/set-the-appliance-log-level",
+      "appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
+      "log/clear",
       "appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
       "appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",
@@ -112,6 +118,12 @@
       "local-ai/slot/mouth"
     ],
     "wire_paths": [
+      "/api/v1/appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it",
+      "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit",
+      "/api/v1/appliance/hyalos-appliance-log/read-the-appliance-log-level",
+      "/api/v1/appliance/hyalos-appliance-log/set-the-appliance-log-level",
+      "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it",
+      "/api/v1/log/clear",
       "/api/v1/appliance/appliance-docs/list-every-manual-page-with-its-reading-address",
       "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read",
       "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required",

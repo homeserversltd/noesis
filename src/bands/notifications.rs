@@ -406,6 +406,7 @@ async fn visibility(machine: Arc<Machine>, id: String, action: &str, headers: He
     match machine.client.request(Method::POST, path, Some(payload), &headers).await {
         Ok(reply) => {
             let accepted = reply.json().is_ok_and(|value| value.get("ok").and_then(Value::as_bool) == Some(true));
+            crate::faults::observe_service(if action == "hide" { "notice-hide" } else { "notice-unhide" }, reply.status, accepted);
             eprintln!("noesis who=owner verb={} target=notifications outcome={} accepted={} duration_ms={} signal={}", action, reply.status.as_u16(), accepted, started.elapsed().as_millis(), if accepted { "none" } else { "notification-refused" });
             machine.refresh_notifications();
             (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()

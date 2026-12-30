@@ -69,6 +69,12 @@ pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault
 pub const SUDO_MODE: &str = "/api/v1/access/sudo/mode";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
+pub const EXOUSIA_VALIDATE: &str = "/api/v1/appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it";
+pub const HYALOS_LIST: &str = "/api/v1/appliance/hyalos-appliance-log/list-one-page-of-the-appliance-log-by-its-offset-and-limit";
+pub const HYALOS_LEVEL_READ: &str = "/api/v1/appliance/hyalos-appliance-log/read-the-appliance-log-level";
+pub const HYALOS_LEVEL_SET: &str = "/api/v1/appliance/hyalos-appliance-log/set-the-appliance-log-level";
+pub const HYALOS_CLEAR: &str = "/api/v1/log/clear";
+pub const HYALOS_REFLECT: &str = "/api/v1/appliance/hyalos-appliance-log/add-one-reflection-deed-to-the-appliance-log-by-offering-it";
 pub const ADMIN_PIN_CHANGE: &str = "/api/v1/appliance/exousia-attendance/change-the-household-pin-under-the-current-exousia-attendance";
 pub const ATTENDANCE_LIMIT: &str = "/api/v1/appliance/exousia-attendance/read-the-attendance-inactivity-limit-in-seconds";
 pub const VAULT_UNLOCK_NAMED: &str = "/api/v1/storage/vault-unlock/open-the-vault-by-its-passphrase-and-mount-it";
@@ -271,6 +277,8 @@ fn request_timeout(path: &str) -> Duration {
         KEYMAN_SECRET_DELETE => 62,
         ADMIN_PASSWORD => 310,
         ADMIN_PIN_CHANGE => 15,
+        HYALOS_LEVEL_READ => 1,
+        HYALOS_CLEAR => 30,
         // Sunshine status can check service activity and make two sequential local HTTPS reads.
         HERMES_MATRIX_READ | SUNSHINE_STATUS | SUNSHINE_PAIR | SUNSHINE_UNPAIR => 15,
         HERMES_MATRIX_CONNECT => 240,
@@ -308,6 +316,7 @@ impl Client {
         let cause = if err.is_timeout() { "timeout" } else if err.is_connect() { "unreachable" } else { "transport-failure" };
         let key = (phase, cause);
         let mut failure = self.transport_failure.lock().unwrap_or_else(|err| err.into_inner());
+        crate::faults::admit("transport", crate::faults::FaultKind::CaduceusTransport, phase, "caduceus", "failed", cause);
         match failure.as_mut() {
             Some(last) if last.key == key => last.suppressed = last.suppressed.saturating_add(1),
             last => {
@@ -323,6 +332,7 @@ impl Client {
     fn transport_recovered(&self) {
         let mut failure = self.transport_failure.lock().unwrap_or_else(|err| err.into_inner());
         if let Some(TransportFailure { suppressed, .. }) = failure.take() {
+            crate::faults::recovered("transport");
             eprintln!("noesis target=caduceus phase=send outcome=recovered suppressed={suppressed}");
         }
     }
@@ -330,6 +340,19 @@ impl Client {
     pub async fn request(&self, method: Method, path: &str, body: Option<Vec<u8>>, headers: &HeaderMap)
         -> Result<Reply, String> {
         self.send(method, path, body.map(reqwest::Body::from), headers).await
+    }
+
+    pub async fn reflect_hyalos_best_effort(&self, body: Value) {
+        let Ok(url) = self.base.join(HYALOS_REFLECT) else { return; };
+        let local = self.is_uds || url.host_str().is_some_and(|host| {
+            host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        });
+        if !local { return; }
+        let Ok(bytes) = serde_json::to_vec(&body) else { return; };
+        if bytes.len() >= 1024 { return; }
+        // Deliberately bypass ordinary transport error/recovery reporting and slot queues.
+        let _ = self.http.post(url).timeout(Duration::from_secs(2))
+            .header("content-type", "application/json").body(bytes).send().await;
     }
 
     pub async fn post_secret(&self, path: &'static str, body: Secret, headers: &HeaderMap) -> Result<Reply, String> {
