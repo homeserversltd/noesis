@@ -33,8 +33,15 @@ pub(crate) struct NoesisFaultReceipt {
 struct Ledger {
     rows: VecDeque<(u64, NoesisFaultReceipt)>,
     // Only source-owned sites are keys; never a route, error string or user input.
-    active: HashMap<&'static str, (u64, FaultKind, &'static str, &'static str)>,
+    active: HashMap<&'static str, (u64, NoesisFaultReceipt)>,
     sequence: u64,
+}
+
+impl Ledger {
+    fn push(&mut self, id: u64, deed: NoesisFaultReceipt) {
+        if self.rows.len() == CAPACITY { self.rows.pop_front(); }
+        self.rows.push_back((id, deed));
+    }
 }
 
 static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
@@ -61,10 +68,16 @@ pub(crate) fn start(client: Client) -> JoinHandle<()> {
 pub(crate) fn admit(site: &'static str, kind: FaultKind, verb: &'static str, target: &'static str, outcome: &'static str, signal: &'static str) {
     let mut state = LEDGER.lock().unwrap_or_else(|err| err.into_inner());
     let ledger = state.get_or_insert_with(Ledger::default);
-    if let Some(&(id, last_kind, last_verb, last_signal)) = ledger.active.get(site) {
-        if (kind, verb, signal) == (last_kind, last_verb, last_signal) {
+    if let Some((id, active)) = ledger.active.get_mut(site) {
+        if (kind, verb, signal) == (active.kind, active.verb, active.signal) {
+            active.suppressed = active.suppressed.saturating_add(1);
+            let id = *id;
             if let Some((_, row)) = ledger.rows.iter_mut().find(|(row_id, _)| *row_id == id) {
-                row.suppressed = row.suppressed.saturating_add(1);
+                row.suppressed = active.suppressed;
+            } else {
+                // Renew local visibility, not the reflection offer: this is still the same episode.
+                let deed = active.clone();
+                ledger.push(id, deed);
             }
             return;
         }
@@ -73,9 +86,8 @@ pub(crate) fn admit(site: &'static str, kind: FaultKind, verb: &'static str, tar
     let deed = NoesisFaultReceipt { at, kind, verb, target, outcome, signal, suppressed: 0 };
     ledger.sequence += 1;
     let id = ledger.sequence;
-    ledger.active.insert(site, (id, kind, verb, signal));
-    if ledger.rows.len() == CAPACITY { ledger.rows.pop_front(); }
-    ledger.rows.push_back((id, deed.clone()));
+    ledger.active.insert(site, (id, deed.clone()));
+    ledger.push(id, deed.clone());
     if let Some(tx) = OFFER.get() { let _ = tx.try_send(deed); }
 }
 
