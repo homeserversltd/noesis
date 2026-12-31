@@ -24,8 +24,10 @@ struct SecretOutcome {
     ok: Option<bool>,
     converged: Option<bool>,
     restarted: Option<bool>,
-    #[serde(alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
 }
 
 #[derive(serde::Deserialize)]
@@ -39,8 +41,10 @@ struct SecretDeleteOutcome {
     ok: Option<bool>,
     converged: Option<bool>,
     deleted: Option<bool>,
-    #[serde(alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
 }
 
 fn secret_response(status: StatusCode, ok: bool, signal: &str, restarted: bool, maybe_saved: bool) -> Response {
@@ -92,8 +96,10 @@ struct VaultAutoUnlockOutcome {
     ok: Option<bool>,
     success: Option<bool>,
     converged: Option<bool>,
-    #[serde(rename = "firstMissingSignal", alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
 }
 
 pub(super) async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
@@ -140,7 +146,7 @@ pub(super) async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, heade
                     (StatusCode::SERVICE_UNAVAILABLE, "The auto-unlock change could not be confirmed.", true)
                 }
             } else {
-                let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.as_ref()).map(caduceus::Secret::as_ref);
+                let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.resolve(&value.legacy_signal, None));
                 let message = match signal {
                     Some(b"vault-auto-decrypt-passphrase-required") => "Enter the current vault password to disable auto-unlock.",
                     Some(b"vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
@@ -248,7 +254,7 @@ pub(super) async fn delete_named_secret(State(machine): State<Arc<Machine>>, hea
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "noesis-admin-attendance-required",
             StatusCode::LOCKED => "face-stage-vault",
             _ => match receipt {
-                Some(value) => match value.first_missing_signal.as_ref().map(caduceus::Secret::as_ref) {
+                Some(value) => match value.first_missing_signal.resolve(&value.legacy_signal, None) {
                     Some(b"keyman-secret-name-builtin") => "keyman-secret-name-builtin",
                     Some(b"keyman-secret-not-found") => "keyman-secret-not-found",
                     Some(b"keyman-secret-name-invalid") => "keyman-secret-name-invalid",
@@ -287,7 +293,8 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
             match serde_json::from_slice::<SecretOutcome>(&bytes.0) {
                 Ok(outcome) => {
                     let ok = reply.status.is_success() && outcome.ok == Some(true) && outcome.converged != Some(false);
-                    let signal = outcome.first_missing_signal.as_ref().and_then(|s| std::str::from_utf8(&s.0).ok()).unwrap_or("");
+                    let signal = outcome.first_missing_signal.resolve(&outcome.legacy_signal, None)
+                        .and_then(|s| std::str::from_utf8(s).ok()).unwrap_or("");
                     let maybe_saved = door == caduceus::KEYMAN_SECRET && reply.status == StatusCode::SERVICE_UNAVAILABLE
                         && signal.starts_with("keyman-secret-");
                     // Expose fixed protocol words, never upstream diagnostic text.

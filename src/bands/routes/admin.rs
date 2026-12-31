@@ -222,8 +222,10 @@ struct HermesMatrixConnectPayload<'a> {
 struct HermesMatrixConnectReceipt {
     ok: bool,
     converged: Option<bool>,
-    #[serde(rename = "firstMissingSignal", alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
     signal: Option<caduceus::Secret>,
 }
 
@@ -282,11 +284,7 @@ pub(super) async fn hermes_matrix_connect(
         }))).into_response();
     }
     let raw_signal = receipt.as_ref().and_then(|value| {
-        [value.first_missing_signal.as_ref(), value.signal.as_ref()]
-            .into_iter()
-            .flatten()
-            .map(caduceus::Secret::as_ref)
-            .find(|s| !s.is_empty() && *s != b"none")
+        value.first_missing_signal.resolve(&value.legacy_signal, value.signal.as_ref())
     });
     let (status, signal) = match raw_signal {
         Some(b"hermes-matrix-login-failed") => (
@@ -333,8 +331,10 @@ struct AdminPasswordReceipt {
     ok: bool,
     changed: Option<bool>,
     converged: Option<bool>,
-    #[serde(alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
 }
 
 pub(super) async fn admin_password_write(
@@ -383,7 +383,7 @@ pub(super) async fn admin_password_write(
     }
 
     // Project fixed words, not upstream diagnostics (which may echo input).
-    let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.as_ref()).map(caduceus::Secret::as_ref);
+    let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.resolve(&value.legacy_signal, None));
     if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
         || matches!(signal, Some(
             b"caduceus-administrative-pin-required"
@@ -414,8 +414,10 @@ struct AdminPinInput {
 struct AdminPinReceipt {
     ok: bool,
     code: Option<caduceus::Secret>,
-    #[serde(alias = "first_missing_signal")]
-    first_missing_signal: Option<caduceus::Secret>,
+    #[serde(default, rename = "first_missing_signal")]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
 }
 
 pub(super) async fn admin_pin_write(
@@ -481,9 +483,7 @@ pub(super) async fn admin_pin_write(
 
     // Project only fixed schema signal words; never echo upstream text or PIN bytes.
     let raw_signal = receipt.as_ref()
-        .and_then(|value| value.first_missing_signal.as_ref().or(value.code.as_ref()))
-        .map(caduceus::Secret::as_ref)
-        .filter(|s| !s.is_empty() && *s != b"none");
+        .and_then(|value| value.first_missing_signal.resolve(&value.legacy_signal, value.code.as_ref()));
     let (status, signal) = match raw_signal {
         Some(b"exousia-pin-wrong") => (StatusCode::UNAUTHORIZED, "exousia-pin-wrong"),
         Some(b"exousia-pin-new-required") => (StatusCode::BAD_REQUEST, "exousia-pin-new-required"),

@@ -76,9 +76,7 @@ pub(super) async fn proxy(
     let Ok(value) = serde_json::from_slice::<Value>(bytes.as_ref()) else {
         return refusal(StatusCode::BAD_GATEWAY, "sunshine-reply-invalid");
     };
-    let upstream_signal = ["firstMissingSignal", "first_missing_signal", "signal"]
-        .into_iter().filter_map(|key| value.get(key).and_then(Value::as_str))
-        .find(|word| !word.is_empty() && *word != "none");
+    let upstream_signal = caduceus::receipt_signal_with_diagnostic(&value, &["signal"]);
     let signal = match upstream_signal {
         Some("caduceus-administrative-pin-required" | "caduceus-administrative-pin-invalid"
             | "exousia-pin-required" | "exousia-pin-wrong" | "caduceus-attendance-not-current") => {

@@ -210,16 +210,61 @@ impl Reply {
     }
 }
 
-pub(crate) fn first_missing_signal(value: &Value) -> Option<&str> {
+fn first_missing_signal_field(value: &Value) -> Option<&Value> {
+    // Select by key presence before interpreting null, type, or sentinels.
     value.get("first_missing_signal").or_else(|| value.get("firstMissingSignal"))
-        .and_then(Value::as_str)
+}
+
+fn named_signal(signal: &str) -> bool {
+    !matches!(signal, "" | "none")
+}
+
+pub(crate) fn first_missing_signal(value: &Value) -> Option<&str> {
+    first_missing_signal_field(value)?.as_str().filter(|s| named_signal(s))
+}
+
+pub(crate) fn receipt_signal_with_diagnostic<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    let signal = first_missing_signal(value);
+    // An explicit canonical value supersedes the older diagnostic chain.
+    if value.get("first_missing_signal").is_some() {
+        return signal;
+    }
+    signal.or_else(|| keys.iter().filter_map(|key| value.get(key).and_then(Value::as_str))
+        .find(|s| named_signal(s)))
+}
+
+// Typed readers keep possibly sensitive signal strings in zeroizing buffers.
+// Missing and present-null must remain distinct until the spelling is selected.
+#[derive(Default)]
+pub(crate) enum SecretReceiptSignal {
+    #[default]
+    Missing,
+    Present(Option<Secret>),
+}
+
+impl<'de> serde::Deserialize<'de> for SecretReceiptSignal {
+    fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        serde::Deserialize::deserialize(input).map(Self::Present)
+    }
+}
+
+impl SecretReceiptSignal {
+    pub(crate) fn resolve<'a>(&'a self, legacy: &'a Self, diagnostic: Option<&'a Secret>) -> Option<&'a [u8]> {
+        let named = |value: &'a Secret| named_signal(value.as_str()).then(|| value.as_ref());
+        if let Self::Present(value) = self {
+            return value.as_ref().and_then(named);
+        }
+        let legacy_signal = match legacy {
+            Self::Present(value) => value.as_ref().and_then(named),
+            Self::Missing => None,
+        };
+        legacy_signal.or_else(|| diagnostic.and_then(named))
+    }
 }
 
 pub fn signal(value: &Value, fallback: &str) -> String {
-    value.as_str().filter(|s| !s.is_empty() && *s != "none")
-        .or_else(|| ["firstMissingSignal", "first_missing_signal", "signal", "error"]
-            .iter().filter_map(|key| value.get(key).and_then(Value::as_str))
-            .find(|s| !s.is_empty() && *s != "none"))
+    value.as_str().filter(|s| named_signal(s))
+        .or_else(|| receipt_signal_with_diagnostic(value, &["signal", "error"]))
         .unwrap_or(fallback).chars().take(160).collect()
 }
 
