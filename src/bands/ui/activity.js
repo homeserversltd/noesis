@@ -131,8 +131,8 @@
         : level ? `No matching entries at ${names[level]} (${level} of 5). Try All or change the recording detail.`
         : 'Try All to see other activity.';
       updateControls();
-    } catch (error) {
-      if (!current() || error.name === 'AbortError') return;
+    } catch {
+      if (!current() || controller.signal.aborted) return;
       find('summary').textContent = 'Activity could not be loaded. Refresh to try again.';
       rowsNode.replaceChildren(); support = []; total = 0; level = null;
       find('empty').hidden = true; find('table').hidden = true;
