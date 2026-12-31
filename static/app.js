@@ -1256,6 +1256,26 @@
     if (admin() && event.detail.scope === 'admin' && event.detail.id === 'updates') loadUpdateStatus();
   });
   let updateBusy = false;
+  const updateDiffDisclosure = 'details.ui-update-card__diff-disclosure';
+  const visibleWaitingFiles = () => [...updatesList.querySelectorAll(
+    '.ui-update-cards__list:not(.ui-update-cards__list--silenced) > .ui-update-cards__item[data-pending-config-file]:not([hidden]) [data-update-id]',
+  )];
+
+  function anchorUpdateYes(button, top) {
+    const offset = () => button.getBoundingClientRect().top - top;
+    const scroll = () => window.scrollBy({ top: offset(), behavior: 'instant' });
+    scroll();
+    const remainder = offset();
+    if (Math.abs(remainder) < 1) return;
+
+    // A shorter list can hit a page edge before the next Yes reaches the pointer.
+    // Give just this rendered frame the missing room; the next feed replaces it.
+    const frame = button.closest('.ui-update-cards');
+    const edge = remainder < 0 ? 'paddingBlockStart' : 'paddingBlockEnd';
+    frame.style[edge] = `${parseFloat(getComputedStyle(frame)[edge]) + Math.abs(remainder)}px`;
+    scroll();
+  }
+
   function updateFailureReason(status, receipt) {
     const signal = [receipt?.firstMissingSignal, receipt?.first_missing_signal, receipt?.signal, receipt?.error]
       .find(value => typeof value === 'string' && value.trim() && value.trim().toLowerCase() !== 'none');
@@ -1276,6 +1296,10 @@
     if (!admin() || updateBusy) return;
     const row = button.closest('[data-update-id]'), action = button.dataset.updateAction;
     if (!row || !['run', 'silence', 'unsilence'].includes(action)) return;
+    const acceptedId = row.dataset.updateId;
+    const advanceIndex = action === 'run' && row.querySelector(updateDiffDisclosure)?.open
+      ? visibleWaitingFiles().indexOf(row) : -1;
+    const anchorTop = advanceIndex >= 0 ? button.getBoundingClientRect().top : null;
     const targetPath = row.querySelector('.ui-update-card__path')?.textContent?.trim() || '';
     const rowButtons = [...row.querySelectorAll('[data-update-action]')];
     const status = row.querySelector('[data-update-feedback]');
@@ -1297,7 +1321,7 @@
     button.replaceChildren(spinner);
     if (status) status.textContent = pendingMessage;
     try {
-      response = await window.noesisFetchAttended(`/interactables/${encodeURIComponent(row.dataset.updateId)}/${action}`, () => ({
+      response = await window.noesisFetchAttended(`/interactables/${encodeURIComponent(acceptedId)}/${action}`, () => ({
         method:'POST', headers:actionHeaders(), body:'{}',
       }));
       const raw = await response.text();
@@ -1308,23 +1332,32 @@
       }
     } catch (error) { failure = updateFailureReason(error?.name === 'TimeoutError' ? 504 : response?.status); }
     finally {
-      updateBusy = false;
       button.removeAttribute('aria-busy');
       button.textContent = label;
       rowButtons.forEach(control => { control.disabled = false; });
-      if (admin() && attempt === adminAttempt) {
-        await loadUpdateStatus().status;
+      try {
         if (admin() && attempt === adminAttempt) {
+          await loadUpdateStatus().status;
+          if (!admin() || attempt !== adminAttempt) return;
           if (failure) {
-            const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === row.dataset.updateId);
+            const replacement = [...updatesList.querySelectorAll('[data-update-id]')].find(item => item.dataset.updateId === acceptedId);
             (replacement?.querySelector('[data-update-feedback]') ?? updateFeedback).textContent = failure;
             window.showNoesisToast(failure, 'error');
           } else {
             if (!updateWatch) updateFeedback.textContent = confirmation;
             window.showNoesisToast(confirmation, 'success');
+            if (advanceIndex >= 0 && updatesActive() &&
+                !updatesList.querySelector(`[data-update-id="${CSS.escape(acceptedId)}"]`)) {
+              const remaining = visibleWaitingFiles();
+              const next = remaining[Math.min(advanceIndex, remaining.length - 1)];
+              const diff = next?.querySelector(updateDiffDisclosure);
+              if (diff) diff.open = true; // The native toggle refreshes the toolbar.
+              const yes = next?.querySelector('button[data-update-action="run"]');
+              if (yes) anchorUpdateYes(yes, anchorTop);
+            }
           }
         }
-      }
+      } finally { updateBusy = false; }
     }
   }
   function selectTab(id) {
