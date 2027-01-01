@@ -1518,13 +1518,7 @@
     const isAuthRefusal = firstResponse.status === 401 || firstResponse.status === 403;
     const receipt = isAuthRefusal ? await firstResponse.clone().json().catch(() => null) : null;
     const signalledLapse = window.noesisIsAttendanceLapsed(firstResponse.status, receipt);
-    const path = new URL(url, location.href).pathname;
-    const hasSignal = value => value !== undefined && value !== null && value !== '';
-    const htmlVaultRefusal = path === '/secrets/vault-auto-unlock' &&
-      isAuthRefusal &&
-      firstResponse.headers.get('content-type')?.toLowerCase().startsWith('text/html') &&
-      !hasSignal(receipt?.signal) && !hasSignal(receipt?.first_missing_signal);
-    if (!signalledLapse && !htmlVaultRefusal) return firstResponse;
+    if (!signalledLapse) return firstResponse;
     // A late refusal from an older attempt must not invalidate attendance another caller just refreshed.
     const stillCurrent = requestGeneration === attendanceGeneration && requestAttendance === attendance;
     if (!stillCurrent) {

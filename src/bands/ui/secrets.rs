@@ -1,12 +1,10 @@
 use xenia_kit::composite::EmptyState;
-use xenia_kit::present::{Text, TextKind};
 use xenia_kit::Render;
 use crate::living::Document;
 use maud::{html, Markup};
-use xenia_kit::ux::{Dialog, DialogId, DialogSize, Input};
+use xenia_kit::ux::{ButtonTone, Dialog, DialogId, DialogSize, Input, LinkButton, Size};
 use xenia_kit::keys_modal::{
     YourKeysBody, KeyEntry, KeyEntryState, KeyFormKind, KeyFormTarget, KeyDeleteAction,
-    VaultAutoUnlockSection, VaultAutoUnlockState,
 };
 use super::{modal_seats, data, marker};
 
@@ -25,13 +23,13 @@ pub(super) fn secrets_dialog() -> Markup {
     dialog.render()
 }
 
-pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState, message: Option<&str>, error: bool) -> Markup {
+pub fn render_your_keys_body(state: &Document) -> Markup {
     let secret_kind = |minlength, maxlength| KeyFormKind::SecretValue {
         value_name: "value".into(), value_label: "New Key Value".into(),
         verify_label: "Verify New Key Value".into(), minlength, maxlength,
     };
     let mut entries = Vec::new();
-    let (mut has_forge, mut has_woodpecker) = (false, false);
+    let mut has_forge = false;
     for (index, entry) in state.secrets.builtin.iter().enumerate() {
         let Some(name) = entry.display.name.as_deref() else { continue };
         let posture = match entry.posture.as_deref() {
@@ -41,7 +39,6 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
                     "Connected", "Set · Unreachable"))
             }
             Some("woodpecker") => {
-                has_woodpecker = true;
                 Some((state.woodpecker.token_present, state.woodpecker.unit_active, &state.woodpecker.summary,
                     "Set · Running locally", "Set · Not running"))
             }
@@ -129,18 +126,8 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
             seats: vec![data("data-keys-kind", "add".into())], ..Default::default() },
         delete: None, tile_seats: vec![],
     };
-    let target = |enabled: &str| KeyFormTarget {
-        action: Some("/secrets/vault-auto-unlock".into()),
-        seats: vec![data("data-vault-auto-unlock", enabled.into())],
-        ..Default::default()
-    };
-    let vault_auto_unlock = VaultAutoUnlockSection {
-        state: vault_state, enable_form: Some(target("enable")), disable_form: Some(target("disable")),
-        password_field: "passphrase".into(), password_label: "Current Vault Password".into(),
-        ..Default::default()
-    };
-    let body = YourKeysBody { blurb: "Save keys and passwords in this HomeSI’s encrypted vault so your apps and services can connect. Saved values are never shown back to you.".into(),
-        status_message: message.map(str::to_owned), status_error: error, vault_auto_unlock: Some(vault_auto_unlock),
+    let body = YourKeysBody { blurb: "Store keys and passwords for your apps and services in this HomeSI’s encrypted vault without displaying the saved values.".into(),
+        vault_auto_unlock: None,
         entries, add_entry: Some(add), ..Default::default() };
     html! {
         div data-keys-modal-body {
@@ -151,23 +138,12 @@ pub fn render_your_keys_body(state: &Document, vault_state: VaultAutoUnlockState
                     ..Default::default()
                 })
             }
-            @if has_forge {
-                (Text { kind: TextKind::Paragraph, content: html! {
-                    "Hermes needs a Forgejo token to create and update custom tabs on your HomeServer. Once you save it with your Admin PIN, Hermes can build and update tabs without asking for your PIN. Sign in at "
-                    a href="https://git.home.arpa" target="_blank" rel="noopener noreferrer" { "git.home.arpa" }
-                    " as owner using your HomeServer’s Appliance Skeleton Key (not this HomeSI’s). In Settings → Applications, create a token with Read and Write access for repository and user (write:repository and write:user). Save it under Your HomeServer’s Forgejo token below. "
-                    a href="/manual/services/your-own-tab/" target="_blank" rel="noopener noreferrer" { "Custom tab guide ↗" }
-                } })
-            }
-            @if has_woodpecker {
-                (Text { kind: TextKind::Paragraph, content: html! {
-                    (Text { kind: TextKind::Strong, content: html! { "Optional" } })
-                    " — your HomeServer already builds custom tabs automatically. To lend extra build power from this HomeSI, sign in at "
-                    a href="https://ci.home.arpa" target="_blank" rel="noopener noreferrer" { "ci.home.arpa" }
-                    " with your HomeServer’s Appliance Skeleton Key. In Admin Settings → Agents, get the separate agent token (not your Forgejo token) and save it under Woodpecker agent token below."
-                } })
-            }
             (body)
+            @if has_forge {
+                (LinkButton { size: Some(Size::Small), tone: Some(ButtonTone::Secondary),
+                    target: Some("_blank".into()), rel: Some("noopener noreferrer".into()),
+                    ..LinkButton::new("/manual/services/your-own-tab/", "Custom tab guide ↗") })
+            }
         }
     }
 }

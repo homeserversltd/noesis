@@ -59,23 +59,23 @@
   function messageFor(signal) {
     switch (signal) {
       case 'exousia-pin-wrong':
-        return 'Current Admin PIN is incorrect.';
+        return 'Current PIN is incorrect.';
       case 'exousia-pin-required':
-        return 'Please enter your current Admin PIN.';
+        return 'Please enter your current PIN.';
       case 'exousia-pin-new-required':
-        return 'Please enter a new Admin PIN.';
+        return 'Please enter a new Appliance PIN.';
       case 'caduceus-attendance-not-current':
       case 'caduceus-attendance-document-incarnation-mismatch':
       case 'noesis-admin-attendance-required':
-        return 'Your Admin session expired. Please enter your current Admin PIN again.';
+        return 'Your Admin Mode session expired. Please enter your current PIN again.';
       case 'exousia-pin-not-yet-provisioned':
-        return 'No Admin PIN is set on this HomeSI yet.';
+        return 'No Appliance PIN is set on this HomeSI yet.';
       case 'exousia-config-unreadable':
       case 'caduceus-attendance-unavailable':
       case 'caduceus-attendance-change-failed':
       case 'caduceus-blocking-task-join-failed':
       case 'admin-pin-unavailable':
-        return 'Could not save the new Admin PIN. Please try again.';
+        return 'Could not save the new Appliance PIN. Please try again.';
       default:
         return 'Could not confirm the PIN change. Check which PIN works before retrying.';
     }
@@ -98,6 +98,7 @@
   });
 
   dismiss.forEach(button => button.addEventListener('click', close));
+  dialog.addEventListener('cancel', clearPins);
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     clearPins();
@@ -121,7 +122,7 @@
     let requestBody = '';
     try {
       setSaving(true);
-      feedback.textContent = 'Updating Admin PIN…';
+      feedback.textContent = 'Updating Appliance PIN…';
       requestBody = JSON.stringify({currentPin: current.value, newPin: next.value});
       // Clear DOM fields immediately after serializing while keeping requestBody for a single lapse retry.
       clearPins();
@@ -144,7 +145,7 @@
       const value = await response.json().catch(() => null);
       if (!stillOpen()) return;
       if (response.ok && value?.ok === true) {
-        feedback.textContent = 'Admin PIN updated.';
+        feedback.textContent = 'Appliance PIN updated.';
         window.showNoesisToast(feedback.textContent, 'success');
       } else {
         const signal = value?.first_missing_signal || value?.signal || '';

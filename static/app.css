@@ -173,7 +173,7 @@ body:has(dialog:modal) { overflow: hidden; }
   padding-block-end: var(--theme-spacing-sm);
   border-block-end: 1px solid var(--border);
 }
-.noesis-admin-power-actions, .noesis-admin-pills {
+.noesis-admin-power-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

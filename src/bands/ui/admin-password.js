@@ -16,8 +16,6 @@
   const attendance = () => window.noesisAttendanceHeaders();
   let saving = false;
 
-  // The pinned kit renders its existing-password field with autocomplete off.
-  old.autocomplete = 'current-password';
   opener.setAttribute('aria-haspopup', 'dialog');
   opener.setAttribute('aria-controls', dialog.id);
 
@@ -53,6 +51,7 @@
     old.focus();
   });
   dismiss.forEach(button => button.addEventListener('click', close));
+  dialog.addEventListener('cancel', clearPasswords);
   dialog.addEventListener('close', () => {
     if (dialog.open) return;
     clearPasswords();
@@ -76,8 +75,9 @@
     let requestBody = '';
     try {
       setSaving(true);
-      feedback.textContent = 'Updating admin password…';
+      feedback.textContent = 'Updating Owner Password…';
       requestBody = JSON.stringify({old_password:old.value, new_password:next.value});
+      clearPasswords();
       const response = await window.noesisFetchAttended('/admin-password', () => {
         const freshAttendance = attendance();
         if (freshAttendance === null) throw new Error('admin ended');
@@ -87,7 +87,7 @@
       const value = await response.json();
       if (!stillOpen()) return;
       if (response.ok && value?.ok === true && value.converged !== false) {
-        feedback.textContent = value.changed === false ? 'Admin password was not changed.' : 'Admin password updated.';
+        feedback.textContent = value.changed === false ? 'Owner Password was not changed.' : 'Owner Password updated.';
         window.showNoesisToast(feedback.textContent, value.changed === false ? 'info' : 'success');
       } else {
         feedback.textContent = unconfirmed;

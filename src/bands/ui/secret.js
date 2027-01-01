@@ -9,7 +9,6 @@
   const {attendedPost, setLoading} = window.noesisClient;
   const attendanceFailure = 'Your Admin Mode session could not be renewed. Try again.';
   const changeUnconfirmed = 'The change could not be confirmed. Please try again.';
-  const autoUnlockUnconfirmed = 'The auto-unlock change could not be confirmed. Please try again.';
   const keyRefusals = new Map([
     ['keyman-secret-name-invalid', 'Use 1 to 64 letters, numbers, or underscores for the key name.'],
     ['keyman-secret-about-invalid', 'Check the key description and try again.'],
@@ -98,63 +97,6 @@
   modal.addEventListener('submit', async event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
-    if (form.matches('form[data-vault-auto-unlock]')) {
-      event.preventDefault();
-      const disable = form.dataset.vaultAutoUnlock === 'disable';
-      const input = disable ? form.elements.namedItem('passphrase') : null;
-      let passphrase = input instanceof HTMLInputElement ? input.value : '';
-      if (input instanceof HTMLInputElement) input.value = '';
-      if (!modal.open || busy) { passphrase = ''; return; }
-      const turn = generation;
-      const body = disable ? { enabled: false, passphrase } : { enabled: true };
-      passphrase = '';
-      busy = true;
-      const submit = submitButton(form);
-      setLoading(submit, true);
-      feedback.textContent = 'Saving…';
-      try {
-        const response = await attendedPost(form.getAttribute('action'), body);
-        const isHtml = (response.headers.get('content-type') || '').toLowerCase().includes('text/html');
-        const html = isHtml ? await response.text() : null;
-        const receipt = isHtml ? null : await response.json().catch(() => null);
-        if (turn !== generation || !modal.open) return;
-        if (attendanceLapsed(response, receipt)) {
-          feedback.textContent = attendanceFailure;
-          window.showNoesisToast(feedback.textContent, 'error');
-          return;
-        }
-        if (isHtml) {
-          const fragment = document.createElement('template');
-          fragment.innerHTML = html;
-          const root = fragment.content.firstElementChild;
-          if (fragment.content.childElementCount === 1 && root?.matches('[data-keys-modal-root], [data-keys-modal-body]')) {
-            const status = root.querySelector(response.ok ? '.ui-keys-status:not(.ui-keys-status--error)' : '.ui-keys-status--error');
-            const message = status?.textContent.trim();
-            slot.replaceChildren(root);
-            upgradeNamedAboutInputs();
-            feedback.textContent = '';
-            window.showNoesisToast(message || (response.ok
-              ? (disable ? 'Vault auto-unlock turned off.' : 'Vault auto-unlock turned on.')
-              : autoUnlockUnconfirmed), response.ok ? 'success' : 'error');
-            return;
-          }
-        }
-        feedback.textContent = autoUnlockUnconfirmed;
-        window.showNoesisToast(feedback.textContent, 'error');
-      } catch (_) {
-        if (turn === generation && modal.open) {
-          feedback.textContent = 'The box could not confirm the auto-unlock change.';
-          window.showNoesisToast(feedback.textContent, 'error');
-        }
-      } finally {
-        passphrase = '';
-        if (input instanceof HTMLInputElement) input.value = '';
-        busy = false;
-        setLoading(submit, false);
-        document.dispatchEvent(new Event('noesis:refresh'));
-      }
-      return;
-    }
     const isKey = form.matches('form[data-keys-modal-form]');
     const isDelete = form.matches('.ui-keys-danger-zone form[data-confirm]');
     if (!isKey && !isDelete) return;
@@ -273,4 +215,138 @@
       document.dispatchEvent(new Event('noesis:refresh'));
     }
   });
+})();
+
+(() => {
+  'use strict';
+  const toggle = document.querySelector('[data-vault-auto-unlock-switch]');
+  const status = document.querySelector('[data-vault-status]');
+  const feedback = document.querySelector('[data-vault-auto-unlock-feedback]');
+  const dialog = document.querySelector('#noesis-vault-auto-unlock');
+  const form = dialog.querySelector('form');
+  const input = form.elements.namedItem('passphrase');
+  const confirm = form.querySelector('[data-vault-auto-unlock-confirm]');
+  const panel = toggle.closest('[data-tab-panel]');
+  const pane = panel.closest('[data-pane-panel]');
+  const app = pane.closest('.app');
+  const path = form.getAttribute('action');
+  const {attendedPost, disableSwitch} = window.noesisClient;
+  let active = false, epoch = 0, saving = false, vault = null;
+
+  function render() {
+    const mounted = vault?.mounted;
+    const enabled = vault?.auto_decrypt_enabled;
+    status.textContent = mounted === true ? 'Vault Unlocked'
+      : mounted === false ? 'Vault Locked' : 'Vault Status Unavailable';
+    toggle.checked = enabled === true;
+    disableSwitch(toggle, !active || saving || mounted !== true || typeof enabled !== 'boolean');
+  }
+
+  async function readStatus() {
+    try {
+      const response = await fetch('/vault/status', {cache: 'no-store'});
+      const receipt = await response.json();
+      return response.ok && receipt?.ok === true ? receipt.vault : null;
+    } catch (_) { return null; }
+  }
+
+  async function refresh() {
+    if (!active || saving) return;
+    const turn = epoch;
+    const current = await readStatus();
+    if (turn !== epoch || !active || saving) return;
+    vault = current;
+    render();
+    feedback.textContent = vault?.mounted === true && typeof vault.auto_decrypt_enabled !== 'boolean'
+      ? 'The auto-unlock setting is unavailable.' : '';
+  }
+
+  function clearPassword() {
+    input.value = '';
+    confirm.disabled = true;
+  }
+
+  function dismiss() {
+    clearPassword();
+    if (dialog.open) dialog.close();
+    window.CrownModalDismiss?.reset(dialog);
+  }
+
+  function setActive(visible) {
+    if (active === visible) return;
+    active = visible;
+    ++epoch;
+    vault = null;
+    feedback.textContent = '';
+    if (!active) dismiss();
+    render();
+    if (active) void refresh();
+  }
+
+  function syncPane() {
+    setActive(app.dataset.adminMode === 'true' && pane.classList.contains('active') && panel.classList.contains('active'));
+  }
+
+  const refusals = new Map([
+    ['vault-auto-decrypt-passphrase-required', 'Enter the current vault password to turn off auto-unlock.'],
+    ['vault-auto-decrypt-passphrase-invalid', 'The current vault password was not accepted.'],
+    ['vault-must-be-mounted', 'Unlock the vault before changing auto-unlock.'],
+  ]);
+  async function save(payload) {
+    const requested = payload.enabled;
+    const turn = ++epoch;
+    saving = true;
+    dismiss();
+    render();
+    feedback.textContent = 'Saving…';
+    const unavailable = 'The auto-unlock change could not be confirmed.';
+    let message = unavailable, confirmed = false, current;
+    try {
+      const response = await attendedPost(path, payload, {redirect: 'error'});
+      const receipt = await response.json();
+      current = receipt?.vault;
+      confirmed = response.ok && receipt?.ok === true && current?.mounted === true && current.auto_decrypt_enabled === requested;
+      if (confirmed) message = requested ? 'Vault auto-unlock is on.' : 'Vault auto-unlock is off.';
+      else if (window.noesisIsAttendanceLapsed(response.status, receipt)) {
+        message = 'Your Admin Mode session could not be renewed. Try again.';
+      } else message = refusals.get(receipt?.first_missing_signal) || unavailable;
+    } catch (_) { /* A readback can still establish the current setting. */ }
+    if (!current && turn === epoch) current = await readStatus();
+    saving = false;
+    if (!active) return;
+    if (turn !== epoch) { void refresh(); return; }
+    vault = current;
+    render();
+    feedback.textContent = message;
+    window.showNoesisToast(message, confirmed ? 'success' : 'error');
+  }
+
+  toggle.addEventListener('change', () => {
+    const requested = toggle.checked;
+    render(); // Keep the observed state, including while an OFF confirmation is open.
+    if (toggle.disabled || dialog.open || requested === toggle.checked) return;
+    if (requested) void save({enabled: true});
+    else {
+      clearPassword();
+      dialog.showModal();
+      input.focus();
+    }
+  });
+  input.addEventListener('input', () => { confirm.disabled = !input.value; });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    let passphrase = input.value;
+    clearPassword();
+    if (dialog.open && !toggle.disabled && toggle.checked && passphrase) {
+      void save({enabled: false, passphrase});
+    }
+    passphrase = '';
+  });
+  dialog.querySelectorAll('[data-modal-dismiss]').forEach(button => button.addEventListener('click', dismiss));
+  dialog.addEventListener('cancel', event => { event.preventDefault(); dismiss(); });
+  dialog.addEventListener('close', () => { if (!dialog.open) clearPassword(); });
+  for (const name of ['noesis:admin-enter', 'noesis:admin-exit', 'noesis:pane', 'noesis:subtab']) {
+    document.addEventListener(name, syncPane);
+  }
+  window.addEventListener('pagehide', () => setActive(false));
 })();

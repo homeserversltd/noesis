@@ -54,31 +54,46 @@ fn secret_refusal(status: StatusCode, signal: &str) -> Response {
 }
 
 pub(super) async fn your_keys_body(State(machine): State<Arc<Machine>>) -> Response {
-    keys_body_response(&machine, StatusCode::OK, None, false).await
-}
-
-async fn keys_body_response(machine: &Machine, status: StatusCode, message: Option<&str>, error: bool) -> Response {
-    let (secrets, gate, (), ()) = tokio::join!(
-        machine.refresh_secrets(), machine.client.post_read(caduceus::GATE_STATUS, None),
+    let (secrets, (), ()) = tokio::join!(
+        machine.refresh_secrets(),
         machine.refresh_forge_now(), machine.refresh_woodpecker_now(),
     );
     if secrets.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, [(header::CACHE_CONTROL, "no-store")], "Keys are unavailable.").into_response();
     }
-    use xenia_kit::keys_modal::VaultAutoUnlockState;
-    let gate = gate.ok()
-        .filter(|gate| gate.get("ok").and_then(Value::as_bool) == Some(true));
-    let vault_state = match gate.as_ref().and_then(|gate| gate.pointer("/vault/mounted")).and_then(Value::as_bool) {
-        Some(false) => VaultAutoUnlockState::Unmounted,
-        Some(true) => match gate.as_ref().and_then(|gate| gate.pointer("/vault/auto_decrypt_enabled")).and_then(Value::as_bool) {
-            Some(true) => VaultAutoUnlockState::Enabled,
-            Some(false) => VaultAutoUnlockState::Disabled,
-            None => VaultAutoUnlockState::Unavailable,
-        },
-        None => VaultAutoUnlockState::Unavailable,
-    };
     let document = machine.snapshot();
-    (status, [(header::CACHE_CONTROL, "no-store")], ui::render_your_keys_body(&document, vault_state, message, error)).into_response()
+    ([(header::CACHE_CONTROL, "no-store")], ui::render_your_keys_body(&document)).into_response()
+}
+
+#[derive(Default, serde::Serialize)]
+struct VaultStatus {
+    mounted: Option<bool>,
+    auto_decrypt_enabled: Option<bool>,
+}
+
+async fn read_vault_status(machine: &Machine) -> VaultStatus {
+    let Ok(gate) = machine.client.post_read(caduceus::GATE_STATUS, None).await else {
+        return VaultStatus::default();
+    };
+    if gate.get("ok").and_then(Value::as_bool) != Some(true) { return VaultStatus::default(); }
+    VaultStatus {
+        mounted: gate.pointer("/vault/mounted").and_then(Value::as_bool),
+        auto_decrypt_enabled: gate.pointer("/vault/auto_decrypt_enabled").and_then(Value::as_bool),
+    }
+}
+
+fn vault_response(status: StatusCode, vault: VaultStatus, signal: Option<&str>) -> Response {
+    (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "ok": signal.is_none(), "vault": vault, "first_missing_signal": signal,
+    }))).into_response()
+}
+
+pub(super) async fn vault_auto_unlock_status(State(machine): State<Arc<Machine>>) -> Response {
+    let vault = read_vault_status(&machine).await;
+    if vault.mounted.is_none() {
+        return vault_response(StatusCode::SERVICE_UNAVAILABLE, vault, Some("caduceus-gate-unavailable"));
+    }
+    vault_response(StatusCode::OK, vault, None)
 }
 
 #[derive(serde::Deserialize)]
@@ -98,13 +113,16 @@ struct VaultAutoUnlockOutcome {
 
 pub(super) async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) {
-        return keys_body_response(&machine, StatusCode::FORBIDDEN, Some("Enter Admin Mode and try again."), true).await;
+        return super::common::action_receipt(StatusCode::FORBIDDEN, Some("noesis-same-origin-action-required"));
     }
     let input = serde_json::from_slice::<VaultAutoUnlockInput>(&body);
     drop(body);
     let Ok(input) = input else {
-        return keys_body_response(&machine, StatusCode::BAD_REQUEST, Some("The auto-unlock request was invalid."), true).await;
+        return super::common::action_receipt(StatusCode::BAD_REQUEST, Some("noesis-vault-auto-unlock-invalid"));
     };
+    if !input.enabled && input.passphrase.as_ref().is_none_or(|value| value.0.is_empty()) {
+        return super::common::action_receipt(StatusCode::BAD_REQUEST, Some("vault-auto-decrypt-passphrase-required"));
+    }
     // The secret buffer is owned and zeroed when the HTTP request completes.
     let enabled = input.enabled;
     let mut payload = caduceus::Secret(Vec::with_capacity(input.passphrase.as_ref().map_or(64, |value| value.0.len().saturating_mul(6).saturating_add(64))));
@@ -117,11 +135,11 @@ pub(super) async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, heade
         serde_json::to_writer(&mut payload.0, &Disable { enabled: false, passphrase })
     };
     if serialized.is_err() {
-        return keys_body_response(&machine, StatusCode::BAD_REQUEST, Some("The auto-unlock request was invalid."), true).await;
+        return super::common::action_receipt(StatusCode::BAD_REQUEST, Some("noesis-vault-auto-unlock-invalid"));
     }
-    let reply = machine.client.post_secret(caduceus::VAULT_AUTO_UNLOCK, payload, &headers).await;
     drop(input);
-    let (status, message, error) = match reply {
+    let reply = machine.client.post_secret(caduceus::VAULT_AUTO_UNLOCK, payload, &headers).await;
+    let (status, signal) = match reply {
         Ok(reply) => {
             let bytes = caduceus::Secret(reply.bytes);
             let receipt = serde_json::from_slice::<VaultAutoUnlockOutcome>(bytes.as_ref()).ok();
@@ -129,32 +147,31 @@ pub(super) async fn vault_auto_unlock(State(machine): State<Arc<Machine>>, heade
                 value.ok == Some(true) && value.success == Some(true) && value.converged != Some(false)
             });
             if ok {
-                let confirmed = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok().is_some_and(|gate| {
-                    gate.get("ok").and_then(Value::as_bool) == Some(true)
-                        && gate.pointer("/vault/mounted").and_then(Value::as_bool) == Some(true)
-                        && gate.pointer("/vault/auto_decrypt_enabled").and_then(Value::as_bool) == Some(enabled)
-                });
-                if confirmed {
-                    (StatusCode::OK, if enabled { "Vault auto-unlock enabled." } else { "Vault auto-unlock disabled." }, false)
-                } else {
-                    (StatusCode::SERVICE_UNAVAILABLE, "The auto-unlock change could not be confirmed.", true)
-                }
+                (StatusCode::OK, None)
             } else {
                 let signal = receipt.as_ref().and_then(|value| value.first_missing_signal.resolve(None));
-                let message = match signal {
-                    Some(b"vault-auto-decrypt-passphrase-required") => "Enter the current vault password to disable auto-unlock.",
-                    Some(b"vault-auto-decrypt-passphrase-invalid") => "The current vault password was not accepted.",
-                    Some(b"vault-must-be-mounted") => "Mount the vault before changing auto-unlock.",
-                    _ if reply.status == StatusCode::UNAUTHORIZED || reply.status == StatusCode::FORBIDDEN => "Enter Admin Mode and try again.",
-                    _ => "The auto-unlock change could not be confirmed.",
+                let projected = match signal {
+                    Some(b"vault-auto-decrypt-passphrase-required") => "vault-auto-decrypt-passphrase-required",
+                    Some(b"vault-auto-decrypt-passphrase-invalid") => "vault-auto-decrypt-passphrase-invalid",
+                    Some(b"vault-must-be-mounted") => "vault-must-be-mounted",
+                    Some(b"exousia-pin-required") => "exousia-pin-required",
+                    Some(b"caduceus-attendance-not-current") => "caduceus-attendance-not-current",
+                    Some(b"noesis-admin-attendance-required") => "noesis-admin-attendance-required",
+                    Some(b"caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
+                    Some(b"caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+                    _ => "noesis-vault-auto-unlock-unconfirmed",
                 };
                 let status = if reply.status.is_client_error() || reply.status.is_server_error() { reply.status } else { StatusCode::BAD_GATEWAY };
-                (status, message, true)
+                (status, Some(projected))
             }
         }
-        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, "The box could not confirm the auto-unlock change.", true),
+        Err(_) => (StatusCode::SERVICE_UNAVAILABLE, Some("noesis-vault-auto-unlock-unconfirmed")),
     };
-    keys_body_response(&machine, status, Some(message), error).await
+    let vault = read_vault_status(&machine).await;
+    if signal.is_none() && (vault.mounted != Some(true) || vault.auto_decrypt_enabled != Some(enabled)) {
+        return vault_response(StatusCode::SERVICE_UNAVAILABLE, vault, Some("noesis-vault-auto-unlock-unconfirmed"));
+    }
+    vault_response(status, vault, signal)
 }
 
 pub(super) async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(name): Path<String>, headers: HeaderMap, body: Bytes) -> Response {

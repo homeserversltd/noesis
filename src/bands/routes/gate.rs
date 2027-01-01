@@ -41,7 +41,7 @@ pub(super) async fn admin_entry(State(machine): State<Arc<Machine>>) -> Response
 pub(super) async fn stage_guard(State(machine): State<Arc<Machine>>, request: Request, next: Next) -> Response {
     let path = request.uri().path();
     if path.starts_with("/static/") || (request.method() == Method::GET
-        && (matches!(path, "/" | "/stage" | "/health" | "/api/themes" | "/favicon.ico")
+        && (matches!(path, "/" | "/stage" | "/vault/status" | "/health" | "/api/themes" | "/favicon.ico")
             || path.starts_with("/api/portals/images/") || path.starts_with("/explain/")))
         || (request.method() == Method::POST && path == VAULT_UNLOCK_PATH) {
         return next.run(request).await;

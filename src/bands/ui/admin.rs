@@ -6,7 +6,8 @@ use xenia_kit::ux::{
     Form, Input, Select, Size,
 };
 use xenia_kit::composite::{
-    EmptyState, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats,
+    CollapsibleBubble, EmptyState, ExplainedActionList, ExplainedActionRow, ExplainedActionRowSeats,
+    StatTile, StatTileSeats,
     StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, BubbleCard,
     InlineControlRow, ManagedRow, ManagedRowSeats, ManagedRows,
 };
@@ -63,6 +64,51 @@ fn system_tile(title: &str, glyph: &str, path: &str, meter: Option<&Meter>, gpu:
     };
     if meter.and_then(|m| m.width).is_none() { tile.seats.meter.push(data("data-initial-hidden", "true".into())); }
     tile
+}
+
+fn credential_sections() -> Markup {
+    let action = |title: &str, description: &str, label: &str, wrapper, dialog| ExplainedActionRow {
+        title: title.into(), description: description.into(),
+        seats: ExplainedActionRowSeats { control: vec![marker(wrapper)], ..Default::default() },
+        control: Some(Button { button_type: true, tone: Some(ButtonTone::Secondary),
+            crown_dialog_open: dialog, ..Button::new(label) }.render()),
+        ..Default::default()
+    };
+    let actions = |rows| ExplainedActionList { rows, ..Default::default() };
+    let switch = |label: &str, description: &str, hook| Switch {
+        label: label.into(), description: Some(description.into()), disabled: true,
+        seats: vec![marker(hook)], ..Default::default()
+    };
+    let sign_in = BubbleCard {
+        title: "Sign-in & Access".into(), body: html! {
+            (actions(vec![
+                action("Owner Password", "Change the password you use to sign in as owner.", "Change…", "data-admin-password-open", Some(admin_password_dialog_id())),
+                action("Appliance PIN", "Change the PIN used to confirm admin actions.", "Change…", "data-admin-pin-change-open", Some(change_admin_pin_dialog_id())),
+            ]))
+            (switch("Require Appliance PIN", "Ask for your PIN before sensitive settings changes.", "data-pin-switch"))
+            p class="noesis-admin-feedback" data-pin-feedback role="status" {}
+        }, ..Default::default()
+    };
+    let vault = BubbleCard {
+        title: "Encrypted Vault".into(), body: html! {
+            (actions(vec![ExplainedActionRow {
+                title: "Vault status".into(), description: "Vault Status Unavailable".into(),
+                seats: ExplainedActionRowSeats { description: vec![marker("data-vault-status")], ..Default::default() },
+                ..Default::default()
+            }]))
+            (switch("Auto-unlock vault on boot", "Open the vault automatically when this HomeSI starts.", "data-vault-auto-unlock-switch"))
+            p class="noesis-admin-feedback" data-vault-auto-unlock-feedback role="status" {}
+            (actions(vec![action("Your Keys", "Manage saved keys and passwords for your apps and services.", "Manage…", "data-secrets-open", None)]))
+        }, ..Default::default()
+    };
+    let advanced = CollapsibleBubble {
+        title: "Advanced".into(), open: false, body: html! {
+            (switch("Skip password for admin commands", "Run sudo commands without entering the Owner Password.", "data-sudo-switch"))
+            p class="noesis-admin-feedback" data-sudo-feedback role="status" {}
+            (actions(vec![action("Git Identity", "Choose the name and email used when saving changes with Git.", "Change…", "data-git-identity-open", None)]))
+        }, ..Default::default()
+    };
+    html! { (sign_in) (vault) (advanced) }
 }
 
 pub(super) fn admin_tabs(state: &Document) -> SubTabs {
@@ -124,27 +170,7 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                         }
 
                     }
-                    div class="noesis-admin-section" data-admin-section="secrets" aria-labelledby="admin-secrets-title" {
-                        div class="noesis-place-label ui-pane-frame__head" { span id="admin-secrets-title" { "Secrets & Access" } }
-                        div class="noesis-admin-pills" {
-                            div class="noesis-secrets-action" data-secrets-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Your Keys") }) }
-                            div data-admin-password-open {
-                                (Button { tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(admin_password_dialog_id()), ..Button::new("Admin Password") })
-                            }
-                            div data-admin-pin-change-open {
-                                (Button { button_type: true, tone: Some(ButtonTone::Secondary), crown_dialog_open: Some(change_admin_pin_dialog_id()), ..Button::new("Change Admin PIN") })
-                            }
-                            div class="noesis-git-identity-action" data-git-identity-open { (Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker("data-admin-only")], ..Button::new("Git Identity") }) }
-                        }
-                        div {
-                            (Switch { label: "Require PIN".into(), description: Some("Ask for the household PIN before opening Admin and for protected actions.".into()), disabled: true, seats: vec![marker("data-pin-switch")], ..Default::default() })
-                            p class="noesis-admin-feedback" data-pin-feedback role="status" aria-live="polite" {}
-                        }
-                        div {
-                            (Switch { label: "Passwordless sudo".into(), description: Some("Allow sudo on the owner account without entering your account password.".into()), disabled: true, seats: vec![marker("data-sudo-switch")], ..Default::default() })
-                            p class="noesis-admin-feedback" data-sudo-feedback role="status" aria-live="polite" {}
-                        }
-                    }
+                    (credential_sections())
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-connections-title" { "Connections" } }
                         div class="noesis-admin-connections-row" {
@@ -171,7 +197,7 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
 }
 
 fn activity_pane() -> Markup {
-    use xenia_kit::composite::{CollapsibleBubble, PaneFrame};
+    use xenia_kit::composite::PaneFrame;
     use xenia_kit::ux::{Cell, Table, Toast, ToastKind};
     let button = |title: &str, seat| Button { button_type: true, tone: Some(ButtonTone::Secondary), seats: vec![marker(seat)], ..Button::new(title) };
     let detail = CollapsibleBubble { title: "Technical details".into(), body: html! {
@@ -230,33 +256,30 @@ fn admin_password_dialog_id() -> DialogId {
     DialogId::new("noesis-admin-password").expect("static dialog id")
 }
 
+fn password_input(label: &str, name: &str, autocomplete: &str, maxlength: Option<usize>) -> Input {
+    Input { label: Some(label.into()), name: Some(name.into()), kind: Some("password".into()),
+        autocomplete: Some(autocomplete.into()), required: true, maxlength, ..Default::default() }
+}
+
 pub(super) fn admin_password_dialog() -> Markup {
-    let row = |label: &str, name: &str, new_password| SettingRow {
-        label: label.into(),
-        field: Some(SettingField { name: name.into(), new_password, ..Default::default() }),
-        ..Default::default()
-    };
-    let mut confirm = row("Confirm New Password", "confirm_password", true);
-    confirm.seats = SettingRowSeats {
-        status: vec![marker("data-admin-password-match")],
-        feedback: vec![marker("data-admin-password-feedback")],
-    };
-    let rows = SettingRows { label: "Admin password fields".into(), rows: vec![
-        row("Current Admin Password", "old_password", false),
-        row("New Admin Password", "new_password", true),
-        confirm,
-    ] };
-    let warning = Paragraph { text: "Updates your owner login (device & SSH), Keyman admin key store, Sunshine remote desktop, and Hermes Dashboard (active sessions may reconnect). It also sets or updates your personal vault unlock password (LUKS slot 2). Unless you’ve flipped the breaker, your physical Appliance Skeleton Key sticker (slot 0) still unlocks the vault for recovery. Your Admin PIN and browser keyring stay separate.".into() };
+    let warning = Paragraph { text: "This updates your owner sign-in on this HomeSI and over SSH, as well as Sunshine remote desktop and Hermes Dashboard. Active sessions may need to reconnect. It also sets or updates your personal vault unlock password. If sticker recovery is still enabled, the physical Appliance Skeleton Key sticker can still unlock the vault. Your Appliance PIN and browser keyring stay separate.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Update Password") },
     );
     actions.seats.confirm.push(marker("data-admin-password-update"));
-    let form = Form { method_post: true, body: html! {
-        div data-dialog-form-fields { (warning) (rows) }
+    let form = Form { method_post: true, action: Some("/admin-password".into()), body: html! {
+        div data-dialog-form-fields {
+            (warning)
+            (password_input("Current Owner Password", "old_password", "current-password", None))
+            (password_input("New Owner Password", "new_password", "new-password", None))
+            (password_input("Confirm New Password", "confirm_password", "new-password", None))
+            p class="noesis-admin-feedback" data-admin-password-match role="status" {}
+            p class="noesis-admin-feedback" data-admin-password-feedback role="status" {}
+        }
         (actions)
     }, ..Form::default() };
-    Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium, form.render())
+    Dialog::new(admin_password_dialog_id(), "Change Owner Password", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 
@@ -265,33 +288,42 @@ fn change_admin_pin_dialog_id() -> DialogId {
 }
 
 pub(super) fn change_admin_pin_dialog() -> Markup {
-    let row = |label: &str, name: &str| SettingRow {
-        label: label.into(),
-        field: Some(SettingField { name: name.into(), maxlength: Some(512), new_password: false, ..Default::default() }),
-        ..Default::default()
-    };
-    let mut confirm = row("Confirm New PIN", "confirm_pin");
-    confirm.seats = SettingRowSeats {
-        status: vec![marker("data-admin-pin-match")],
-        feedback: vec![marker("data-admin-pin-feedback")],
-    };
-    let rows = SettingRows { label: "Change Admin PIN fields".into(), rows: vec![
-        row("Current PIN", "current_pin"),
-        row("New PIN", "new_pin"),
-        confirm,
-    ] };
-    let note = Paragraph { text: "Changes your household Admin PIN for entering Admin Mode on this HomeSI. This is separate from your Admin Password, encrypted vault unlock passphrase, and the Appliance Skeleton Key sticker on the box.".into() };
+    let note = Paragraph { text: "Change the PIN for entering Admin Mode and confirming sensitive settings changes on this HomeSI. This does not change your Owner Password or how you unlock the vault.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Change PIN") },
     );
     actions.seats.confirm.push(marker("data-admin-pin-submit"));
     let form = Form { method_post: true, action: Some("/admin-pin".into()), autocomplete: Some("off".into()), body: html! {
-        div data-dialog-form-fields { (note) (rows) }
+        div data-dialog-form-fields {
+            (note)
+            (password_input("Current PIN", "current_pin", "off", Some(512)))
+            (password_input("New PIN", "new_pin", "off", Some(512)))
+            (password_input("Confirm New PIN", "confirm_pin", "off", Some(512)))
+            p class="noesis-admin-feedback" data-admin-pin-match role="status" {}
+            p class="noesis-admin-feedback" data-admin-pin-feedback role="status" {}
+        }
         (actions)
     }, ..Form::default() };
-    Dialog::new(change_admin_pin_dialog_id(), "Change Admin PIN", DialogSize::Medium, form.render())
+    Dialog::new(change_admin_pin_dialog_id(), "Change Appliance PIN", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
+}
+
+pub(super) fn vault_auto_unlock_dialog() -> Markup {
+    let mut actions = ActionRow::new(Button::dismiss("Cancel"), Button {
+        tone: Some(ButtonTone::Primary), disabled: true, ..Button::new("Turn Off Auto-unlock")
+    });
+    actions.seats.confirm.push(marker("data-vault-auto-unlock-confirm"));
+    let form = Form { method_post: true, action: Some("/secrets/vault-auto-unlock".into()), body: html! {
+        div data-dialog-form-fields {
+            (Paragraph { text: "After you turn this off, you’ll need to unlock the vault yourself when this HomeSI starts.".into() })
+            (password_input("Current Vault Password", "passphrase", "off", None))
+        }
+        (actions)
+    }, ..Default::default() };
+    Dialog::new(DialogId::new("noesis-vault-auto-unlock").expect("static dialog id"),
+        "Turn Off Vault Auto-unlock", DialogSize::Small, form.render())
+        .with_seats(modal_seats("data-vault-auto-unlock-dialog")).render()
 }
 
 fn wifi_dialog_id() -> DialogId {

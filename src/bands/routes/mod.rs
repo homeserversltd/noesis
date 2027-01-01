@@ -53,7 +53,7 @@ use network::{
     bluetooth_read, bluetooth_write, wifi_write,
 };
 use portals::{portal_kind_explain, portal_add, portal_delete};
-use secrets::{your_keys_body, vault_auto_unlock, builtin_secret, named_secret, delete_named_secret};
+use secrets::{your_keys_body, vault_auto_unlock, vault_auto_unlock_status, builtin_secret, named_secret, delete_named_secret};
 pub(crate) use common::mutation_allowed;
 
 pub fn router(machine: Arc<Machine>) -> Router {
@@ -181,6 +181,7 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/interactables/{id}/{action}", post(interactable_action))
         .route("/secret/{name}", post(builtin_secret))
         .route("/secrets/body", get(your_keys_body))
+        .route("/vault/status", get(vault_auto_unlock_status))
         .route("/secrets/vault-auto-unlock", post(vault_auto_unlock))
         .route("/keyman/secret", post(named_secret))
         .route("/keyman/secret/delete", post(delete_named_secret))
