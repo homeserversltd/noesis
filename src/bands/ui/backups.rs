@@ -36,7 +36,7 @@ fn backups_drive_dialog() -> Markup {
             .into_iter().map(|(id, number, label)| StepItem {
                 id, number, label: label.into(), state: StepState::Pending,
             }).collect(),
-        seats: StepStripSeats { root: Some("data-drive-steps") },
+        seats: StepStripSeats { root: Some(marker("data-drive-steps")) },
     };
     let form = Form {
         method_post: true, autocomplete: Some("off".into()),

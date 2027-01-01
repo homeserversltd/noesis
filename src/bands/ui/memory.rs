@@ -228,8 +228,10 @@ pub(super) fn memory_panel(state: &Document) -> Markup {
     let roles_explain = xenia_kit::composite::ExplainCards { name: "model-roles".into(), cards: vec![
         xenia_kit::explain_card!("memory-card", "How the memory card works", "Your graphics card has a fixed amount of fast memory, drawn here as blocks.", Does, "Bigger models fill more blocks. Models on card answer right away; models on the shelf wait on disk until you load one."),
         xenia_kit::explain_card!("text-voice", "Text-to-Text & Voice-to-Text", "Your assistant can read, think, and write replies with the Text-to-Text model.", Does, "Voice-to-Text listens to speech and turns it into written words. Memory Max also uses Text-to-Text to pick out facts worth saving."),
-        xenia_kit::explain_card!("search-ranking", "Memory Search & Result Ranking", "The Search model turns each memory into a meaning fingerprint, so it can find related notes even when the wording differs.", Does, "The Ranking model reads the top matches and puts the most useful first. Memory Max relies on Search."),
-        xenia_kit::explain_card!("image-speech", "Image-to-Text & Text-to-Voice", "A picture goes in and a written description comes out with Image-to-Text.", Does, "Text-to-Voice does the reverse of Voice-to-Text and speaks words aloud. Each one takes up blocks, so load them only when you need them."),
+        xenia_kit::explain_card!("search", "Memory Search", "The Search model turns each memory into a meaning fingerprint, so it can find related notes even when the wording differs.", Does, "Memory Max relies on Search to recall your past conversations."),
+        xenia_kit::explain_card!("ranking", "Result Ranking", "The Ranking model reads the top search matches and puts the most useful ones first.", Does, "Load it when you want sharper recall from a large memory.").hidden(true),
+        xenia_kit::explain_card!("image-to-text", "Image-to-Text", "A picture goes in and a written description comes out with Image-to-Text.", Does, "It takes up memory card blocks, so load it when you want your assistant to read images.").hidden(true),
+        xenia_kit::explain_card!("text-to-voice", "Text-to-Voice", "Text-to-Voice turns written replies into spoken audio.", Does, "It takes up memory card blocks, so load it only when you want spoken answers.").hidden(true),
     ] };
     let assistant_id = DialogId::new("memory-assistant-dialog").expect("literal dialog id");
     let assistant_open = Button {

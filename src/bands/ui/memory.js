@@ -72,6 +72,8 @@
   const slotLabel = slot => slotLabels[slot] ?? slot;
   const marks = new Map([...panel.querySelectorAll('template[data-memory-role]')]
     .map(template => [template.dataset.memoryRole, template.content.firstElementChild]));
+  const optionalRoleParts = {rerank: 'ranking', eye: 'image-to-text', mouth: 'text-to-voice'};
+  const slotExplainParts = {brain: 'text-voice', embed: 'search', ...optionalRoleParts};
   const gib = 1073741824;
   const blockBytes = BigInt(gib);
   const digits = new Intl.NumberFormat('en-US');
@@ -1587,6 +1589,16 @@ ${napFilterInput.value}`;
     const card = cr.ok ? cr.value : null, library = lr.ok && Array.isArray(lr.value.saves) ? lr.value.saves : [];
     const noGpu = !cr.ok && (cr.value?.first_missing_signal ?? cr.value?.firstMissingSignal) === 'local-ai-no-gpu';
     const free = blocksOf(card?.free_blocks) ?? 0;
+    const configuredSlots = conf.ok ? conf.value?.value?.slots : null;
+    const savedRoles = new Set(library.map(save => save.role));
+    for (const [slot, part] of Object.entries(optionalRoleParts)) {
+      const visible = Object.hasOwn(card?.slots ?? {}, slot) || Object.hasOwn(configuredSlots ?? {}, slot)
+        || savedRoles.has(roleOfSlot[slot]);
+      const explanation = panel.querySelector(`[data-explain-card="${part}"]`);
+      if (explanation) explanation.hidden = !visible;
+    }
+    // Declarations from the card alone supply On Card rows and authorize Shelf loads.
+    // A Shelf role is already projected by the presence of its matching save.
     const slots = new Map([...marks.keys()].filter(slot => Object.hasOwn(card?.slots || {}, slot)).map(slot => {
       const record = card.slots[slot];
       const model = slotModel(card, conf.value, slot);
@@ -1607,7 +1619,7 @@ ${napFilterInput.value}`;
       };
       for (const [slot, held] of slots) {
         const row = clone('slot').firstElementChild;
-        const explainPart = {brain: 'text-voice', embed: 'search-ranking', eye: 'image-speech'}[slot];
+        const explainPart = slotExplainParts[slot];
         if (explainPart) row.dataset.explainPart = explainPart;
         let label = `Empty · room for ${blockCount(free)}`;
         const status = held.model ? `${Number.isFinite(held.size) ? held.size.toFixed(1) : '—'} GiB · ${blockCount(held.blocks ?? '—')}` : '';
