@@ -8,7 +8,7 @@ use xenia_kit::ux::{
 use xenia_kit::composite::{
     EmptyState, SettingField, SettingRow, SettingRowSeats, SettingRows, StatTile, StatTileSeats,
     StatTiles, SubTab, SubTabs, Switch, UpdateCard, UpdateCardSeats, UpdateCards, BubbleCard,
-    InlineControlRow, ManagedRow, ManagedRowSeats, ManagedRows,
+    DangerCallout, InlineControlRow, ManagedRow, ManagedRowSeats, ManagedRows,
 };
 use xenia_kit::present::Paragraph;
 use super::hermes_matrix_dot;
@@ -145,6 +145,13 @@ pub(super) fn admin_tabs(state: &Document) -> SubTabs {
                             p class="noesis-admin-feedback" data-sudo-feedback role="status" aria-live="polite" {}
                         }
                     }
+                    div class="noesis-admin-section" data-admin-section="ownership" aria-labelledby="admin-ownership-title" {
+                        div class="noesis-place-label ui-pane-frame__head" { span id="admin-ownership-title" { "Device Ownership" } }
+                        div class="noesis-admin-pills" {
+                            (Button { button_type: true, tone: Some(ButtonTone::Danger), crown_dialog_open: Some(flip_breaker_dialog_id()),
+                                seats: vec![marker("data-flip-breaker-open")], ..Button::new("Flip the Breaker") })
+                        }
+                    }
                     div class="noesis-admin-section" data-admin-section="connections" aria-labelledby="admin-connections-title" {
                         div class="noesis-place-label ui-pane-frame__head" { span id="admin-connections-title" { "Connections" } }
                         div class="noesis-admin-connections-row" {
@@ -246,7 +253,7 @@ pub(super) fn admin_password_dialog() -> Markup {
         row("New Admin Password", "new_password", true),
         confirm,
     ] };
-    let warning = Paragraph { text: "Updates your owner login (device & SSH), Keyman admin key store, Sunshine remote desktop, and Hermes Dashboard (active sessions reconnect briefly). Your Admin PIN, encrypted vault unlock passphrase, and browser keyring stay separate. Keep your Appliance Skeleton Key sticker on the box somewhere safe.".into() };
+    let warning = Paragraph { text: "Updates your owner login (device & SSH), Keyman admin key store, Sunshine remote desktop, and Hermes Dashboard (active sessions may reconnect). It also sets or updates your personal vault unlock password (LUKS slot 2). Unless you’ve flipped the breaker, your physical Appliance Skeleton Key sticker (slot 0) still unlocks the vault for recovery. Your Admin PIN and browser keyring stay separate.".into() };
     let mut actions = ActionRow::new(
         Button { tone: Some(ButtonTone::Secondary), ..Button::dismiss("Cancel") },
         Button { disabled: true, tone: Some(ButtonTone::Primary), ..Button::new("Update Password") },
@@ -257,6 +264,38 @@ pub(super) fn admin_password_dialog() -> Markup {
         (actions)
     }, ..Form::default() };
     Dialog::new(admin_password_dialog_id(), "Update Admin Password", DialogSize::Medium, form.render())
+        .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
+}
+
+fn flip_breaker_dialog_id() -> DialogId {
+    DialogId::new("noesis-flip-breaker").expect("static dialog id")
+}
+
+pub(super) fn flip_breaker_dialog() -> Markup {
+    let form = Form {
+        method_post: true,
+        body: html! {
+            div data-dialog-form-fields {
+                (DangerCallout {
+                    title: "Your Appliance Skeleton Key sticker will permanently stop working".into(),
+                    body: "HOMESERVER LLC cannot recover your device if you forget your Owner Password. If you use Backblaze disaster recovery, you must update your offline recovery records.".into(),
+                    ..DangerCallout::default()
+                })
+                (Input { label: Some("Current Owner Password".into()), name: Some("owner_password".into()),
+                    kind: Some("password".into()), autocomplete: Some("current-password".into()),
+                    required: true, ..Input::default() })
+                (Checkbox { label: "I understand and confirm permanently disabling the Appliance Skeleton Key.".into(),
+                    name: Some("confirm_evict_factory_skeleton_key".into()), ..Checkbox::default() })
+                p data-flip-breaker-feedback role="status" aria-live="polite" {}
+            }
+            (ActionRow::new(Button::dismiss("Cancel"), Button {
+                tone: Some(ButtonTone::Danger), disabled: true,
+                seats: vec![marker("data-flip-breaker-submit")], ..Button::new("Flip the Breaker")
+            }))
+        },
+        ..Form::default()
+    };
+    Dialog::new(flip_breaker_dialog_id(), "Flip the Breaker", DialogSize::Medium, form.render())
         .with_seats(DialogSeats { close: vec![marker("data-noesis-dialog-close")], ..Default::default() }).render()
 }
 

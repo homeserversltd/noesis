@@ -13,7 +13,7 @@ use super::indicators::{indicator_dialog, indicator, notifications_indicator};
 use super::secrets::secrets_dialog;
 use super::portals::{add_portal_dialog, portals_gate, portal};
 use super::admin::{
-    git_identity_dialog, admin_tabs, admin_password_dialog, change_admin_pin_dialog, wifi_dialog, hermes_matrix_dialog, sunshine_dialog,
+    git_identity_dialog, admin_tabs, admin_password_dialog, flip_breaker_dialog, change_admin_pin_dialog, wifi_dialog, hermes_matrix_dialog, sunshine_dialog,
 };
 use super::memory::memory_panel;
 use super::updates::update_modals;
@@ -160,6 +160,7 @@ pub fn document(state: &Document, gate_unavailable: bool) -> Markup {
                 (secrets_dialog())
                 (git_identity_dialog())
                 (admin_password_dialog())
+                (flip_breaker_dialog())
                 (change_admin_pin_dialog())
                 (hermes_matrix_dialog())
                 (wifi_dialog())

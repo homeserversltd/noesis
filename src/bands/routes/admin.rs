@@ -402,6 +402,95 @@ pub(super) async fn admin_password_write(
 }
 
 #[derive(serde::Deserialize)]
+struct FlipBreakerInput {
+    owner_password: caduceus::Secret,
+    confirm_evict_factory_skeleton_key: bool,
+}
+
+#[derive(serde::Serialize)]
+struct FlipBreakerPayload<'a> {
+    owner_password: &'a str,
+    confirm_evict_factory_skeleton_key: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct FlipBreakerReceipt {
+    ok: Option<bool>,
+    converged: Option<bool>,
+    #[serde(default)]
+    first_missing_signal: caduceus::SecretReceiptSignal,
+    #[serde(default, rename = "firstMissingSignal")]
+    legacy_signal: caduceus::SecretReceiptSignal,
+    code: Option<caduceus::Secret>,
+}
+
+pub(super) async fn flip_breaker(
+    State(machine): State<Arc<Machine>>,
+    headers: HeaderMap,
+    body: Result<Bytes, axum::extract::rejection::BytesRejection>,
+) -> Response {
+    if !mutation_allowed(&headers) {
+        return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => return refusal(rejection.status(), "flip-breaker-request-invalid"),
+    };
+    let input = serde_json::from_slice::<FlipBreakerInput>(&body);
+    drop(body);
+    let Ok(input) = input else {
+        return refusal(StatusCode::BAD_REQUEST, "flip-breaker-fields-required");
+    };
+    let password = input.owner_password.as_str();
+    if password.trim().is_empty() || !input.confirm_evict_factory_skeleton_key {
+        return refusal(StatusCode::BAD_REQUEST, "flip-breaker-fields-required");
+    }
+    match stage(&machine).await {
+        Ok(false) => (),
+        Ok(true) => return refusal(StatusCode::LOCKED, "face-stage-vault"),
+        Err(_) => return stage_unavailable(),
+    }
+
+    let payload = caduceus::Secret::json(&FlipBreakerPayload {
+        owner_password: password,
+        confirm_evict_factory_skeleton_key: true,
+    }, 6 * password.len() + 80);
+    drop(input);
+    let Ok(reply) = machine.client.post_secret(caduceus::FLIP_BREAKER, payload, &headers).await else {
+        return refusal(StatusCode::SERVICE_UNAVAILABLE, "flip-breaker-unavailable");
+    };
+    let bytes = caduceus::Secret(reply.bytes);
+    let receipt = serde_json::from_slice::<FlipBreakerReceipt>(bytes.as_ref()).ok();
+    let signal = receipt.as_ref().and_then(|value| {
+        value.first_missing_signal.resolve(&value.legacy_signal, value.code.as_ref())
+    });
+    if reply.status.is_success() && signal.is_none()
+        && receipt.as_ref().is_some_and(|value| value.ok == Some(true) && value.converged != Some(false))
+    {
+        return ([(header::CACHE_CONTROL, "no-store")], Json(json!({"ok": true}))).into_response();
+    }
+
+    // Never project upstream details or unfamiliar signals, even on a refusal.
+    // Retryable attendance is limited to explicit, pre-dispatch 401/403 refusals.
+    let status = if reply.status.is_client_error() || reply.status.is_server_error() {
+        reply.status
+    } else {
+        StatusCode::BAD_GATEWAY
+    };
+    let signal = match signal {
+        Some(b"keyman-breaker-owner-password-matches-skeleton") => "keyman-breaker-owner-password-matches-skeleton",
+        Some(b"keyman-breaker-slot2-not-verified") => "keyman-breaker-slot2-not-verified",
+        Some(b"keyman-owner-password-invalid") => "keyman-owner-password-invalid",
+        Some(b"keyman-breaker-vault-required") => "keyman-breaker-vault-required",
+        Some(b"caduceus-attendance-not-current" | b"exousia-pin-required" | b"exousia-pin-wrong"
+            | b"caduceus-administrative-pin-required" | b"caduceus-administrative-pin-invalid")
+            if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => "noesis-admin-attendance-required",
+        _ => "flip-breaker-unconfirmed",
+    };
+    refusal(status, signal)
+}
+
+#[derive(serde::Deserialize)]
 struct AdminPinInput {
     #[serde(rename = "currentPin", alias = "current_pin")]
     current_pin: caduceus::Secret,

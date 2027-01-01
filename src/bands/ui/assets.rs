@@ -10,6 +10,7 @@ pub const APP_JS: &str = concat!(
     include_str!("pin.js"), "\n",
     include_str!("sudo.js"), "\n",
     include_str!("admin-password.js"), "\n",
+    include_str!("flip-breaker.js"), "\n",
     include_str!("power.js"), "\n",
     include_str!("activity.js"),
 );
