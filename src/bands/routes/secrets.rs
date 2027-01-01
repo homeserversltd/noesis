@@ -49,7 +49,7 @@ struct SecretDeleteOutcome {
 
 fn secret_response(status: StatusCode, ok: bool, signal: &str, restarted: bool, maybe_saved: bool) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
-        "ok": ok, "firstMissingSignal": signal, "restarted": restarted, "maybeSaved": maybe_saved,
+        "ok": ok, "first_missing_signal": (!ok && !signal.is_empty()).then_some(signal), "restarted": restarted, "maybeSaved": maybe_saved,
     }))).into_response()
 }
 
@@ -179,7 +179,7 @@ pub(super) async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(nam
     let Some(door) = entry.declared_door() else {
         return secret_refusal(StatusCode::FORBIDDEN, "noesis-secret-door-undeclared");
     };
-    let Some(field) = entry.write_field(door) else {
+    let Some(field) = entry.write_field() else {
         return secret_refusal(StatusCode::BAD_REQUEST, "noesis-secret-field-missing");
     };
     let input = serde_json::from_slice::<SecretInput>(&body);
@@ -190,13 +190,7 @@ pub(super) async fn builtin_secret(State(machine): State<Arc<Machine>>, Path(nam
     if value.0.is_empty() {
         return secret_refusal(StatusCode::BAD_REQUEST, "noesis-secret-request-invalid");
     }
-    let mut fields = BTreeMap::new();
-    if door == caduceus::FORGE_TOKEN {
-        // This door accepts an omitted schema tag, not a foreign one. Keep
-        // the legacy caller's canonical tag; forward_secret supplies the token field.
-        fields.insert("schema", Some(caduceus::FORGE_TOKEN_SCHEMA));
-    }
-    forward_secret(&machine, &headers, door, value, field, fields).await
+    forward_secret(&machine, &headers, door, value, field, BTreeMap::new()).await
 }
 
 pub(super) async fn named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
@@ -214,24 +208,24 @@ pub(super) async fn named_secret(State(machine): State<Arc<Machine>>, headers: H
 }
 
 pub(super) async fn delete_named_secret(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
-    fn outcome(status: StatusCode, ok: bool, signal: &'static str) -> Response {
+    fn outcome(status: StatusCode, ok: bool, signal: Option<&'static str>) -> Response {
         (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":ok,"signal":signal}))).into_response()
     }
 
     if !mutation_allowed(&headers) {
-        return outcome(StatusCode::FORBIDDEN, false, "noesis-same-origin-action-required");
+        return outcome(StatusCode::FORBIDDEN, false, Some("noesis-same-origin-action-required"));
     }
     let input = serde_json::from_slice::<SecretDeleteInput>(&body);
     drop(body);
     let Ok(SecretDeleteInput { name }) = input else {
-        return outcome(StatusCode::BAD_REQUEST, false, "keyman-secret-request-invalid");
+        return outcome(StatusCode::BAD_REQUEST, false, Some("keyman-secret-request-invalid"));
     };
     if !crate::living::secret_name_valid(&name) {
-        return outcome(StatusCode::BAD_REQUEST, false, "keyman-secret-name-invalid");
+        return outcome(StatusCode::BAD_REQUEST, false, Some("keyman-secret-name-invalid"));
     }
     match stage(&machine).await {
         Ok(false) => (),
-        Ok(true) => return outcome(StatusCode::LOCKED, false, "face-stage-vault"),
+        Ok(true) => return outcome(StatusCode::LOCKED, false, Some("face-stage-vault")),
         Err(_) => return stage_unavailable(),
     }
 
@@ -239,7 +233,7 @@ pub(super) async fn delete_named_secret(State(machine): State<Arc<Machine>>, hea
     let Ok(reply) = machine.client.request(Method::POST, caduceus::KEYMAN_SECRET_DELETE, Some(payload), &headers).await else {
         // A lost reply does not say whether the deletion reached the vault.
         let _ = machine.refresh_secrets().await;
-        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, "caduceus-unreachable");
+        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, Some("caduceus-unreachable"));
     };
     let status = reply.status;
     let (ok, signal) = {
@@ -249,26 +243,27 @@ pub(super) async fn delete_named_secret(State(machine): State<Arc<Machine>>, hea
             value.ok == Some(true) && value.converged != Some(false) && value.deleted != Some(false)
         });
         // Pass only fixed refusal words, never diagnostics or other receipt fields.
-        let signal = match status {
-            _ if ok => "none",
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "noesis-admin-attendance-required",
-            StatusCode::LOCKED => "face-stage-vault",
-            _ => match receipt {
-                Some(value) => match value.first_missing_signal.resolve(&value.legacy_signal, None) {
-                    Some(b"keyman-secret-name-builtin") => "keyman-secret-name-builtin",
-                    Some(b"keyman-secret-not-found") => "keyman-secret-not-found",
-                    Some(b"keyman-secret-name-invalid") => "keyman-secret-name-invalid",
-                    _ => "noesis-secret-delete-refused",
+        let signal = if ok { None } else {
+            Some(match status {
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "noesis-admin-attendance-required",
+                StatusCode::LOCKED => "face-stage-vault",
+                _ => match receipt {
+                    Some(value) => match value.first_missing_signal.resolve(&value.legacy_signal, None) {
+                        Some(b"keyman-secret-name-builtin") => "keyman-secret-name-builtin",
+                        Some(b"keyman-secret-not-found") => "keyman-secret-not-found",
+                        Some(b"keyman-secret-name-invalid") => "keyman-secret-name-invalid",
+                        _ => "noesis-secret-delete-refused",
+                    },
+                    None => "noesis-secret-delete-reply-invalid",
                 },
-                None => "noesis-secret-delete-reply-invalid",
-            },
+            })
         };
         (ok, signal)
     };
     // Do not signal removal while projection still holds the last good list.
     let readback = machine.refresh_secrets().await;
     if ok && readback.is_err() {
-        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, "noesis-secret-delete-readback-unavailable");
+        return outcome(StatusCode::SERVICE_UNAVAILABLE, false, Some("noesis-secret-delete-readback-unavailable"));
     }
     let status = if ok { StatusCode::OK }
         else if status.is_client_error() || status.is_server_error() { status }
@@ -299,7 +294,7 @@ async fn forward_secret(machine: &Machine, headers: &HeaderMap, door: &'static s
                         && signal.starts_with("keyman-secret-");
                     // Expose fixed protocol words, never upstream diagnostic text.
                     let safe = if !submitted.is_empty() && signal.contains(submitted) { "" } else { match signal {
-                        "none" | "keyman-secret-name-invalid" | "keyman-secret-about-invalid" | "keyman-secret-value-invalid"
+                        "keyman-secret-name-invalid" | "keyman-secret-about-invalid" | "keyman-secret-value-invalid"
                         | "keyman-secret-name-builtin" | "keyman-secret-not-found" | "face-stage-vault" | "caduceus-unreachable"
                         | "exousia-pin-required" | "caduceus-attendance-not-current" | "noesis-admin-attendance-required"
                         | "link-up-admin-required" | "update-now-admin-required" | "caduceus-administrative-pin-required"

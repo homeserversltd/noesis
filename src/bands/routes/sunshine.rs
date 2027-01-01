@@ -98,7 +98,7 @@ pub(super) async fn proxy(
         !password.is_some_and(|password| s.contains(password))
             && !pin.is_some_and(|pin| !pin.is_empty() && s.contains(pin))
     }).map(str::to_owned);
-    let mut output = json!({"ok": ok, "firstMissingSignal": if ok { "none" } else { signal }});
+    let mut output = json!({"ok": ok, "first_missing_signal": if ok { None } else { Some(signal) }});
     match target {
         STATUS => {
             if let Some(running) = value["running"].as_bool() { output["running"] = json!(running); }

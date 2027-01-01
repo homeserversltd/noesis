@@ -247,7 +247,7 @@
           }
           return;
         } else {
-          const code = receipt?.firstMissingSignal || receipt?.signal || '';
+          const code = receipt?.first_missing_signal || receipt?.signal || '';
           feedback.textContent = keyRefusals.get(code) || changeUnconfirmed;
         }
         window.showNoesisToast(feedback.textContent, 'error');

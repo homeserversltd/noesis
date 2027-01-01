@@ -18,7 +18,7 @@
     typeof row.label !== 'string' || (row.kind !== 'face' && row.kind !== 'guest' && row.kind !== 'assistant'));
 
   function restartMessage(value, fallback) {
-    switch (value?.firstMissingSignal || value?.signal) {
+    switch (value?.first_missing_signal || value?.signal) {
       case 'caduceus-unreachable': return 'The box could not be reached. Please try again.';
       case 'face-stage-vault': return 'Unlock the vault before trying again.';
       case 'face-stage-unavailable': return 'The vault status is unavailable. Please try again in a moment.';

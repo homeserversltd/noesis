@@ -149,7 +149,7 @@
       const response = await sendConnection(requestBody);
       const receipt = await response.json().catch(() => null);
       if (!current(turn)) return;
-      const signal = receipt?.firstMissingSignal || receipt?.first_missing_signal || receipt?.signal || '';
+      const signal = receipt?.first_missing_signal || receipt?.signal || '';
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         feedback.textContent = 'Matrix settings saved.';
         window.showNoesisToast('Matrix settings saved.', 'success');

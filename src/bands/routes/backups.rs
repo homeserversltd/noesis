@@ -89,15 +89,16 @@ async fn drive_secret_action(machine: &Machine, path: &'static str, headers: &He
     };
     let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("converged").and_then(Value::as_bool) != Some(false);
-    let signal = match caduceus::first_missing_signal(&receipt) {
-        Some("skeleton-key-mismatch") => "skeleton-key-mismatch",
-        Some("exousia-pin-required") => "exousia-pin-required",
-        Some("exousia-pin-wrong") => "exousia-pin-wrong",
-        Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
-        _ if ok => "none",
-        _ => "drive-request-refused",
+    let signal = if ok { None } else {
+        Some(match caduceus::first_missing_signal(&receipt) {
+            Some("skeleton-key-mismatch") => "skeleton-key-mismatch",
+            Some("exousia-pin-required") => "exousia-pin-required",
+            Some("exousia-pin-wrong") => "exousia-pin-wrong",
+            Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
+            _ => "drive-request-refused",
+        })
     };
-    let mut result = json!({"ok":ok, "firstMissingSignal":signal});
+    let mut result = json!({"ok":ok, "first_missing_signal":signal});
     for key in ["matched", "converged", "keyStored", "legit"] {
         if let Some(value) = receipt.get(key).and_then(Value::as_bool) { result[key] = Value::Bool(value); }
     }
@@ -122,46 +123,47 @@ pub(super) async fn backup_drive_verify(State(machine): State<Arc<Machine>>) -> 
 
 pub(super) async fn backup_drive_eject(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     let respond = |status, ok, signal| (status, [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"ok":ok, "firstMissingSignal":signal}))).into_response();
+        Json(json!({"ok":ok, "first_missing_signal":signal}))).into_response();
     if !mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
-        return respond(StatusCode::FORBIDDEN, false, "noesis-admin-attendance-required");
+        return respond(StatusCode::FORBIDDEN, false, Some("noesis-admin-attendance-required"));
     }
     let Ok(reply) = machine.client.request(Method::POST, caduceus::BACKUP_DRIVE_EJECT, Some(body.to_vec()), &headers).await else {
-        return respond(StatusCode::SERVICE_UNAVAILABLE, false, "backup-drive-eject-unavailable");
+        return respond(StatusCode::SERVICE_UNAVAILABLE, false, Some("backup-drive-eject-unavailable"));
     };
     let Ok(receipt) = serde_json::from_slice::<Value>(&reply.bytes) else {
-        return respond(StatusCode::BAD_GATEWAY, false, "backup-drive-eject-unavailable");
+        return respond(StatusCode::BAD_GATEWAY, false, Some("backup-drive-eject-unavailable"));
     };
     let ok = reply.status.is_success() && receipt.get("ok").and_then(Value::as_bool) == Some(true)
         && receipt.get("converged").and_then(Value::as_bool) != Some(false);
-    let signal = match caduceus::first_missing_signal(&receipt) {
-        Some("backup-drive-absent") => "backup-drive-absent",
-        Some("backup-drive-eject-busy") => "backup-drive-eject-busy",
-        Some("backup-drive-mount-busy") => "backup-drive-mount-busy",
-        Some("backup-drive-mapper-busy") => "backup-drive-mapper-busy",
-        Some("backup-drive-eject-failed") => "backup-drive-eject-failed",
-        Some("backup-drive-eject-unavailable") => "backup-drive-eject-unavailable",
-        Some("backup-drive-request-invalid") => "backup-drive-request-invalid",
-        Some("caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
-        Some("caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
-        Some("exousia-pin-required") => "exousia-pin-required",
-        Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
-        _ if ok => "none",
-        _ => "backup-drive-eject-unavailable",
+    let signal = if ok { None } else {
+        Some(match caduceus::first_missing_signal(&receipt) {
+            Some("backup-drive-absent") => "backup-drive-absent",
+            Some("backup-drive-eject-busy") => "backup-drive-eject-busy",
+            Some("backup-drive-mount-busy") => "backup-drive-mount-busy",
+            Some("backup-drive-mapper-busy") => "backup-drive-mapper-busy",
+            Some("backup-drive-eject-failed") => "backup-drive-eject-failed",
+            Some("backup-drive-eject-unavailable") => "backup-drive-eject-unavailable",
+            Some("backup-drive-request-invalid") => "backup-drive-request-invalid",
+            Some("caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
+            Some("caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+            Some("exousia-pin-required") => "exousia-pin-required",
+            Some("caduceus-attendance-not-current") => "caduceus-attendance-not-current",
+            _ => "backup-drive-eject-unavailable",
+        })
     };
     respond(reply.status, ok, signal)
 }
 
 pub(super) async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     let respond = |status, ok, signal| (status, [(header::CACHE_CONTROL, "no-store")],
-        Json(json!({"ok":ok, "firstMissingSignal":signal}))).into_response();
+        Json(json!({"ok":ok, "first_missing_signal":signal}))).into_response();
     if !mutation_allowed(&headers) || headers.get("x-noesis-admin-mode").is_none_or(|value| value != "1") {
-        return respond(StatusCode::FORBIDDEN, false, "noesis-admin-attendance-required");
+        return respond(StatusCode::FORBIDDEN, false, Some("noesis-admin-attendance-required"));
     }
     let payload = caduceus::Secret(body.to_vec());
     drop(body);
     let Ok(reply) = machine.client.post_secret(caduceus::BACKUP_DRIVE_UNLOCK, payload, &headers).await else {
-        return respond(StatusCode::SERVICE_UNAVAILABLE, false, "backup-drive-unavailable");
+        return respond(StatusCode::SERVICE_UNAVAILABLE, false, Some("backup-drive-unavailable"));
     };
     #[derive(serde::Deserialize)]
     struct Receipt {
@@ -175,20 +177,21 @@ pub(super) async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, hea
     // Never reflect untrusted upstream bytes: even a refusal could echo a secret.
     let bytes = caduceus::Secret(reply.bytes);
     let Ok(receipt) = serde_json::from_slice::<Receipt>(bytes.as_ref()) else {
-        return respond(StatusCode::BAD_GATEWAY, false, "backup-drive-reply-invalid");
+        return respond(StatusCode::BAD_GATEWAY, false, Some("backup-drive-reply-invalid"));
     };
     let ok = reply.status.is_success() && receipt.ok && receipt.converged != Some(false);
-    let signal = match receipt.first_missing_signal.resolve(&receipt.legacy_signal, None) {
-        Some(b"backup-drive-passphrase-required") => "backup-drive-passphrase-required",
-        Some(b"backup-drive-passphrase-wrong") => "backup-drive-passphrase-wrong",
-        Some(b"backup-drive-absent") => "backup-drive-absent",
-        Some(b"backup-drive-choice-required") => "backup-drive-choice-required",
-        Some(b"caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
-        Some(b"caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
-        Some(b"exousia-pin-required") => "exousia-pin-required",
-        Some(b"caduceus-attendance-not-current") => "caduceus-attendance-not-current",
-        _ if ok => "none",
-        _ => "backup-drive-unlock-refused",
+    let signal = if ok { None } else {
+        Some(match receipt.first_missing_signal.resolve(&receipt.legacy_signal, None) {
+            Some(b"backup-drive-passphrase-required") => "backup-drive-passphrase-required",
+            Some(b"backup-drive-passphrase-wrong") => "backup-drive-passphrase-wrong",
+            Some(b"backup-drive-absent") => "backup-drive-absent",
+            Some(b"backup-drive-choice-required") => "backup-drive-choice-required",
+            Some(b"caduceus-administrative-pin-required") => "caduceus-administrative-pin-required",
+            Some(b"caduceus-administrative-pin-invalid") => "caduceus-administrative-pin-invalid",
+            Some(b"exousia-pin-required") => "exousia-pin-required",
+            Some(b"caduceus-attendance-not-current") => "caduceus-attendance-not-current",
+            _ => "backup-drive-unlock-refused",
+        })
     };
     respond(reply.status, ok, signal)
 }

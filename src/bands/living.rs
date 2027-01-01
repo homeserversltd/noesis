@@ -219,8 +219,8 @@ impl BuiltinSecret {
         self.door.as_deref().and_then(caduceus::declared_secret_door)
     }
 
-    pub fn write_field(&self, door: &str) -> Option<&str> {
-        self.field.as_deref().filter(|field| !field.is_empty() && !(door == caduceus::FORGE_TOKEN && *field == "schema"))
+    pub fn write_field(&self) -> Option<&str> {
+        self.field.as_deref().filter(|field| !field.is_empty())
     }
 }
 

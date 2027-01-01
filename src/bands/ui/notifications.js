@@ -181,7 +181,7 @@
       const result = await attendedReceipt(`/notifications/${encodeURIComponent(id)}/pair-yes`, body);
       const {response, receipt} = result;
       if (generation !== updateGeneration || !modal.open || !admin()) return;
-      const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
+      const signal = ['first_missing_signal', 'signal', 'error']
         .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         if (flash && updateView && !updateView.hidden) {
@@ -301,7 +301,7 @@
       const result = await attendedReceipt(`/notifications/${encodeURIComponent(pending)}/${action}`, body);
       const {response, receipt} = result;
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
-        const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
+        const signal = ['first_missing_signal', 'signal', 'error']
           .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
         feedback.textContent = result.lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : messages[signal] || 'This request could not be changed. Please try again.';
@@ -336,7 +336,7 @@
       feedback.textContent = verb === 'hide' ? 'Hiding…' : 'Unhiding…';
       const {response, receipt, lapsed} = await attendedReceipt(`/notifications/${encodeURIComponent(pending)}/${verb}`, {});
       if (!response.ok || receipt?.ok !== true || receipt.converged === false) {
-        const signal = ['firstMissingSignal', 'first_missing_signal', 'signal', 'error']
+        const signal = ['first_missing_signal', 'signal', 'error']
           .map(key => receipt?.[key]).find(value => typeof value === 'string' && value && value !== 'none');
         const message = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : messages[signal] || 'This could not be changed. Please try again.';

@@ -243,7 +243,7 @@
         if (child !== unlockDialog || !unlockDialog.open) return;
         const input = unlockDialog.querySelector('[data-drive-unlock-phrase]');
         const feedback = unlockDialog.querySelector('[data-drive-unlock-feedback]');
-        const signal = reply.data.firstMissingSignal;
+        const signal = reply.data.first_missing_signal;
         if (reply.ok) {
           closeDialog(unlockDialog); child = null;
           result('Request completed. Refreshing drive state.');
@@ -276,7 +276,7 @@
         }
         return;
       }
-      if (name === 'unlock' && reply.data.firstMissingSignal === 'backup-drive-passphrase-required') {
+      if (name === 'unlock' && reply.data.first_missing_signal === 'backup-drive-passphrase-required') {
         result('A drive passphrase is required.'); openUnlock();
         window.showNoesisToast('Enter the drive passphrase to unlock it.', 'info');
       } else {

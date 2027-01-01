@@ -280,7 +280,7 @@ pub(super) async fn hermes_matrix_connect(
         return (reply.status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
             "ok": true,
             "converged": value.converged.unwrap_or(true),
-            "firstMissingSignal": null,
+            "first_missing_signal": null,
         }))).into_response();
     }
     let raw_signal = receipt.as_ref().and_then(|value| {
@@ -301,7 +301,7 @@ pub(super) async fn hermes_matrix_connect(
     eprintln!("noesis who=owner verb=POST target=hermes-matrix outcome=refused http_status={} duration_ms={} signal={signal}", status.as_u16(), started.elapsed().as_millis());
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
         "ok": false,
-        "firstMissingSignal": signal,
+        "first_missing_signal": signal,
         "signal": signal,
     }))).into_response()
 }
@@ -319,9 +319,7 @@ pub(super) fn hermes_matrix_refusal(status: StatusCode, signal: &str) -> Respons
 
 #[derive(serde::Deserialize)]
 struct AdminPasswordInput {
-    #[serde(alias = "oldPassword")]
     old_password: caduceus::Secret,
-    #[serde(alias = "newPassword")]
     new_password: caduceus::Secret,
 }
 
@@ -379,7 +377,7 @@ pub(super) async fn admin_password_write(
     let bytes = caduceus::Secret(reply.bytes);
     let receipt = serde_json::from_slice::<AdminPasswordReceipt>(bytes.as_ref()).ok();
     if let Some(value) = receipt.as_ref().filter(|value| reply.status.is_success() && value.ok && value.converged != Some(false)) {
-        return respond(reply.status, json!({"ok":true,"changed":value.changed,"firstMissingSignal":null}));
+        return respond(reply.status, json!({"ok":true,"changed":value.changed,"first_missing_signal":null}));
     }
 
     // Project fixed words, not upstream diagnostics (which may echo input).
@@ -492,9 +490,9 @@ pub(super) async fn flip_breaker(
 
 #[derive(serde::Deserialize)]
 struct AdminPinInput {
-    #[serde(rename = "currentPin", alias = "current_pin")]
+    #[serde(rename = "currentPin")]
     current_pin: caduceus::Secret,
-    #[serde(rename = "newPin", alias = "new_pin")]
+    #[serde(rename = "newPin")]
     new_pin: caduceus::Secret,
 }
 
@@ -515,7 +513,7 @@ pub(super) async fn admin_pin_write(
     body: Result<Bytes, axum::extract::rejection::BytesRejection>,
 ) -> Response {
     let respond = |status, value| (status, [(header::CACHE_CONTROL, "no-store")], Json(value)).into_response();
-    let refuse = |status, signal: &'static str| respond(status, json!({"ok":false,"firstMissingSignal":signal,"signal":signal}));
+    let refuse = |status, signal: &'static str| respond(status, json!({"ok":false,"first_missing_signal":signal,"signal":signal}));
     if !mutation_allowed(&headers) {
         return refuse(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
     }
@@ -567,7 +565,7 @@ pub(super) async fn admin_pin_write(
     let receipt = serde_json::from_slice::<AdminPinReceipt>(bytes.as_ref()).ok();
     if receipt.as_ref().is_some_and(|value| reply.status.is_success() && value.ok) {
         eprintln!("noesis who=owner verb=POST target=admin-pin outcome=accepted http_status={} duration_ms={} signal=none", reply.status.as_u16(), started.elapsed().as_millis());
-        return respond(reply.status, json!({"ok":true,"firstMissingSignal":"none"}));
+        return respond(reply.status, json!({"ok":true,"first_missing_signal":null}));
     }
 
     // Project only fixed schema signal words; never echo upstream text or PIN bytes.

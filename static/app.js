@@ -20,24 +20,21 @@
     const kept = child => child.hasAttribute('data-bind-keep') || child.hasAttribute('data-bind-tail');
     const existing = new Map();
     const stale = new Set();
-    const unkeyed = [];
     for (const child of children) {
       if (child === mold) continue;
       if (kept(child)) { visit(child); continue; }
       stale.add(child);
       const key = child.dataset.bindItem;
       if (key && !existing.has(key)) existing.set(key, child);
-      else unkeyed.push(child);
     }
     const ordered = [];
     const seen = new Set();
-    let unkeyedIndex = 0;
     if (Array.isArray(rows)) for (const row of rows) {
       const value = resolve(row, node.dataset.bindKey);
-      const key = typeof value === 'string' && value && !seen.has(value) ? value : null;
-      if (key !== null) seen.add(key);
-      // A legacy row without a unique key still projects, by position.
-      const prior = key === null ? unkeyed[unkeyedIndex++] : existing.get(key);
+      if (typeof value !== 'string' || !value || seen.has(value)) continue;
+      const key = value;
+      seen.add(key);
+      const prior = existing.get(key);
       const child = prior ?? mold.content.firstElementChild.cloneNode(true);
       stale.delete(child);
       setAttr(child, 'data-bind-item', key);
@@ -453,7 +450,8 @@
     }
     return null;
   }
-  const updateStatusPath = '/update/status', updateHistoryPath = '/update/history', updateModuleModePath = '/update/module-mode';
+  const updateStatusPath = '/update/status', updateHistoryPath = '/update/history';
+  const updateModuleModeReadPath = '/update/module-mode/read', updateModuleModeSetPath = '/update/module-mode/set';
   const updateSchedulePath = '/update/schedule';
   const updateStatusDoor = '/appliance/harmonia-update-engine/read-the-harmonia-update-profile-state-and-route-presence';
   const updateHistoryDoor = '/appliance/harmonia-update-engine/list-every-harmonia-update-history-entry';
@@ -467,7 +465,7 @@
     return value.stop?.noun === noun && value.stop?.verb === verb;
   }
   const updateReplyOK = value => value?.ok === true && value.converged !== false &&
-    (value.doorSignal === undefined || value.doorSignal === 'none');
+    (value.door_signal == null || value.door_signal === 'none');
   async function readUpdateJSON(path, init) {
     try {
       const {timeoutMs, ...requestInit} = init || {};
@@ -485,7 +483,7 @@
     return readUpdateJSON(path, { method: 'POST', body: JSON.stringify(payload), ...(timeoutMs ? {timeoutMs} : {}) });
   }
   async function readUpdateSafeModules() {
-    const receipt = await postUpdateJSON(updateModuleModePath, {}, 5000);
+    const receipt = await postUpdateJSON(updateModuleModeReadPath, {}, 5000);
     return updateReplyOK(receipt) && Array.isArray(receipt.safe_modules) &&
       receipt.safe_modules.every(id => typeof id === 'string' && id) ? receipt.safe_modules : null;
   }
@@ -1212,7 +1210,7 @@
     const attempt = adminAttempt;
     feedback.textContent = 'Saving Safe mode…';
     window.showNoesisToast('Saving Safe Mode…', 'info');
-    safeModeSave = postUpdateJSON(updateModuleModePath, { module: 'harmonia', mode: requested ? 'safe' : 'developer' });
+    safeModeSave = postUpdateJSON(updateModuleModeSetPath, { module: 'harmonia', mode: requested ? 'safe' : 'developer' });
     disableUpdateControls(true);
     disableModuleBubbles();
     const receipt = await safeModeSave;
@@ -1277,7 +1275,7 @@
   }
 
   function updateFailureReason(status, receipt) {
-    const signal = [receipt?.firstMissingSignal, receipt?.first_missing_signal, receipt?.signal, receipt?.error]
+    const signal = [receipt?.first_missing_signal, receipt?.signal, receipt?.error]
       .find(value => typeof value === 'string' && value.trim() && value.trim().toLowerCase() !== 'none');
     const words = (signal || '').toLowerCase().replaceAll('_', '-');
     const timedOut = 'Timed out waiting for this update to finish. Please try again.';
@@ -1509,7 +1507,7 @@
   Object.defineProperty(window, 'noesisIsAttendanceLapsed', { value: (status, receipt) => {
     if (status !== 401 && status !== 403) return false;
     const signals = typeof receipt === 'string' ? [receipt]
-      : [receipt?.signal, receipt?.firstMissingSignal, receipt?.first_missing_signal];
+      : [receipt?.signal, receipt?.first_missing_signal];
     return signals.some(signal => typeof signal === 'string' && attendanceLapseSignals.has(signal));
   } });
   Object.defineProperty(window, 'noesisFetchAttended', { value: async (url, buildInit) => {
@@ -1525,7 +1523,7 @@
     const htmlVaultRefusal = path === '/secrets/vault-auto-unlock' &&
       isAuthRefusal &&
       firstResponse.headers.get('content-type')?.toLowerCase().startsWith('text/html') &&
-      !hasSignal(receipt?.signal) && !hasSignal(receipt?.firstMissingSignal) && !hasSignal(receipt?.first_missing_signal);
+      !hasSignal(receipt?.signal) && !hasSignal(receipt?.first_missing_signal);
     if (!signalledLapse && !htmlVaultRefusal) return firstResponse;
     // A late refusal from an older attempt must not invalidate attendance another caller just refreshed.
     const stillCurrent = requestGeneration === attendanceGeneration && requestAttendance === attendance;
@@ -1738,7 +1736,7 @@
           return;
         }
         const receipt = failure.receipt || {};
-        const signal = [receipt.firstMissingSignal, receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
+        const signal = [receipt.first_missing_signal, receipt.signal, receipt.error].find(value => typeof value === 'string' && value && value !== 'none');
         if (signal === 'caduceus-portals-slug-exists') portalFailure('A portal with that name is already here. Pick another name.', 'name');
         else if (failure.unreadable || !failure.status || failure.status >= 500 || ['caduceus-unreachable', 'caduceus-busy'].includes(signal)) portalFailure("Your box couldn't save it just now. Try again in a moment.");
         else portalFailure("Your box couldn't save this portal. Check the addresses and try again.");

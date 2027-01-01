@@ -29,7 +29,7 @@ use system::{
 };
 use updates::{
     interactables, update_read, update_now, update_check, update_module_set,
-    update_service_toggle, update_module_mode, update_schedule, interactable_action,
+    update_service_toggle, update_module_mode_read, update_module_mode_set, update_schedule, interactable_action,
     update_mode_guide,
 };
 use backups::{
@@ -146,7 +146,8 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/update/now", post(update_now))
         .route("/update/check", post(update_check))
         .route("/update/service/toggle", post(update_service_toggle))
-        .route("/update/module-mode", post(update_module_mode))
+        .route("/update/module-mode/read", post(update_module_mode_read))
+        .route("/update/module-mode/set", post(update_module_mode_set))
         .route("/update/schedule", post(update_schedule))
         .route("/memory/{kind}", get(|State(machine): State<Arc<Machine>>, Path(kind): Path<String>| async move {
             memory_read(&machine, &kind).await

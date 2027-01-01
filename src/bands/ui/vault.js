@@ -7,7 +7,7 @@
   const button = form.querySelector('button[type="submit"]');
   const result = document.querySelector('[data-vault-result]');
   function unlockMessage(reply) {
-    switch (reply?.firstMissingSignal || reply?.signal) {
+    switch (reply?.first_missing_signal || reply?.signal) {
       case 'vault-password-required': return 'Enter your vault password.';
       case 'vault-request-invalid': return 'Please enter your vault password again.';
       case 'noesis-same-origin-action-required': return 'Open this page again before retrying.';

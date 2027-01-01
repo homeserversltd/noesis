@@ -109,7 +109,7 @@
     });
     const receipt = await response.json().catch(() => null);
     return {ok: response.ok && receipt?.ok === true, receipt,
-      signal: receipt?.firstMissingSignal ?? receipt?.signal,
+      signal: receipt?.first_missing_signal ?? receipt?.signal,
       lapsed: window.noesisIsAttendanceLapsed(response.status, receipt)};
   }
 

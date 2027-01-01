@@ -147,7 +147,7 @@
         feedback.textContent = 'Admin PIN updated.';
         window.showNoesisToast(feedback.textContent, 'success');
       } else {
-        const signal = value?.firstMissingSignal || value?.signal || '';
+        const signal = value?.first_missing_signal || value?.signal || '';
         feedback.textContent = messageFor(signal);
         window.showNoesisToast(feedback.textContent, 'error');
       }

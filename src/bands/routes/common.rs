@@ -18,7 +18,7 @@ pub(super) fn action_result(reply: Result<caduceus::Reply, String>, invalid: &st
 
 pub(super) fn action_receipt(status: StatusCode, signal: Option<&str>) -> Response {
     (status, [(header::CACHE_CONTROL, "no-store")], Json(json!({
-        "ok": signal.is_none(), "firstMissingSignal": signal,
+        "ok": signal.is_none(), "first_missing_signal": signal,
     }))).into_response()
 }
 

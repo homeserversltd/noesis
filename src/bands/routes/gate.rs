@@ -86,7 +86,7 @@ pub(super) async fn stage_guard(State(machine): State<Arc<Machine>>, request: Re
         // Only Caduceus validates the attendance token against its document.
     }
     // These handlers validate locally before any vault stage check.
-    if request.method() == Method::POST && matches!(path, "/update/module-mode" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/flip-breaker" | "/hermes-matrix") {
+    if request.method() == Method::POST && matches!(path, "/update/module-mode/read" | "/update/module-mode/set" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/flip-breaker" | "/hermes-matrix") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
@@ -147,8 +147,8 @@ pub(super) async fn vault_unlock(State(machine): State<Arc<Machine>>, headers: H
                     && value.get("converged").and_then(Value::as_bool) != Some(false);
                 let no_password_echo = |text: &&str| !text.contains(password);
                 let safe = |key: &str| value.get(key).and_then(Value::as_str).filter(no_password_echo).unwrap_or("");
-                let signal = caduceus::first_missing_signal(&value).filter(no_password_echo);
-                (reply.status, json!({"success":success,"message":safe("message"),"firstMissingSignal":signal,"warning":safe("warning")}))
+                let signal = if success { None } else { caduceus::first_missing_signal(&value).filter(no_password_echo) };
+                (reply.status, json!({"success":success,"message":safe("message"),"first_missing_signal":signal,"warning":safe("warning")}))
             }
             Err(_) => (StatusCode::BAD_GATEWAY, json!({"success":false,"message":"Vault response unavailable."})),
         },

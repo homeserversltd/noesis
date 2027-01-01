@@ -395,14 +395,14 @@
       if (stands) {
         passphraseBox.hidden = true; modalStatus.textContent = 'Backup drive ready.';
         window.showNoesisToast(modalStatus.textContent, 'success');
-      } else if (!withPassphrase && receipt?.firstMissingSignal === 'backup-drive-passphrase-required') {
+      } else if (!withPassphrase && receipt?.first_missing_signal === 'backup-drive-passphrase-required') {
         passphraseBox.hidden = false; passphraseInput.value = ''; passphraseInput.focus();
         modalStatus.textContent = 'Enter the backup drive password.';
         window.showNoesisToast(modalStatus.textContent, 'info');
       } else {
         modalStatus.textContent = lapsed ? 'Your Admin Mode session could not be renewed. Try again.'
           : succeeded || !observed.card || !observed.verify ? 'The drive state could not be confirmed. Check again.'
-            : messages[receipt?.firstMissingSignal] || 'The backup drive could not be unlocked. Try again.';
+            : messages[receipt?.first_missing_signal] || 'The backup drive could not be unlocked. Try again.';
         window.showNoesisToast(modalStatus.textContent, 'error');
       }
     }
@@ -448,7 +448,7 @@
       const {response, receipt} = result;
       lapsed = result.lapsed;
       if (turn !== generation || !viewActive()) return;
-      const signal = receipt && ['firstMissingSignal', 'first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
+      const signal = receipt && ['first_missing_signal', 'signal', 'error'].map(key => receipt[key]).find(v => typeof v === 'string' && v && v !== 'none');
       if (response.ok && receipt?.ok === true && receipt.converged !== false) {
         clearDialogs(); pairFeedback('Your backup drive is paired.', 'success'); await refresh();
       } else if (!flash && signal === 'backup-pair-drive-choice-required' && Array.isArray(receipt?.candidates) && receipt.candidates.length) {
@@ -604,7 +604,7 @@
     async function post(path, payload) {
       const result = await attendedReceipt(path, payload);
       const {response, receipt: value} = result;
-      const signal = value?.first_missing_signal ?? value?.firstMissingSignal ?? value?.signal;
+      const signal = value?.first_missing_signal ?? value?.signal;
       return {value, signal, forbidden: result.lapsed,
         ok: response.ok && value?.ok === true && value.converged !== false};
     }
@@ -675,7 +675,8 @@
         if (!response.ok) throw Error();
         const answer = await response.json();
         if (!inView() || recordTurn !== turn) return;
-        if (answer?.ok !== true || (answer.first_missing_signal ?? answer.firstMissingSignal) !== 'none') throw Error();
+        const sig = answer?.first_missing_signal;
+        if (answer?.ok !== true || (sig != null && sig !== 'none')) throw Error();
         const copiedAt = recordTime(answer.lastCopy, ['ok']);
         const triedAt = recordTime(answer.lastTry, ['ok', 'failed', 'refused']);
         const stoppedAt = answer.lastTry?.outcome === 'ok' ? null : triedAt;

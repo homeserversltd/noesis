@@ -77,22 +77,25 @@ pub(super) async fn update_service_toggle(State(machine): State<Arc<Machine>>, h
     update_post(&machine, caduceus::UPDATE_SERVICE_TOGGLE, Some(body.to_vec()), &headers).await
 }
 
-pub(super) async fn update_module_mode(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+pub(super) async fn update_module_mode_read(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
     if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
-    let invalid = || refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid");
-    let Ok(payload) = serde_json::from_slice::<serde_json::Map<String, Value>>(&body) else { return invalid(); };
-    let read = payload.is_empty();
-    if !read && !(payload.len() == 2
-        && payload.get("module").and_then(Value::as_str).is_some_and(|module| !module.is_empty())
-        && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer"))) {
-        return invalid();
+    if !serde_json::from_slice::<serde_json::Map<String, Value>>(&body).is_ok_and(|payload| payload.is_empty()) {
+        return refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid");
     }
     if let Some(response) = vault_stage_refusal(stage(&machine).await) { return response; }
-    if read {
-        // This same door only observes the safe list when asked with {}.
-        return update_reply(machine.client.request(Method::POST, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await);
-    }
-    update_post(&machine, caduceus::UPDATE_MODULE_MODE, Some(body.to_vec()), &headers).await
+    update_reply(machine.client.request(Method::POST, caduceus::UPDATE_MODULE_MODE_READ, Some(b"{}".to_vec()), &headers).await)
+}
+
+pub(super) async fn update_module_mode_set(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    if !mutation_allowed(&headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
+    let valid = serde_json::from_slice::<serde_json::Map<String, Value>>(&body).is_ok_and(|payload| {
+        payload.len() == 2
+            && payload.get("module").and_then(Value::as_str).is_some_and(|module| !module.is_empty())
+            && matches!(payload.get("mode").and_then(Value::as_str), Some("safe" | "developer"))
+    });
+    if !valid { return refusal(StatusCode::BAD_REQUEST, "update-module-mode-invalid"); }
+    if let Some(response) = vault_stage_refusal(stage(&machine).await) { return response; }
+    update_post(&machine, caduceus::UPDATE_MODULE_MODE_SET, Some(body.to_vec()), &headers).await
 }
 
 pub(super) async fn update_schedule(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {

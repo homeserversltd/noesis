@@ -16,7 +16,7 @@
   let busy = false, epoch = 0, connection = null;
 
   function powerMessage(value) {
-    switch (value?.firstMissingSignal || value?.signal) {
+    switch (value?.first_missing_signal || value?.signal) {
       case 'caduceus-unreachable': return 'The box could not be reached. Please check its status before trying again.';
       case 'face-stage-vault': return 'Unlock the vault before trying again.';
       case 'face-stage-unavailable': return 'The vault status is unavailable. Please try again in a moment.';
