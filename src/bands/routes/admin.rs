@@ -25,6 +25,10 @@ fn activity_json(value: Value) -> Response {
 }
 
 async fn activity_attendance(machine: &Machine, headers: &HeaderMap) -> Result<(), Response> {
+    require_admin_attendance(machine, headers, "activity-unavailable").await
+}
+
+async fn require_admin_attendance(machine: &Machine, headers: &HeaderMap, unavailable: &str) -> Result<(), Response> {
     let token = |name| headers.get(name).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 256);
     let (Some(attendance), Some(document)) = (token("x-caduceus-attendance"), token("x-caduceus-document")) else {
         return Err(refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"));
@@ -35,14 +39,14 @@ async fn activity_attendance(machine: &Machine, headers: &HeaderMap) -> Result<(
         ("attendance", attendance), ("documentId", document), ("documentIncarnation", document),
     ]), 6 * (attendance.len() + 2 * document.len()) + 96);
     let reply = machine.client.post_secret(caduceus::EXOUSIA_VALIDATE, carrier, &HeaderMap::new()).await
-        .map_err(|_| refusal(StatusCode::SERVICE_UNAVAILABLE, "activity-unavailable"))?;
+        .map_err(|_| refusal(StatusCode::SERVICE_UNAVAILABLE, unavailable))?;
     let value = serde_json::from_slice::<Value>(&reply.bytes).ok();
     if reply.status.is_success() && value.as_ref().is_some_and(|v| v["ok"] == true) { return Ok(()); }
     if value.as_ref().is_some_and(|v| matches!(caduceus::signal(v, "").as_str(),
         "caduceus-attendance-not-current" | "caduceus-attendance-document-incarnation-mismatch")) {
         return Err(refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"));
     }
-    Err(refusal(StatusCode::SERVICE_UNAVAILABLE, "activity-unavailable"))
+    Err(refusal(StatusCode::SERVICE_UNAVAILABLE, unavailable))
 }
 
 async fn activity_call(machine: &Machine, headers: &HeaderMap, path: &'static str, site: &'static str, payload: Value) -> Result<Value, Response> {
@@ -167,6 +171,74 @@ fn sudo_mode_reply(result: Result<caduceus::Reply, String>) -> Response {
         Ok(reply) => (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response(),
         Err(_) => refusal(StatusCode::SERVICE_UNAVAILABLE, "sudo-setting-unavailable"),
     }
+}
+
+pub(super) async fn ssh_status(State(machine): State<Arc<Machine>>) -> Response {
+    ssh_readback(&machine).await
+}
+
+async fn ssh_readback(machine: &Machine) -> Response {
+    let Ok(receipt) = machine.client.get(caduceus::SSH_STATUS).await else {
+        return refusal(StatusCode::BAD_GATEWAY, "ssh-status-unavailable");
+    };
+    if receipt["ok"] != true {
+        return refusal(StatusCode::BAD_GATEWAY, "ssh-status-unavailable");
+    }
+    let service = receipt.pointer("/readback/service/active").and_then(Value::as_bool);
+    let password = match receipt.pointer("/readback/effective/PasswordAuthentication").and_then(Value::as_str) {
+        Some("yes") => Some(true),
+        Some("no") => Some(false),
+        _ => None,
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"ok":true,"service":service,"password":password}))).into_response()
+}
+
+pub(super) async fn ssh_service_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    ssh_write(&machine, &headers, &body, caduceus::SSH_ON, caduceus::SSH_OFF).await
+}
+
+pub(super) async fn ssh_password_write(State(machine): State<Arc<Machine>>, headers: HeaderMap, body: Bytes) -> Response {
+    ssh_write(&machine, &headers, &body, caduceus::SSH_PASSWORD_ON, caduceus::SSH_PASSWORD_OFF).await
+}
+
+async fn ssh_write(machine: &Machine, headers: &HeaderMap, body: &[u8], on: &str, off: &str) -> Response {
+    if !mutation_allowed(headers) {
+        return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required");
+    }
+    if headers.get("x-noesis-admin-mode").is_none_or(|mode| mode != "1") {
+        return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Input { enabled: bool }
+    let enabled = match serde_json::from_slice::<Input>(body) {
+        Ok(input) if body.iter().copied().find(|byte| !byte.is_ascii_whitespace()) == Some(b'{') => input.enabled,
+        _ => return refusal(StatusCode::BAD_REQUEST, "ssh-setting-invalid"),
+    };
+    // Keep validation and the upstream carrier bound to exactly one header of each kind.
+    if ["x-caduceus-attendance", "x-caduceus-document"].into_iter()
+        .any(|name| headers.get_all(name).iter().count() != 1) {
+        return refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required");
+    }
+    // The local staff socket can waive the PIN upstream. Require current browser attendance here.
+    if let Err(response) = require_admin_attendance(machine, headers, "ssh-setting-unavailable").await {
+        return response;
+    }
+    let Ok(reply) = machine.client.request(Method::POST, if enabled { on } else { off }, None, headers).await else {
+        return refusal(StatusCode::SERVICE_UNAVAILABLE, "ssh-setting-unavailable");
+    };
+    if matches!(reply.status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+        && serde_json::from_slice::<Value>(&reply.bytes).ok().is_some_and(|receipt| matches!(
+            caduceus::signal(&receipt, "").as_str(),
+            "caduceus-attendance-not-current" | "caduceus-attendance-document-incarnation-mismatch"
+                | "exousia-pin-required" | "caduceus-administrative-pin-required"
+        )) {
+        return refusal(reply.status, "noesis-admin-attendance-required");
+    }
+    if !reply.json().is_ok_and(|receipt| receipt["ok"] == true) {
+        return refusal(StatusCode::BAD_GATEWAY, "ssh-setting-refused");
+    }
+    ssh_readback(machine).await
 }
 
 pub(super) async fn git_identity_read(State(machine): State<Arc<Machine>>) -> Response {

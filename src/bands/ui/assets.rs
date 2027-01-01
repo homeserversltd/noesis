@@ -9,6 +9,7 @@ pub const APP_JS: &str = concat!(
     include_str!("bluetooth.js"), "\n",
     include_str!("pin.js"), "\n",
     include_str!("sudo.js"), "\n",
+    include_str!("ssh.js"), "\n",
     include_str!("admin-password.js"), "\n",
     include_str!("power.js"), "\n",
     include_str!("activity.js"),

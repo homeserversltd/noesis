@@ -105,6 +105,10 @@ fn credential_sections() -> Markup {
         title: "Advanced".into(), open: false, body: html! {
             (switch("Skip password for admin commands", "Run sudo commands without entering the Owner Password.", "data-sudo-switch"))
             p class="noesis-admin-feedback" data-sudo-feedback role="status" {}
+            (switch("SSH Service", "Turns remote terminal access (SSH) on or off.", "data-ssh-service-switch"))
+            p class="noesis-admin-feedback" data-ssh-service-feedback role="status" {}
+            (switch("SSH Password Auth", "Lets you sign in over SSH with a password instead of a key.", "data-ssh-password-switch"))
+            p class="noesis-admin-feedback" data-ssh-password-feedback role="status" {}
             (actions(vec![action("Git Identity", "Choose the name and email used when saving changes with Git.", "Change…", "data-git-identity-open", None)]))
         }, ..Default::default()
     };

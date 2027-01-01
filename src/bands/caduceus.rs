@@ -61,6 +61,11 @@ pub const UPDATE_MODULE_MODE_SET: &str = "/api/v1/update/module-mode/set";
 pub const UPDATE_SCHEDULE: &str = "/api/v1/update/schedule";
 pub const GATE_STATUS: &str = "/api/v1/appliance/exousia-attendance/status-vault-unlock-and-pin-required-in-one-read";
 pub const SUDO_MODE: &str = "/api/v1/access/sudo/mode";
+pub const SSH_STATUS: &str = "/api/v1/settings/ssh/status";
+pub const SSH_ON: &str = "/api/v1/settings/ssh/on";
+pub const SSH_OFF: &str = "/api/v1/settings/ssh/off";
+pub const SSH_PASSWORD_ON: &str = "/api/v1/settings/ssh/password/on";
+pub const SSH_PASSWORD_OFF: &str = "/api/v1/settings/ssh/password/off";
 pub const PIN_REQUIRED_SET: &str = "/api/v1/appliance/exousia-attendance/set-the-pin-required-flag-by-its-pin-required";
 pub const EXOUSIA_OPEN: &str = "/api/v1/appliance/exousia-attendance/open-one-attendance-for-one-document-by-its-pin-and-document-id";
 pub const EXOUSIA_VALIDATE: &str = "/api/v1/appliance/exousia-attendance/validate-the-current-exousia-attendance-without-touching-it";
@@ -292,7 +297,9 @@ fn request_timeout(path: &str) -> Duration {
         ADMIN_PASSWORD => 310,
         ADMIN_PIN_CHANGE => 15,
         HYALOS_LEVEL_READ => 1,
-        HYALOS_CLEAR => 30,
+        HYALOS_CLEAR | SSH_PASSWORD_ON | SSH_PASSWORD_OFF => 30,
+        SSH_STATUS => 180,
+        SSH_ON | SSH_OFF => 610,
         // Sunshine status can check service activity and make two sequential local HTTPS reads.
         HERMES_MATRIX_READ | SUNSHINE_STATUS | SUNSHINE_PAIR | SUNSHINE_UNPAIR => 15,
         HERMES_MATRIX_CONNECT => 240,
