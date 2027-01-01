@@ -211,8 +211,7 @@ impl Reply {
 }
 
 fn first_missing_signal_field(value: &Value) -> Option<&Value> {
-    // Select by key presence before interpreting null, type, or sentinels.
-    value.get("first_missing_signal").or_else(|| value.get("firstMissingSignal"))
+    value.get("first_missing_signal")
 }
 
 fn named_signal(signal: &str) -> bool {
@@ -229,12 +228,12 @@ pub(crate) fn receipt_signal_with_diagnostic<'a>(value: &'a Value, keys: &[&str]
     if value.get("first_missing_signal").is_some() {
         return signal;
     }
-    signal.or_else(|| keys.iter().filter_map(|key| value.get(key).and_then(Value::as_str))
-        .find(|s| named_signal(s)))
+    keys.iter().filter_map(|key| value.get(key).and_then(Value::as_str))
+        .find(|s| named_signal(s))
 }
 
 // Typed readers keep possibly sensitive signal strings in zeroizing buffers.
-// Missing and present-null must remain distinct until the spelling is selected.
+// An explicit null suppresses diagnostics; a missing field permits them.
 #[derive(Default)]
 pub(crate) enum SecretReceiptSignal {
     #[default]
@@ -249,16 +248,12 @@ impl<'de> serde::Deserialize<'de> for SecretReceiptSignal {
 }
 
 impl SecretReceiptSignal {
-    pub(crate) fn resolve<'a>(&'a self, legacy: &'a Self, diagnostic: Option<&'a Secret>) -> Option<&'a [u8]> {
+    pub(crate) fn resolve<'a>(&'a self, diagnostic: Option<&'a Secret>) -> Option<&'a [u8]> {
         let named = |value: &'a Secret| named_signal(value.as_str()).then(|| value.as_ref());
         if let Self::Present(value) = self {
             return value.as_ref().and_then(named);
         }
-        let legacy_signal = match legacy {
-            Self::Present(value) => value.as_ref().and_then(named),
-            Self::Missing => None,
-        };
-        legacy_signal.or_else(|| diagnostic.and_then(named))
+        diagnostic.and_then(named)
     }
 }
 

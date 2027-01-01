@@ -171,8 +171,6 @@ pub(super) async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, hea
         converged: Option<bool>,
         #[serde(default, rename = "first_missing_signal")]
         first_missing_signal: caduceus::SecretReceiptSignal,
-        #[serde(default, rename = "firstMissingSignal")]
-        legacy_signal: caduceus::SecretReceiptSignal,
     }
     // Never reflect untrusted upstream bytes: even a refusal could echo a secret.
     let bytes = caduceus::Secret(reply.bytes);
@@ -181,7 +179,7 @@ pub(super) async fn backup_drive_unlock(State(machine): State<Arc<Machine>>, hea
     };
     let ok = reply.status.is_success() && receipt.ok && receipt.converged != Some(false);
     let signal = if ok { None } else {
-        Some(match receipt.first_missing_signal.resolve(&receipt.legacy_signal, None) {
+        Some(match receipt.first_missing_signal.resolve(None) {
             Some(b"backup-drive-passphrase-required") => "backup-drive-passphrase-required",
             Some(b"backup-drive-passphrase-wrong") => "backup-drive-passphrase-wrong",
             Some(b"backup-drive-absent") => "backup-drive-absent",
