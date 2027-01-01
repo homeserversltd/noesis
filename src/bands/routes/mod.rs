@@ -45,7 +45,7 @@ use memory::{
 };
 use admin::{
     pin_required_write, git_identity_read, git_identity_write, hermes_matrix_read,
-    hermes_matrix_connect, admin_password_write, flip_breaker, admin_pin_write, hermes_matrix_explain,
+    hermes_matrix_connect, admin_password_write, admin_pin_write, hermes_matrix_explain,
     sudo_mode_read, sudo_mode_write,
 };
 use network::{
@@ -171,7 +171,6 @@ pub fn router(machine: Arc<Machine>) -> Router {
         .route("/git-identity", get(git_identity_read).post(git_identity_write))
         .route("/hermes-matrix", get(hermes_matrix_read).post(hermes_matrix_connect))
         .route("/admin-password", post(admin_password_write))
-        .route("/flip-breaker", post(flip_breaker))
         .route("/admin-pin", post(admin_pin_write))
         .route("/sunshine/status", post(sunshine::proxy))
         .route("/sunshine/pair", post(sunshine::proxy))

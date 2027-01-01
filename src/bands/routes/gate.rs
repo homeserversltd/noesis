@@ -86,7 +86,7 @@ pub(super) async fn stage_guard(State(machine): State<Arc<Machine>>, request: Re
         // Only Caduceus validates the attendance token against its document.
     }
     // These handlers validate locally before any vault stage check.
-    if request.method() == Method::POST && matches!(path, "/update/module-mode/read" | "/update/module-mode/set" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/flip-breaker" | "/hermes-matrix") {
+    if request.method() == Method::POST && matches!(path, "/update/module-mode/read" | "/update/module-mode/set" | "/update/schedule" | "/keyman/secret/delete" | "/admin-password" | "/hermes-matrix") {
         return next.run(request).await;
     }
     let route = request.extensions().get::<MatchedPath>().map(MatchedPath::as_str);
