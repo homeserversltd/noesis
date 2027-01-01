@@ -333,9 +333,12 @@
     const direct = word === 'non-sovereign';
     const connected = direct || ['running', 'up', 'connected', 'online'].includes(word);
     const disconnected = ['stopped', 'down', 'disconnected', 'offline', 'error'].includes(word);
+    const warning = word === 'partial' ? 'Partial connection' : word === 'needs-login' ? 'Needs sign-in' : '';
+    const tone = warning ? 'warn' : connected ? 'good' : disconnected ? 'stopped' : 'idle';
     const mark = body.querySelector('[data-indicator-status] .ui-status-mark');
-    mark.dataset.tone = connected ? 'good' : disconnected ? 'stopped' : 'idle';
-    mark.querySelector('.ui-status-mark__word').textContent = connected ? 'Connected' : disconnected ? 'Not connected' : 'Checking…';
+    // The header calls this warn; the kit's StatusMark uses moving for its warning color.
+    mark.dataset.tone = tone === 'warn' ? 'moving' : tone;
+    mark.querySelector('.ui-status-mark__word').textContent = warning || (connected ? 'Connected' : disconnected ? 'Not connected' : 'Checking…');
     const note = body.querySelector('[data-internet-note]');
     note.hidden = !direct;
     note.textContent = direct ? 'Connected through your home router.' : '';

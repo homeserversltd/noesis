@@ -38,12 +38,16 @@ async fn update_post(machine: &Machine, path: &str, body: Option<Vec<u8>>, heade
     if !mutation_allowed(headers) { return refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required"); }
     let started = std::time::Instant::now();
     let result = machine.client.request(Method::POST, path, body, headers).await;
+    let accepted = result.as_ref().is_ok_and(|reply| reply.json().is_ok());
+    if accepted {
+        machine.refresh_notifications();
+    }
     if let (Ok(reply), Some(site)) = (&result, match path {
         caduceus::UPDATE_NOW => Some("update-run"),
         caduceus::UPDATE_CHECK => Some("update-check"),
         _ => None,
     }) {
-        crate::faults::observe_service(site, reply.status, reply.json().is_ok());
+        crate::faults::observe_service(site, reply.status, accepted);
     }
     let outcome = result.as_ref().map(|reply| reply.status.as_str()).unwrap_or("unavailable");
     eprintln!("noesis who=owner verb=POST target={path} outcome={outcome} duration_ms={}", started.elapsed().as_millis());
@@ -133,6 +137,7 @@ pub(super) async fn interactable_action(State(machine): State<Arc<Machine>>, Pat
     let started = std::time::Instant::now();
     match machine.client.request(Method::POST, path, Some(body), &headers).await {
         Ok(reply) => {
+            if reply.json().is_ok() { machine.refresh_notifications(); }
             eprintln!("noesis who=owner verb={} target={} outcome={} duration_ms={}", action, path, reply.status.as_u16(), started.elapsed().as_millis());
             (reply.status, [(header::CONTENT_TYPE, reply.content_type), (header::CACHE_CONTROL, "no-store".into())], reply.bytes).into_response()
         }

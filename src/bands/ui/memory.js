@@ -1885,6 +1885,7 @@ ${napFilterInput.value}`;
         hermesFeedback.textContent = hermesDialogFeedback.textContent = message;
         window.showNoesisToast(error ? 'Could not complete the assistant model change. Check the status.' : message, error ? 'error' : 'success');
       }
+      if (!error) document.dispatchEvent(new Event('noesis:refresh'));
       await refresh();
     } finally { ++assistantTurn; setBusy(false); refreshAssistant(); }
   }

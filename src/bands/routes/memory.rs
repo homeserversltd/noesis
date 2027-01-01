@@ -81,7 +81,11 @@ pub(super) async fn memory_hermes_local_brain_set(State(machine): State<Arc<Mach
     if !mutation_allowed(&headers) {
         return ([(header::CACHE_CONTROL, "no-store")], refusal(StatusCode::FORBIDDEN, "noesis-same-origin-action-required")).into_response();
     }
-    memory_proxy(&machine, Method::POST, caduceus::HERMES_LOCAL_BRAIN_SET, Some(body.to_vec()), &headers).await
+    let result = machine.client.request(Method::POST, caduceus::HERMES_LOCAL_BRAIN_SET, Some(body.to_vec()), &headers).await;
+    if result.as_ref().is_ok_and(|reply| reply.json().is_ok_and(|value| value["ok"].as_bool() == Some(true))) {
+        machine.refresh_indicators();
+    }
+    memory_reply(result)
 }
 
 pub(super) async fn memory_read(machine: &Machine, kind: &str) -> Response {

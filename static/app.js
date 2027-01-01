@@ -1443,7 +1443,7 @@
         document.dispatchEvent(new CustomEvent('noesis:admin-enter', {detail: {pinRequired}}));
         window.showNoesisToast('Entered Admin Mode.', 'success');
       }
-      loadUpdates();
+      loadUpdateStatus();
     } else {
       updatesGeneration++; closePortalDialog();
       if (updateWatch) {
