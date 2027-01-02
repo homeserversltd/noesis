@@ -28,6 +28,18 @@ async fn activity_attendance(machine: &Machine, headers: &HeaderMap) -> Result<(
     require_admin_attendance(machine, headers, "activity-unavailable").await
 }
 
+async fn activity_read_attendance(machine: &Machine, headers: &HeaderMap) -> Result<(), Response> {
+    // Partial or invalid attendance is not the no-attendance PIN-off path.
+    if headers.contains_key("x-caduceus-attendance") || headers.contains_key("x-caduceus-document") {
+        return activity_attendance(machine, headers).await;
+    }
+    let pin_off = machine.client.post_read(caduceus::GATE_STATUS, None).await.ok()
+        .is_some_and(|gate| gate["ok"] == true && gate["pin"]["readable"] == true
+            && gate["pin"]["pin_required"] == false);
+    if pin_off { return Ok(()); }
+    Err(refusal(StatusCode::FORBIDDEN, "noesis-admin-attendance-required"))
+}
+
 async fn require_admin_attendance(machine: &Machine, headers: &HeaderMap, unavailable: &str) -> Result<(), Response> {
     let token = |name| headers.get(name).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty() && v.len() <= 256);
     let (Some(attendance), Some(document)) = (token("x-caduceus-attendance"), token("x-caduceus-document")) else {
@@ -95,7 +107,7 @@ pub(super) async fn activity(State(machine): State<Arc<Machine>>, headers: Heade
         }
         payload["kind"] = json!(kind);
     }
-    if let Err(response) = activity_attendance(&machine, &headers).await { return response; }
+    if let Err(response) = activity_read_attendance(&machine, &headers).await { return response; }
     let (list, detail) = tokio::join!(
         activity_call(&machine, &headers, caduceus::HYALOS_LIST, "activity-list", payload),
         activity_call(&machine, &headers, caduceus::HYALOS_LEVEL_READ, "activity-detail-read", json!({})),
